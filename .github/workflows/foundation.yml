@@ -1,0 +1,153 @@
+name: Foundation CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Backend, frontend and Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    services:
+      postgres:
+        image: postgres:17.9-bookworm@sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641
+        env:
+          POSTGRES_DB: foundation_ci
+          POSTGRES_USER: foundation_ci
+          POSTGRES_PASSWORD: example-ci-password
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U foundation_ci -d foundation_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: '0.13.6'
+          enable-cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: frontend/.node-version
+          package-manager-cache: false
+
+      - name: Prepare synthetic database settings
+        env:
+          DB_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          set -euo pipefail
+          canary="foundation-canary-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          database_url="postgresql+psycopg://foundation_ci:example-ci-password@127.0.0.1:$DB_PORT/foundation_ci?application_name=$canary"
+          printf '::add-mask::%s\n' "$canary" "$database_url"
+          printf 'FOUNDATION_CANARY=%s\nDATABASE_URL=%s\nTEST_DATABASE_URL=%s\n' \
+            "$canary" "$database_url" "$database_url" >> "$GITHUB_ENV"
+
+      - name: Install locked backend dependencies
+        working-directory: backend
+        run: |
+          uv lock --check
+          uv sync --locked
+      - name: Ruff lint and format
+        working-directory: backend
+        run: |
+          uv run --locked ruff check --no-cache .
+          uv run --locked ruff format --check .
+      - name: Migrate isolated PostgreSQL
+        working-directory: backend
+        run: uv run --locked alembic upgrade head
+      - name: Pytest with PostgreSQL
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          log="$(mktemp "${RUNNER_TEMP}/foundation-pytest.XXXXXX")"
+          trap 'rm -f -- "$log"' EXIT
+          status=0
+          uv run --locked pytest > "$log" 2>&1 || status=$?
+          if grep -Fq -- "$FOUNDATION_CANARY" "$log"; then
+            echo 'Unexpected canary in pytest output.'
+            exit 1
+          fi
+          cat -- "$log"
+          exit "$status"
+
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: |
+          npm install --global npm@11.6.2
+          node --version
+          npm --version
+          npm ci
+      - name: Frontend lint, format, typecheck, Vitest and build
+        working-directory: frontend
+        run: |
+          npm run lint
+          npm run format:check
+          npm run typecheck
+          npm run test
+          npm run build
+      - name: Install locked Playwright Chromium
+        working-directory: frontend
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Playwright readiness with the real stack
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          logs="$(mktemp -d "${RUNNER_TEMP}/foundation-e2e.XXXXXX")"
+          backend_pid=''
+          cleanup() {
+            if [[ -n "$backend_pid" ]]; then
+              kill "$backend_pid" 2>/dev/null || true
+              wait "$backend_pid" 2>/dev/null || true
+            fi
+            rm -f -- "$logs/backend.log" "$logs/e2e.log"
+            rmdir -- "$logs"
+          }
+          trap cleanup EXIT
+
+          check_log() {
+            if grep -Fq -- "$FOUNDATION_CANARY" "$1"; then
+              echo 'Unexpected canary in integration output.'
+              exit 1
+            fi
+          }
+          run_e2e() {
+            local status=0
+            npm run test:e2e -- --trace off --retries 0 "$@" > "$logs/e2e.log" 2>&1 || status=$?
+            check_log "$logs/e2e.log"
+            cat -- "$logs/e2e.log"
+            return "$status"
+          }
+
+          (
+            cd ../backend
+            exec .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+          ) > "$logs/backend.log" 2>&1 &
+          backend_pid=$!
+          if ! curl --fail --silent --output /dev/null --retry 20 --retry-connrefused \
+            --retry-delay 1 --max-time 3 http://127.0.0.1:8000/api/health/ready; then
+            check_log "$logs/backend.log"
+            echo 'FastAPI did not become ready.'
+            exit 1
+          fi
+
+          unset DATABASE_URL TEST_DATABASE_URL
+          run_e2e --grep-invert 'real backend stopped'
+          kill "$backend_pid"
+          wait "$backend_pid" || true
+          backend_pid=''
+          check_log "$logs/backend.log"
+          E2E_EXPECT_BACKEND_DOWN=1 run_e2e --grep 'real backend stopped'
