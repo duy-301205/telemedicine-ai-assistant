@@ -1,0 +1,75 @@
+# Tasks — 001 Foundation
+
+**Nguồn** — [Spec](spec.md), [Plan](plan.md), [OpenAPI](contracts/readiness.openapi.yaml), [Data model](data-model.md), [Research](research.md), [Quickstart](quickstart.md).
+
+## Format và phạm vi file
+
+Mỗi mục dùng checkbox, ID, nhãn [P] nếu chạy song song, nhãn story trong pha US và nhãn nhóm. Đường dẫn trong task tính từ gốc repo. Phạm vi liệt kê là giới hạn chỉnh sửa, còn task rà soát chỉ đọc. Xem kết quả Analyze và quyết định phê duyệt trong [Spec](spec.md#rà-soát-và-phê-duyệt). Chỉ triển khai task đã được giao, ở trạng thái Ready và đủ dependency.
+
+Codex giữ `backend/`, cấu hình root và `.github/workflows/`. Antigravity giữ `frontend/`. Codex điều phối OpenAPI tại T002, Antigravity xác nhận cách dùng. Thay đổi contract sau checkpoint phải được hai bên thống nhất trước khi cập nhật. Codex cập nhật trạng thái trong `tasks.md` khi nhận bàn giao.
+
+## Phase 1 — Setup
+
+- [ ] T001 [SHARED] Codex — Rà soát checkout và ghi quyết định tái sử dụng tại `specs/001-foundation/research.md`. **Phụ thuộc** — Duyệt spec/plan và giao task Ready. **Nghiệm thu** — Có bằng chứng kiểm kê. Chỉ xét prototype đã được cung cấp và cho phép. **Kiểm thử** — Đối chiếu Git, manifests, workflow và quyết định FR-006.
+
+## Phase 2 — Foundational
+
+- [ ] T002 [SHARED] Codex, Antigravity xác nhận — Chốt `specs/001-foundation/contracts/readiness.openapi.yaml` và giao diện lệnh tại `specs/001-foundation/quickstart.md`. **Phụ thuộc** — T001. **Nghiệm thu** — Hai agent xác nhận route, mã HTTP, body, cache header, proxy, biến và lệnh chạy dùng cho CI. Codex là người ghi file. **Kiểm thử** — Parse YAML và rà hai ví dụ 200/503 cùng kịch bản UI mất dịch vụ.
+- [ ] T003 [SHARED] Codex — Chuẩn bị `compose.yaml`, `.env.example`, `.gitignore`. **Phụ thuộc** — T002. **Nghiệm thu** — DB chạy loopback, healthcheck hoạt động, phiên bản image được pin để CI tái dùng, cấu hình mẫu dùng giá trị giả, file môi trường thật được bỏ qua. **Kiểm thử** — Kiểm tra cấu hình Compose bằng dữ liệu giả, khởi động DB cô lập và xác nhận Git bỏ qua `.env`.
+
+**Checkpoint trước khi tách việc** — T001–T003 hoàn tất và hai agent dùng cùng bản OpenAPI, quy ước môi trường và tên lệnh.
+
+## Phase 3 — US1 · Chạy và kiểm tra kết nối (P1)
+
+**Kiểm thử độc lập** — Từ checkout sạch, chạy quickstart trên Windows và quan sát một lượt 200 qua trình duyệt. Chạy riêng năm tình huống SC-002 trên stack thử.
+
+- [ ] T004 [P] [US1] [BE] Codex — Tạo baseline Python/uv và Ruff tại `backend/pyproject.toml`, `backend/uv.lock`, `backend/.python-version`. **Phụ thuộc** — T003. **Nghiệm thu** — Khóa runtime và dependency đã chọn cho backend, pytest và lint/format. **Kiểm thử** — `uv lock --check`, `uv sync --locked` trên Windows và xác minh lại trên Linux tại T013/T014.
+- [ ] T005 [P] [US1] [FE] Antigravity — Tạo baseline trong `frontend/` (manifest, lockfile, runtime, config Vite/TS/Vitest/Playwright/ESLint/Prettier, entrypoint). **Phụ thuộc** — T003. **Nghiệm thu** — Có script theo quickstart, proxy /api ở local/E2E và dependency đã khóa. **Kiểm thử** — `npm ci`, lint, format check, typecheck và build trên Windows, xác minh lại trên Linux tại T013/T014.
+- [ ] T006 [P] [US1] [BE] Codex — Viết pytest trong `backend/tests/` cho cấu hình, OpenAPI/runtime và DB. **Phụ thuộc** — T004. **Nghiệm thu** — Test có assertion cho 200/503, header/body, truy vấn thật, lỗi khi thực thi sau kết nối và không lộ bí mật. DB tích hợp nhận `TEST_DATABASE_URL`. **Kiểm thử** — Rà test và fixture theo contract, kiểm tra cú pháp tệp test. Hoàn tất khi đã soạn đủ test. Kết quả chạy pytest được ghi ở T010/T012.
+- [ ] T007 [P] [US1] [FE] Antigravity — Viết Vitest và fixture bám OpenAPI tại `frontend/src/features/readiness/` (chỉ tệp test/fixture). **Phụ thuộc** — T005. **Nghiệm thu** — Bao phủ 200, 503, phản hồi sai, lỗi mạng, timeout và lần kiểm tra lại. **Kiểm thử** — Rà test và fixture theo contract. Hoàn tất khi đã soạn đủ test. Kết quả chạy Vitest với mock được ghi ở T009.
+- [ ] T008 [P] [US1] [BE] Codex — Tạo cấu hình, SQLAlchemy probe và Alembic trong `backend/app/core/`, `backend/app/db/`, `backend/migrations/`, `backend/alembic.ini`. **Phụ thuộc** — T006. **Nghiệm thu** — Áp dụng [data-model.md](data-model.md) cho `Cấu hình DB.DATABASE_URL`, có giới hạn kết nối/truy vấn theo plan và migration bootstrap trên DB trống. **Kiểm thử** — Cấu hình thiếu/sai, redact canary, `alembic upgrade head` và truy vấn trên DB thử thật.
+- [ ] T009 [P] [US1] [FE] Antigravity — Dựng client và UI trong `frontend/src/features/readiness/` và nối entrypoint `frontend/src/App.tsx`. **Phụ thuộc** — T007. **Nghiệm thu** — Áp dụng [data-model.md](data-model.md) cho `Trạng thái kiểm tra trên UI.trạng thái`; hiển thị đúng từng kết quả, không giữ báo sẵn sàng cũ. **Kiểm thử** — Chạy `npm run test` cho bộ Vitest T007 và ghi kết quả. Chạy build, kiểm tra timeout và màn hình khi proxy lỗi.
+- [ ] T010 [P] [US1] [BE] Codex — Nối readiness trong `backend/app/main.py` và `backend/app/modules/readiness/`. **Phụ thuộc** — T008. **Nghiệm thu** — Áp dụng [data-model.md](data-model.md) cho `Kết quả readiness.status` và `Kết quả readiness.code` theo OpenAPI, có header chống cache và lỗi đã làm sạch. **Kiểm thử** — Chạy Ruff và bộ pytest T006 với DB thử thật và test double có ghi nhãn. Ghi kết quả, đối chiếu OpenAPI sinh từ FastAPI và kiểm tra `Cache-Control: no-store` trên cả hai phản hồi 200/503 từ FastAPI.
+- [ ] T011 [P] [US1] [QA] Antigravity — Viết Playwright trong `frontend/e2e/` cho kết nối thật và lỗi dịch vụ. **Phụ thuộc** — T009. **Nghiệm thu** — Kịch bản kiểm tra 200 qua proxy thật và có cách tái hiện lỗi backend. **Kiểm thử** — Chạy `npx playwright test --list` trong `frontend/` và ghi kết quả phát hiện test để hoàn tất việc soạn kịch bản. T012 chạy Playwright trên stack thật.
+- [ ] T012 [US1] [QA] Codex điều phối, Antigravity chạy browser — Checkpoint tích hợp. Chỉ đọc `backend/`, `frontend/`, `compose.yaml`; Codex ghi bằng chứng vào `specs/001-foundation/tasks.md`. **Phụ thuộc** — T010, T011. **Nghiệm thu** — Đạt SC-001 và 5/5 tình huống SC-002, gồm cả hai biến thể cấu hình, có 0 bí mật trong đầu ra kiểm tra. **Kiểm thử** — Chạy quickstart và Playwright T011 trên stack thật từ checkout sạch, ghi kết quả. Dừng/chạy lại DB thử để chứng minh 503 → 200 và xác minh `Cache-Control: no-store` trên cả hai phản hồi qua proxy. Dừng backend để kiểm tra lỗi truy cập. Chạy hoặc đối chiếu kết quả pytest T006 cho cấu hình thiếu/sai và lỗi truy vấn. Ghi riêng bằng chứng mock và thật.
+
+## Phase 4 — US2 · Kiểm tra thay đổi tự động (P2)
+
+**Kiểm thử độc lập** — Từ cùng cấu hình chuẩn, chạy bộ quality gate và quan sát một lượt CI xanh, một lượt đỏ ở đúng bước kiểm thử.
+
+- [ ] T013 [US2] [CI] Codex — Cấu hình `.github/workflows/foundation.yml`. **Phụ thuộc** — T004, T005, T010, T011. **Nghiệm thu** — Workflow PR với runner Linux, DB thử pin như local, quyền tối thiểu, cài locked và chạy đủ quality checks trong plan, kể cả Playwright thật. Test lỗi làm job thất bại. **Kiểm thử** — Rà cấu hình workflow, chạy lệnh tương ứng local. Xác nhận runner và service thật ở T014 sau khi được cấp quyền.
+- [ ] T014 [US2] [QA] Codex — Thu bằng chứng CI tại `specs/001-foundation/tasks.md`. **Phụ thuộc** — T012, T013, remote GitHub, Actions bật, runner khả dụng và quyền được cấp để push nhánh, mở/đóng draft PR, đọc log và truy cập artifact CI đã tạo. **Phạm vi thử tạm** — Chỉ một assertion trong test thuộc `backend/tests/` trên nhánh tạm cùng repo. **Nghiệm thu** — SC-003 có URL và SHA của một lượt thành công và một lượt thất bại ở assertion dự kiến, kèm tên bước và kết quả rà canary cho SC-002. **Kiểm thử** — Dùng cùng workflow và canary giả, không dùng secret thật. Rà log và tất cả artifact được tạo của cả hai lượt để xác nhận giá trị canary không xuất hiện. Chỉ ghi kết quả rà soát, không in hoặc chép giá trị canary vào báo cáo. Đóng draft PR sau khi thu bằng chứng, không merge hay thay đổi nhánh chính. Thiếu quyền GitHub thì ghi BLOCKED, giữ SC-003 và phần bằng chứng CI của SC-002 chưa xác nhận.
+
+## Phase 5 — US3 · Xác định nơi mở rộng (P3)
+
+**Kiểm thử độc lập** — Reviewer dùng tài liệu hiện có để tìm ba ranh giới module, một contract và quyết định tái sử dụng.
+
+- [ ] T015 [US3] [SHARED] Codex — Đối chiếu và cập nhật `specs/001-foundation/quickstart.md` khi cần để chỉ đường tới module và contract thực tế. **Phụ thuộc** — T012. **Nghiệm thu** — Tài liệu hiện có chỉ đúng nơi mở rộng và chạy kiểm tra, dẫn quyết định T001. **Kiểm thử** — Kiểm tra liên kết và đối chiếu với checkout đã tích hợp.
+- [ ] T016 [US3] [QA] Codex điều phối reviewer độc lập — Rà SC-004, chỉ đọc `frontend/`, `backend/` và `specs/001-foundation/`; Codex ghi kết quả trong `specs/001-foundation/tasks.md`. **Phụ thuộc** — T015 và reviewer được phân công. **Nghiệm thu** — Xác nhận 3/3 ranh giới, 1/1 OpenAPI và 1 quyết định tái sử dụng hoặc tạo mới. **Kiểm thử** — Reviewer truy từ hướng dẫn tới từng đường dẫn và đối chiếu ranh giới thực tế.
+
+## Phase 6 — Hoàn tất nghiệm thu
+
+- [ ] T017 [QA] Codex tổng hợp bàn giao — Cập nhật `specs/001-foundation/tasks.md`. **Phụ thuộc** — T012, T014, T016. **Nghiệm thu** — FR-001–006 và SC-001–004 có bằng chứng, nêu file/commit, lệnh, kết quả, blocker và dependency còn lại. **Kiểm thử** — Rà ma trận dưới đây và đối chiếu diff, API, test và CI. Chỉ đánh dấu hoàn tất khi đủ bằng chứng.
+
+## Dependencies & Execution Order
+
+- **Cổng chung** — T001 → T002 → T003.
+- **US1** — BE T004 → T006 → T008 → T010. FE T005 → T007 → T009 → T011. T012 chờ cả hai nhánh.
+- **US2** — T013 chờ code/test từ hai nhánh theo dependency riêng. T014 chờ T012, T013 và quyền GitHub.
+- **US3** — T012 → T015 → T016. Có thể nghiệm thu US3 khi SC-003 đang chờ quyền, với lượt thực hiện được điều phối để không trùng chủ sở hữu.
+- **Bàn giao** — T017 chờ bằng chứng của cả ba story.
+
+## Parallel Example — User Story 1
+
+Sau T003, Codex có thể chạy T004 → T006 → T008 → T010 song song với Antigravity chạy T005 → T007 → T009 → T011. Mỗi agent giữ thứ tự trong nhánh của mình. FE dùng fixture theo contract trong lúc BE triển khai. T012 dùng stack thật sau khi ráp nối. US2 có một chủ sở hữu workflow và cần bộ test từ hai nhánh. US3 có thể được rà mà không phụ thuộc lượt CI từ xa.
+
+## Implementation Strategy
+
+MVP kỹ thuật là US1 qua T012. Sau đó thu bằng chứng CI và xác nhận điểm mở rộng để nghiệm thu toàn bộ feature.
+
+| Yêu cầu | Kiểm chứng |
+| --- | --- |
+| FR-001–003 / SC-001 | T003, T004–T005, T008–T012 |
+| FR-002–004 / SC-002 | T006–T012, T014 |
+| FR-004 / SC-003 | T006–T007, T011, T013–T014 |
+| FR-005–006 / SC-004 | T001–T002, T015–T016 |

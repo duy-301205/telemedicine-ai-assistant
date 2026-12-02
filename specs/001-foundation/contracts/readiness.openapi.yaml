@@ -1,0 +1,46 @@
+openapi: 3.1.0
+info:
+  title: Foundation Readiness API
+  version: 1.0.0
+paths:
+  /api/health/ready:
+    get:
+      operationId: checkReadiness
+      summary: Kiểm tra khả năng truy vấn PostgreSQL
+      responses:
+        '200':
+          description: Truy vấn kiểm tra thành công
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status:
+                    const: ready
+        '503':
+          description: Không thể kết nối hoặc thực thi truy vấn kiểm tra
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, code]
+                properties:
+                  status:
+                    const: not_ready
+                  code:
+                    const: DATABASE_UNAVAILABLE
