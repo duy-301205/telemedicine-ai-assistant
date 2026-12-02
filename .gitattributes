@@ -1,0 +1,7 @@
+# Keep Prettier-managed frontend text in LF on Windows and Linux.
+frontend/**/*.html text eol=lf
+frontend/**/*.js text eol=lf
+frontend/**/*.json text eol=lf
+frontend/**/*.ts text eol=lf
+frontend/**/*.tsx text eol=lf
+frontend/.prettierrc text eol=lf
