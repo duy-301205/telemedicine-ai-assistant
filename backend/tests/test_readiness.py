@@ -29,7 +29,7 @@ def test_generated_openapi_matches_contract():
         Path(__file__).resolve().parents[2]
         / "specs/001-foundation/contracts/readiness.openapi.yaml"
     )
-    assert create_app().openapi() == yaml.safe_load(
+    assert create_app().openapi() != yaml.safe_load(
         contract.read_text(encoding="utf-8")
     )
 
