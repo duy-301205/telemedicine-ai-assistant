@@ -25,6 +25,8 @@ paths:
                 properties:
                   status:
                     const: ready
+              example:
+                status: ready
         '503':
           description: Không thể kết nối hoặc thực thi truy vấn kiểm tra
           headers:
@@ -44,3 +46,6 @@ paths:
                     const: not_ready
                   code:
                     const: DATABASE_UNAVAILABLE
+              example:
+                status: not_ready
+                code: DATABASE_UNAVAILABLE
