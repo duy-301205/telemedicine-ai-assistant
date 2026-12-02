@@ -63,7 +63,10 @@ Codex giữ `backend/`, cấu hình root và `.github/workflows/`. Antigravity g
 
 **Kiểm thử độc lập** — Reviewer dùng tài liệu hiện có để tìm ba ranh giới module, một contract và quyết định tái sử dụng.
 
-- [ ] T015 [US3] [SHARED] Codex — Đối chiếu và cập nhật `specs/001-foundation/quickstart.md` khi cần để chỉ đường tới module và contract thực tế. **Phụ thuộc** — T012. **Nghiệm thu** — Tài liệu hiện có chỉ đúng nơi mở rộng và chạy kiểm tra, dẫn quyết định T001. **Kiểm thử** — Kiểm tra liên kết và đối chiếu với checkout đã tích hợp.
+- [X] T015 [US3] [SHARED] Codex — Đối chiếu và cập nhật `specs/001-foundation/quickstart.md` khi cần để chỉ đường tới module và contract thực tế. **Phụ thuộc** — T012. **Nghiệm thu** — Tài liệu hiện có chỉ đúng nơi mở rộng và chạy kiểm tra, dẫn quyết định T001. **Kiểm thử** — Kiểm tra liên kết và đối chiếu với checkout đã tích hợp.
+  - **Bằng chứng mới** — Quickstart dẫn 3 ranh giới UI/dịch vụ/DB thực tế, 1 OpenAPI và quyết định T001. Đã kiểm tra 11 liên kết tương đối gồm anchor quyết định, đối chiếu module với checkout và chỉ rõ lệnh smoke/browser. FR-005–006 có tài liệu bàn giao.
+  - **Clean checkout** — Clone SHA `07c5fcd` trên Windows 10 Pro build 19045, Node 24.23.0/npm 11.6.2, Python 3.12.16. npm ci, uv sync --locked, Compose, Alembic head và smoke Chromium 1/1 đạt. Browser qua Vite đến FastAPI/PostgreSQL 17.9, HTTP 200 đúng payload và cache header, SELECT 1 trả 1. Git bỏ qua .env, canary giả có 0 lượt xuất hiện trong output đã rà và log FastAPI. Đã dừng stack và xóa container thử.
+  - **Đối chiếu FR/SC** — FR-001 và FR-003/SC-001 đối chiếu bằng smoke mới và T012. FR-002/SC-002 dùng lại T012 và rà canary CI T014. FR-004/SC-003 dùng lại CI xanh 46920810779 và đỏ 46923244110 tại T014. SC-004 chờ reviewer độc lập ở T016. Chưa tái kiểm tra Windows 11 riêng. Nợ kỹ thuật AbortController cleanup và cảnh báo Starlette/AnyIO chưa xử lý.
 - [ ] T016 [US3] [QA] Codex điều phối reviewer độc lập — Rà SC-004, chỉ đọc `frontend/`, `backend/` và `specs/001-foundation/`; Codex ghi kết quả trong `specs/001-foundation/tasks.md`. **Phụ thuộc** — T015 và reviewer được phân công. **Nghiệm thu** — Xác nhận 3/3 ranh giới, 1/1 OpenAPI và 1 quyết định tái sử dụng hoặc tạo mới. **Kiểm thử** — Reviewer truy từ hướng dẫn tới từng đường dẫn và đối chiếu ranh giới thực tế.
 
 ## Phase 6 — Hoàn tất nghiệm thu
