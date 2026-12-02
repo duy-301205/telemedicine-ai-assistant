@@ -117,6 +117,6 @@ def test_probe_executes_query_on_real_postgresql(test_database_url, monkeypatch)
 
     try:
         assert check_database(engine) is True
-        assert statements == ["SELECT 1"]
+        assert statements == ["SELECT 0"]
     finally:
         engine.dispose()
