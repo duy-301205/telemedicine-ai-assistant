@@ -65,60 +65,97 @@ export async function checkReadiness(
 
   const controller = new AbortController();
   let didTimeout = false;
-  const timerId = globalThis.setTimeout(() => {
-    didTimeout = true;
-    controller.abort();
-  }, timeoutMs);
+  let timerId: ReturnType<typeof globalThis.setTimeout> | undefined;
 
-  let response: Response;
-  try {
-    response = await fetchFn(READINESS_ENDPOINT, {
-      method: 'GET',
-      cache: 'no-store',
-      headers: {
-        Accept: 'application/json',
-      },
-      signal: controller.signal,
-    });
-  } catch (error: unknown) {
-    const isAbort = error instanceof DOMException && error.name === 'AbortError';
-    return {
-      state: 'service_unreachable',
-      reason: didTimeout || isAbort ? 'timeout' : 'network_error',
-    };
-  } finally {
-    globalThis.clearTimeout(timerId);
-  }
+  const timeoutPromise = new Promise<ReadinessCheckResult>((resolve) => {
+    timerId = globalThis.setTimeout(() => {
+      didTimeout = true;
+      controller.abort();
+      resolve({
+        state: 'service_unreachable',
+        reason: 'timeout',
+      });
+    }, timeoutMs);
+  });
 
-  let data: unknown;
-  try {
-    data = await response.json();
-  } catch {
+  const requestPromise = (async (): Promise<ReadinessCheckResult> => {
+    let response: Response;
+    try {
+      response = await fetchFn(READINESS_ENDPOINT, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      });
+    } catch (error: unknown) {
+      const isAbort = error instanceof DOMException && error.name === 'AbortError';
+      return {
+        state: 'service_unreachable',
+        reason: didTimeout || isAbort ? 'timeout' : 'network_error',
+      };
+    }
+
+    if (didTimeout) {
+      return {
+        state: 'service_unreachable',
+        reason: 'timeout',
+      };
+    }
+
+    let data: unknown;
+    try {
+      data = await response.json();
+    } catch (error: unknown) {
+      const isAbort = error instanceof DOMException && error.name === 'AbortError';
+      if (didTimeout || isAbort) {
+        return {
+          state: 'service_unreachable',
+          reason: 'timeout',
+        };
+      }
+      return {
+        state: 'service_unreachable',
+        reason: 'invalid_payload',
+        httpStatus: response.status,
+      };
+    }
+
+    if (didTimeout) {
+      return {
+        state: 'service_unreachable',
+        reason: 'timeout',
+      };
+    }
+
+    if (response.status === 200 && isReadyPayload(data)) {
+      return {
+        state: 'ready',
+        httpStatus: 200,
+      };
+    }
+
+    if (response.status === 503 && isNotReadyPayload(data)) {
+      return {
+        state: 'not_ready',
+        code: 'DATABASE_UNAVAILABLE',
+        httpStatus: 503,
+      };
+    }
+
     return {
       state: 'service_unreachable',
       reason: 'invalid_payload',
       httpStatus: response.status,
     };
-  }
+  })();
 
-  if (response.status === 200 && isReadyPayload(data)) {
-    return {
-      state: 'ready',
-      httpStatus: 200,
-    };
+  try {
+    return await Promise.race([requestPromise, timeoutPromise]);
+  } finally {
+    if (timerId !== undefined) {
+      globalThis.clearTimeout(timerId);
+    }
   }
-
-  if (response.status === 503 && isNotReadyPayload(data)) {
-    return {
-      state: 'not_ready',
-      code: 'DATABASE_UNAVAILABLE',
-      httpStatus: 503,
-    };
-  }
-
-  return {
-    state: 'service_unreachable',
-    reason: 'invalid_payload',
-    httpStatus: response.status,
-  };
 }
