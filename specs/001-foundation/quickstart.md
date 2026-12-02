@@ -1,6 +1,6 @@
 # Quickstart — Nghiệm thu Foundation
 
-Chạy từ checkout sạch trên Windows 11 x64 với PowerShell 7, Docker Compose v2, Node/npm và Python/uv theo [research.md](research.md). Dùng DB thử cô lập khi kiểm tra lỗi và phục hồi.
+Chạy từ checkout sạch trên Windows 10 x64 với PowerShell 7, Docker Compose v2, Node/npm và Python/uv theo [research.md](research.md). Dùng DB thử cô lập khi kiểm tra lỗi và phục hồi.
 
 ## SC-001 — Kết nối thật
 

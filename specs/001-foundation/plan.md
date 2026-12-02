@@ -8,7 +8,7 @@ Dựng nền tảng tối thiểu từ checkout hiện tại, gồm một backen
 
 ## Technical Context
 
-- Windows 11 x64, PowerShell 7 và Docker Compose v2 cho PostgreSQL local. Frontend và backend chạy trên host. GitHub Actions dùng runner Ubuntu 24.04 và PostgreSQL riêng cho từng job cần DB.
+- Windows 10 x64, PowerShell 7 và Docker Compose v2 cho PostgreSQL local. Frontend và backend chạy trên host. GitHub Actions dùng runner Ubuntu 24.04 và PostgreSQL riêng cho từng job cần DB.
 - Runtime, công cụ, khoảng phiên bản và quy tắc khóa dependency được chốt ở [research.md](research.md).
 - Giao tiếp qua [OpenAPI](contracts/readiness.openapi.yaml). Dữ liệu của Foundation chỉ gồm cấu hình kỹ thuật và trạng thái sẵn sàng. Alembic làm nền cho migration sau này.
 - Thành công được đo theo SC-001–004. Backend giới hạn mở kết nối PostgreSQL ở 2 giây và thời gian chạy câu lệnh ở 1 giây. UI giới hạn cả lượt gọi ở 5 giây và báo lỗi truy cập nếu hết hạn.
