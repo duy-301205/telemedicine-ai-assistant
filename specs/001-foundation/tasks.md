@@ -14,7 +14,7 @@ Codex giữ `backend/`, cấu hình root và `.github/workflows/`. Antigravity g
 
 ## Phase 2 — Foundational
 
-- [ ] T002 [SHARED] Codex, Antigravity xác nhận — Chốt `specs/001-foundation/contracts/readiness.openapi.yaml` và giao diện lệnh tại `specs/001-foundation/quickstart.md`. **Phụ thuộc** — T001. **Nghiệm thu** — Hai agent xác nhận route, mã HTTP, body, cache header, proxy, biến và lệnh chạy dùng cho CI. Codex là người ghi file. **Kiểm thử** — Parse YAML và rà hai ví dụ 200/503 cùng kịch bản UI mất dịch vụ.
+- [X] T002 [SHARED] Codex, Antigravity xác nhận — Chốt `specs/001-foundation/contracts/readiness.openapi.yaml` và giao diện lệnh tại `specs/001-foundation/quickstart.md`. **Phụ thuộc** — T001. **Nghiệm thu** — Hai agent xác nhận route, mã HTTP, body, cache header, proxy, biến và lệnh chạy dùng cho CI. Codex là người ghi file. **Kiểm thử** — Parse YAML và rà hai ví dụ 200/503 cùng kịch bản UI mất dịch vụ.
 - [ ] T003 [SHARED] Codex — Chuẩn bị `compose.yaml`, `.env.example`, `.gitignore`. **Phụ thuộc** — T002. **Nghiệm thu** — DB chạy loopback, healthcheck hoạt động, phiên bản image được pin để CI tái dùng, cấu hình mẫu dùng giá trị giả, file môi trường thật được bỏ qua. **Kiểm thử** — Kiểm tra cấu hình Compose bằng dữ liệu giả, khởi động DB cô lập và xác nhận Git bỏ qua `.env`.
 
 **Checkpoint trước khi tách việc** — T001–T003 hoàn tất và hai agent dùng cùng bản OpenAPI, quy ước môi trường và tên lệnh.
