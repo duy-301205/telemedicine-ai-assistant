@@ -1,13 +1,15 @@
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from app.main import create_app
+import yaml
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
 from app.core.config import DatabaseConfigurationError
+from app.main import create_app
 
 PATH = "/api/health/ready"
 UNAVAILABLE = {"status": "not_ready", "code": "DATABASE_UNAVAILABLE"}
@@ -23,25 +25,13 @@ def assert_response(response, status, payload):
 
 
 def test_generated_openapi_matches_contract():
-    operation = create_app().openapi()["paths"][PATH]["get"]
-    assert operation["operationId"] == "checkReadiness"
-    responses = operation["responses"]
-    assert set(responses) == {"200", "503"}
-    for status, body in (("200", READY), ("503", UNAVAILABLE)):
-        response = responses[status]
-        assert response["headers"]["Cache-Control"] == {
-            "required": True,
-            "schema": {"type": "string", "const": "no-store"},
-        }
-        media = response["content"]["application/json"]
-        assert media["example"] == body
-        schema = media["schema"]
-        assert schema["type"] == "object"
-        assert schema["additionalProperties"] is False
-        assert set(schema["required"]) == set(body)
-        assert schema["properties"] == {
-            key: {"const": val} for key, val in body.items()
-        }
+    contract = (
+        Path(__file__).resolve().parents[2]
+        / "specs/001-foundation/contracts/readiness.openapi.yaml"
+    )
+    assert create_app().openapi() == yaml.safe_load(
+        contract.read_text(encoding="utf-8")
+    )
 
 
 def test_ready_with_real_postgresql(test_database_url, monkeypatch):
