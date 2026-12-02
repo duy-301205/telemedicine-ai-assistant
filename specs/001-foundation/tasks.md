@@ -10,7 +10,7 @@ Codex giữ `backend/`, cấu hình root và `.github/workflows/`. Antigravity g
 
 ## Phase 1 — Setup
 
-- [ ] T001 [SHARED] Codex — Rà soát checkout và ghi quyết định tái sử dụng tại `specs/001-foundation/research.md`. **Phụ thuộc** — Duyệt spec/plan và giao task Ready. **Nghiệm thu** — Có bằng chứng kiểm kê. Chỉ xét prototype đã được cung cấp và cho phép. **Kiểm thử** — Đối chiếu Git, manifests, workflow và quyết định FR-006.
+- [X] T001 [SHARED] Codex — Rà soát checkout và ghi quyết định tái sử dụng tại `specs/001-foundation/research.md`. **Phụ thuộc** — Duyệt spec/plan và giao task Ready. **Nghiệm thu** — Có bằng chứng kiểm kê. Chỉ xét prototype đã được cung cấp và cho phép. **Kiểm thử** — Đối chiếu Git, manifests, workflow và quyết định FR-006.
 
 ## Phase 2 — Foundational
 

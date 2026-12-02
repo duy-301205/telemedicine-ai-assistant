@@ -2,9 +2,9 @@
 
 ## Hiện trạng và tái sử dụng
 
-- **Quyết định** — Lập kế hoạch tạo nền tảng mới. Rà soát working tree và các tệp Git cho thấy tài liệu nền tảng, Spec Kit và đặc tả 001. Chưa có mã ứng dụng, dependency manifests hay workflow CI.
-- **Lý do** — Prototype bên ngoài chưa được cung cấp hoặc xác nhận quyền sử dụng.
-- **Phương án đã xét** — Tái sử dụng thành phần đã thỏa spec nếu người dùng cung cấp và cho phép trước triển khai. Đối chiếu tương thích và ghi lại quyết định FR-006.
+- **Bằng chứng T001 ngày 2026-12-02** — Trên nhánh `001-foundation` tại `16acc120abdbf858b4877ecb865393f786807424`, `git status --short --branch --untracked-files=all` chỉ hiện tên nhánh. `git ls-tree --name-only HEAD`, `git ls-files` và `Get-ChildItem -Force -Name` xác nhận checkout gồm tài liệu dự án, Spec Kit và đặc tả Foundation.
+- **Kiểm kê source, manifest và CI** — Quét tên tệp bằng `rg --files --hidden --no-ignore`, bỏ thư mục metadata Git, cho các mẫu source Python/JavaScript/TypeScript, manifest, lockfile, Docker/Compose và `.github/workflows/`. Kết quả duy nhất là `.specify/scripts/powershell/markdown_sections.py`, công cụ Spec Kit. Checkout chưa có mã ứng dụng, manifest hay lockfile ứng dụng, cấu hình Docker/Compose hoặc workflow GitHub Actions.
+- **Quyết định FR-006** — Giữ tài liệu và công cụ Spec Kit hiện có, tạo mới nền tảng ứng dụng trong các task sau. Prototype bên ngoài chưa được cung cấp hoặc xác nhận quyền sử dụng. Chỉ đánh giá tái sử dụng khi được cung cấp hợp lệ, có quyền sử dụng và qua đối chiếu với đặc tả.
 
 ## Phiên bản và tái lập
 
