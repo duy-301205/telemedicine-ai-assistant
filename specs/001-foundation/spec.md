@@ -95,5 +95,5 @@ khi chuẩn bị các feature tiếp theo.
   chứng minh nền tảng, không triển khai trích xuất, phân tích ảnh, sinh báo cáo, duyệt hồ sơ,
   Zoom hoặc lưu kết quả hội chẩn. Các KPI MT1–MT3 được giữ theo PROJECT.md và đo ở feature tương ứng.
 - Repository hiện chưa có prototype. Chỉ tái sử dụng prototype bên ngoài khi được cung cấp
-  và có quyền sử dụng hợp lệ. Plan và research chọn Windows 11, PowerShell, Docker Compose
+  và có quyền sử dụng hợp lệ. Plan và research chọn Windows 10 x64, PowerShell, Docker Compose
   cho phát triển và GitHub Actions cho CI.

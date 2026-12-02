@@ -8,6 +8,8 @@
 
 ## Phiên bản và tái lập
 
+- **Điều chỉnh môi trường nghiệm thu T016 (2026-12-03)** — Người dùng phê duyệt dùng Windows 10 x64 thay Windows 11 x64 để khớp máy phát triển thực tế (Windows 10 Pro 22H2, build 19045.6466, x64). CI giữ Ubuntu 24.04 x64.
+
 | Nhóm | Dòng phiên bản chọn |
 | --- | --- |
 | Runtime frontend | Node.js 24 LTS, npm 11 |
@@ -16,7 +18,7 @@
 | Runtime backend | Python 3.12.x, uv 0.x |
 | Backend | FastAPI 0.128.x, Uvicorn 0.40.x, SQLAlchemy 2.0.x, Alembic 1.18.x, psycopg binary 3.3.x |
 | Kiểm tra backend | pytest 9.x, Ruff 0.x, HTTPX 0.28.x cho TestClient |
-| DB và host | PostgreSQL 17.x trên image Bookworm, Windows 11 x64 với PowerShell 7 và Docker Compose v2, CI Ubuntu 24.04 x64 |
+| DB và host | PostgreSQL 17.x trên image Bookworm, Windows 10 x64 với PowerShell 7 và Docker Compose v2, CI Ubuntu 24.04 x64 |
 
 - **Quyết định** — Chọn patch được phát hành trong các dòng trên lúc khởi tạo, ghi phiên bản runtime và công cụ chính xác trong cấu hình repo, khóa dependency với `uv.lock` và `package-lock.json`. Pin cùng tag patch và digest PostgreSQL cho local và CI, pin GitHub Actions theo commit SHA. CI dùng `uv sync --locked`, `npm ci` và Chromium theo Playwright đã khóa.
 - **Lý do** — Node 24 thỏa điều kiện Vite, Vitest, Playwright và ESLint. SQLAlchemy 2.0 hỗ trợ dialect psycopg. PostgreSQL 17 còn được hỗ trợ. Psycopg binary tránh biên dịch libpq local. Xác minh peer dependency và wheel trên Windows và Linux khi tạo lockfile. Chưa chạy resolver vì repo chưa có manifest.
