@@ -122,6 +122,102 @@ describe('readinessClient', () => {
       reason: 'timeout',
     });
   });
+
+  it('returns timeout when headers arrive in time but body resolves after timeoutMs', async () => {
+    vi.useFakeTimers();
+
+    let capturedSignal: AbortSignal | null | undefined;
+    let resolveLateBody!: (value: unknown) => void;
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      capturedSignal = init?.signal;
+      return {
+        status: 200,
+        json: () =>
+          new Promise((resolve) => {
+            resolveLateBody = resolve;
+          }),
+      } as unknown as Response;
+    });
+
+    const promise = checkReadiness({ fetchFn: fetchMock });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READINESS_TIMEOUT_MS + 10);
+    });
+    const result = await promise;
+
+    // Late body arrival must not affect outcome or cause unhandled issues
+    resolveLateBody(READY_PAYLOAD);
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(result).toEqual({
+      state: 'service_unreachable',
+      reason: 'timeout',
+    });
+  });
+
+  it('returns timeout when response body hangs indefinitely after headers arrive', async () => {
+    vi.useFakeTimers();
+
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
+    let capturedSignal: AbortSignal | null | undefined;
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      capturedSignal = init?.signal;
+      return {
+        status: 200,
+        json: () => new Promise(() => {}),
+      } as unknown as Response;
+    });
+
+    const promise = checkReadiness({ fetchFn: fetchMock });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READINESS_TIMEOUT_MS + 10);
+    });
+    const result = await promise;
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+    expect(result).toEqual({
+      state: 'service_unreachable',
+      reason: 'timeout',
+    });
+  });
+
+  it('returns ready and clears timer when headers and body complete within timeoutMs', async () => {
+    vi.useFakeTimers();
+
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
+    let capturedSignal: AbortSignal | null | undefined;
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      capturedSignal = init?.signal;
+      return new Promise<Response>((resolve) => {
+        globalThis.setTimeout(() => {
+          resolve({
+            status: 200,
+            json: () =>
+              new Promise((resolveBody) => {
+                globalThis.setTimeout(() => resolveBody(READY_PAYLOAD), 1500);
+              }),
+          } as unknown as Response);
+        }, 1000);
+      });
+    });
+
+    const promise = checkReadiness({ fetchFn: fetchMock });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    const result = await promise;
+
+    expect(capturedSignal?.aborted).toBe(false);
+    expect(clearTimeoutSpy).toHaveBeenCalled();
+    expect(result).toEqual({
+      state: 'ready',
+      httpStatus: 200,
+    });
+  });
 });
 
 describe('ReadinessPanel', () => {
