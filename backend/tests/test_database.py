@@ -1,7 +1,8 @@
 import pytest
+from sqlalchemy import event
+
 from app.core.config import DatabaseConfigurationError, load_database_url
 from app.db.probe import check_database, create_database_engine
-from sqlalchemy import event
 
 
 @pytest.mark.parametrize(

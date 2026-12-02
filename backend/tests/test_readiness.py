@@ -1,12 +1,13 @@
 from uuid import uuid4
 
 import pytest
-from app.core.config import DatabaseConfigurationError
 from app.main import create_app
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
+
+from app.core.config import DatabaseConfigurationError
 
 PATH = "/api/health/ready"
 UNAVAILABLE = {"status": "not_ready", "code": "DATABASE_UNAVAILABLE"}
