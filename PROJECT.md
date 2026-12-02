@@ -23,12 +23,20 @@ Xây dựng trợ lý AI phân tích hồ sơ và ảnh X-quang hỗ trợ chu�
 - Khoảng 100 hồ sơ mô phỏng do chuyên gia biên soạn để kiểm thử; không ghép với ảnh rời rồi coi là đánh giá đa phương thức bệnh nhân thật. Chưa giả định đã có hồ sơ, nhãn chuẩn hoặc chuyên gia duyệt.
 - MT1: precision/recall/F1, chất lượng citation. MT2: AUROC từng nhãn, macro, sensitivity, specificity, F1, confusion matrix, chuyên gia đánh giá nhận định. MT3: API/UI/E2E, 30 kịch bản, p95, lưu phiên bản. Ghi môi trường, dữ liệu, cách tính và bằng chứng; không tạo số liệu giả.
 
-## Lộ trình feature dự kiến
-1. `001-foundation`: rà soát repository, tái sử dụng prototype nếu có; chuẩn hóa môi trường, cấu trúc, kiểm thử và CI cơ bản nếu còn thiếu.
-2. `002-medical-record-extraction`: MT1, tiếp nhận hồ sơ, PDF/OCR, JSON, nguồn, UI và đánh giá.
-3. `003-xray-analysis`: MT2, chuẩn bị dữ liệu, huấn luyện/đánh giá, inference, vùng quan tâm, UI.
-4. `004-report-generation`: MT2, tổng hợp báo cáo/checklist và đánh giá chuyên gia.
-5. `005-telemedicine-consultation`: MT3, duyệt, Zoom, lưu phiên bản và nghiệm thu; chuẩn bị phát hành demo nghiên cứu nếu được duyệt.
+## Lộ trình triển khai
+
+Hiện chưa có dữ liệu VinDr-CXR và bộ hồ sơ bệnh án mô phỏng phục vụ nghiên cứu.
+
+### Giai đoạn 1 — Hoàn thiện nền tảng và luồng Web
+
+- Thực hiện `001-foundation` theo bộ đặc tả đã duyệt. Hoàn thiện backend, frontend, database, API, giao diện và luồng nghiệp vụ từ tiếp nhận hồ sơ và ảnh đến hiển thị báo cáo sơ bộ và checklist, bác sĩ chỉnh sửa và xác nhận, mở Zoom bằng join link và lưu các phiên bản vào hồ sơ Telemedicine.
+- Dùng Mock AI Provider và dữ liệu kiểm thử giả lập khi cần để phát triển và kiểm thử luồng Web. Thiết kế interface và data contract chung để tích hợp AI thật mà không phải viết lại luồng nghiệp vụ, API hoặc giao diện.
+- Ghi rõ nguồn kết quả là mock hay AI thật trên giao diện và trong bằng chứng kiểm thử. Không dùng kết quả mock để đánh giá KPI AI.
+
+### Giai đoạn 2 — Tích hợp AI thật và nghiệm thu KPI
+
+- Sau khi có dữ liệu hợp lệ cho từng hạng mục, triển khai AI hồ sơ MT1 (`002-medical-record-extraction`) và AI X-quang MT2 (`003-xray-analysis`). Tích hợp qua interface và data contract đã chuẩn bị.
+- Tổng hợp bằng chứng thật từ hồ sơ và ảnh để tạo báo cáo sơ bộ và checklist (`004-report-generation`). Tích hợp vào luồng bác sĩ xác nhận, Zoom và lưu kết quả (`005-telemedicine-consultation`), rồi nghiệm thu MT1–MT3 theo KPI và điều kiện đo đã giao. Chuẩn bị phát hành demo nghiên cứu khi được duyệt.
 
 ## Giới hạn và quyết định chưa chốt
 Không thêm quản lý bệnh viện, đặt lịch khám, thanh toán, chatbot bệnh nhân, CT/MRI, nhãn ngoài phạm vi, video call riêng, tự kê đơn hoặc chẩn đoán. Không tự triển khai Meeting SDK/FHIR. Kiến trúc chi tiết, API kho ảnh, cơ chế xác thực/kết nối Telemedicine, mẫu báo cáo, quy tắc chuyên môn, quyền dataset, phần cứng và môi trường đo KPI cần xác minh/chốt theo feature. Bảo vệ dữ liệu, không gửi hồ sơ thật ra ngoài khi chưa được phép. Đây là prototype nghiên cứu, không phải sản phẩm đã được đánh giá đủ điều kiện lâm sàng.
