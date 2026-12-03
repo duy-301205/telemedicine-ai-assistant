@@ -140,7 +140,12 @@ def test_a4_5_password_policy_on_all_three_flows(auth_http, auth_user, operation
     if case in {"7", "129", "weak"}:
         expect(result, 422, "PASSWORD_WEAK" if case == "weak" else "VALIDATION_ERROR")
         expect(auth_http.request("GET", "/api/auth/me", access=access), 200)
-        expect(auth_http.login(email, candidate), 401)
+        if case == "129":
+            expect(auth_http.login(email, candidate), 422, "VALIDATION_ERROR")
+        else:
+            expect(auth_http.login(email, candidate), 401, "INVALID_CREDENTIALS")
+        if operation != "create":
+            expect(auth_http.login(email, old), 200)
         return
     expect(result, 201 if operation == "create" else 204)
     expect(auth_http.login(email, candidate), 200)

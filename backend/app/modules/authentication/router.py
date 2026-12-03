@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response, Security
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr
 from sqlalchemy.engine import Connection, Engine
 
 from app.core.auth_config import AuthConfig, load_auth_config
@@ -17,7 +17,12 @@ from app.modules.authentication.access_tokens import (
     AccessTokenError,
     verify_access_token,
 )
+from app.modules.authentication.credentials import CredentialValidationError
 from app.modules.authentication.login import LoginService
+from app.modules.authentication.password_changes import (
+    PasswordChangeError,
+    change_own_password,
+)
 from app.modules.authentication.rate_limit import LoginLimiter
 from app.modules.authentication.sessions import (
     SessionCredentials,
@@ -70,6 +75,12 @@ class CurrentUser(BaseModel):
     role: Role
     status: Literal["ACTIVE", "LOCKED"]
     must_change_password: bool
+
+
+class ChangePasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: SecretStr = Field(max_length=128, repr=False)
+    new_password: SecretStr = Field(min_length=8, max_length=128, repr=False)
 
 
 class ErrorBody(BaseModel):
@@ -259,3 +270,26 @@ def me(credentials: RequestAuth) -> CurrentUser:
     )
     credentials.record_successful_activity(Permission.ACCOUNT)
     return profile
+
+
+@router.post(
+    "/change-password",
+    operation_id="changeOwnPassword",
+    status_code=204,
+    response_class=Response,
+    responses=_errors(400, 401, 403, 422, 503),
+)
+def change_password(
+    body: ChangePasswordRequest, runtime: Runtime, credentials: RequestAuth
+) -> Response:
+    try:
+        change_own_password(
+            credentials,
+            runtime.limiter,
+            runtime.sessions,
+            current_password=body.current_password.get_secret_value(),
+            new_password=body.new_password.get_secret_value(),
+        )
+    except (PasswordChangeError, CredentialValidationError) as error:
+        return auth_error(error.code)
+    return _clear_cookie(Response(status_code=204), runtime.config)
