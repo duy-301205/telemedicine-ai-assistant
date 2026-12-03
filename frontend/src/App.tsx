@@ -1,4 +1,5 @@
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
+import { AuditLogsPage } from './features/audit/AuditLogsPage';
 import { ApplicationLayout } from './features/authentication/ApplicationLayout';
 import { AuthProvider } from './features/authentication/AuthContext';
 import { ChangePasswordPage } from './features/authentication/ChangePasswordPage';
@@ -61,22 +62,6 @@ function PublicLoginView() {
   );
 }
 
-function PendingFeatureView({ title, taskRef }: { title: string; taskRef: string }) {
-  return (
-    <section
-      style={{
-        padding: '1.5rem',
-        borderRadius: '0.75rem',
-        border: '1px solid #cbd5e1',
-        backgroundColor: '#ffffff',
-      }}
-    >
-      <h1 style={{ margin: '0 0 0.5rem', fontSize: '1.25rem' }}>{title}</h1>
-      <p style={{ margin: 0, color: '#475569' }}>Chức năng đang chờ triển khai ở {taskRef}.</p>
-    </section>
-  );
-}
-
 export function AppRoutes() {
   return (
     <Routes>
@@ -98,10 +83,7 @@ export function AppRoutes() {
             <Route path="/admin/users" element={<UsersListPage />} />
             <Route path="/admin/users/new" element={<CreateUserPage />} />
             <Route path="/admin/users/:userId" element={<UserDetailPage />} />
-            <Route
-              path="/admin/audit"
-              element={<PendingFeatureView title="Nhật ký kiểm toán" taskRef="T040" />}
-            />
+            <Route path="/admin/audit" element={<AuditLogsPage />} />
           </Route>
         </Route>
       </Route>
