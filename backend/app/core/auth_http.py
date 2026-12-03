@@ -1,0 +1,161 @@
+import re
+from uuid import UUID
+
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.exceptions import HTTPException
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from app.core.auth_config import AuthConfigurationError, load_auth_config
+
+_MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
+_SESSION_PATHS = {"/api/auth/refresh", "/api/auth/logout"}
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+_ERRORS = {
+    "VALIDATION_ERROR": (422, "Invalid request."),
+    "CSRF_REJECTED": (403, "Request origin could not be verified."),
+    "AUTHENTICATION_REQUIRED": (401, "Authentication is required."),
+    "INVALID_CREDENTIALS": (401, "Invalid credentials."),
+    "SESSION_UNAVAILABLE": (401, "Session is unavailable."),
+    "ACCESS_DENIED": (403, "Access is forbidden."),
+    "PASSWORD_CHANGE_REQUIRED": (403, "Password change is required."),
+    "USER_NOT_FOUND": (404, "Account not found."),
+    "SESSION_CONTEXT_CHANGED": (409, "Session context changed."),
+    "EMAIL_ALREADY_EXISTS": (409, "Email already exists."),
+    "LAST_ACTIVE_ADMIN": (409, "An active administrator is required."),
+    "CURRENT_PASSWORD_INVALID": (400, "Current password is invalid."),
+    "PASSWORD_WEAK": (422, "Password does not meet policy."),
+    "LOGIN_BODY_TOO_LARGE": (413, "Request body is too large."),
+    "LOGIN_RATE_LIMITED": (429, "Try again later."),
+    "SERVICE_UNAVAILABLE": (503, "Service is unavailable."),
+    "NOT_FOUND": (404, "Resource not found."),
+    "METHOD_NOT_ALLOWED": (405, "Method not allowed."),
+}
+_STATUS_CODES = {
+    401: "AUTHENTICATION_REQUIRED",
+    403: "ACCESS_DENIED",
+    404: "NOT_FOUND",
+    405: "METHOD_NOT_ALLOWED",
+    422: "VALIDATION_ERROR",
+}
+
+
+def _auth_path(path: str) -> bool:
+    return path in {"/api/auth", "/api/admin"} or path.startswith(
+        ("/api/auth/", "/api/admin/")
+    )
+
+
+def auth_error(code: str, *, retry_after: int | None = None) -> JSONResponse:
+    status, message = _ERRORS[code]
+    headers = {"Cache-Control": "no-store"}
+    if code == "AUTHENTICATION_REQUIRED":
+        headers["WWW-Authenticate"] = "Bearer"
+    if (
+        code == "LOGIN_RATE_LIMITED"
+        and isinstance(retry_after, int)
+        and retry_after > 0
+    ):
+        headers["Retry-After"] = str(retry_after)
+    return JSONResponse({"code": code, "message": message}, status, headers)
+
+
+def _expected_session(headers: Headers) -> UUID | None:
+    values = headers.getlist("x-expected-session")
+    if not values:
+        return None
+    if len(values) != 1 or not _UUID.fullmatch(values[0]):
+        raise HTTPException(422)
+    return UUID(values[0])
+
+
+def require_session_context(request: Request, *authenticated_sessions: UUID) -> None:
+    """Check verified credentials before rotation or revocation."""
+    expected = request.state.expected_session
+    sessions = set(authenticated_sessions)
+    if len(sessions) > 1 or (
+        sessions and expected is not None and expected not in sessions
+    ):
+        raise HTTPException(409, detail="SESSION_CONTEXT_CHANGED")
+
+
+class AuthHTTPMiddleware:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not _auth_path(scope["path"]):
+            await self.app(scope, receive, send)
+            return
+
+        started = False
+
+        async def no_store(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+            await send(message)
+
+        try:
+            request = Request(scope)
+            if request.method in _MUTATIONS:
+                config = getattr(request.app.state, "auth_config", None)
+                if config is None:
+                    config = load_auth_config()
+                if request.headers.getlist("origin") != [
+                    config.origin
+                ] or request.headers.getlist("x-csrf-protection") != ["1"]:
+                    await auth_error("CSRF_REJECTED")(scope, receive, no_store)
+                    return
+            if (
+                request.method == "POST"
+                and request.url.path.rstrip("/") in _SESSION_PATHS
+            ):
+                request.state.expected_session = _expected_session(request.headers)
+            await self.app(scope, receive, no_store)
+        except HTTPException as error:
+            if started:
+                raise
+            await _safe_http_error(error)(scope, receive, no_store)
+        except AuthConfigurationError:
+            if started:
+                raise
+            await auth_error("SERVICE_UNAVAILABLE")(scope, receive, no_store)
+        except Exception:
+            if started:
+                raise RuntimeError("Auth response interrupted") from None
+            await auth_error("SERVICE_UNAVAILABLE")(scope, receive, no_store)
+
+
+def _safe_http_error(error: HTTPException) -> JSONResponse:
+    detail = error.detail
+    if (
+        isinstance(detail, str)
+        and detail in _ERRORS
+        and _ERRORS[detail][0] == error.status_code
+    ):
+        return auth_error(detail)
+    return auth_error(_STATUS_CODES.get(error.status_code, "SERVICE_UNAVAILABLE"))
+
+
+def install_auth_http(app: FastAPI) -> None:
+    app.add_middleware(AuthHTTPMiddleware)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, error: RequestValidationError):
+        if _auth_path(request.scope["path"]):
+            return auth_error("VALIDATION_ERROR")
+        return await request_validation_exception_handler(request, error)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, error: HTTPException):
+        if _auth_path(request.scope["path"]):
+            return _safe_http_error(error)
+        return await http_exception_handler(request, error)

@@ -27,17 +27,32 @@ Xây dựng trợ lý AI phân tích hồ sơ và ảnh X-quang hỗ trợ chu�
 
 Hiện chưa có dữ liệu VinDr-CXR và bộ hồ sơ bệnh án mô phỏng phục vụ nghiên cứu.
 
-### Giai đoạn 1 — Hoàn thiện nền tảng và luồng Web
+### Giai đoạn 1 — Nền tảng, xác thực và luồng Web
 
-- **Foundation 001 đã hoàn thành** — 17/17 task đạt, review độc lập GO. Kết quả nghiệm thu được ghi tại [Tổng hợp bàn giao Foundation](specs/001-foundation/tasks.md#phase-6--hoàn-tất-nghiệm-thu).
-- Hoàn thiện backend, frontend, database, API, giao diện và luồng nghiệp vụ từ tiếp nhận hồ sơ và ảnh đến hiển thị báo cáo sơ bộ và checklist, bác sĩ chỉnh sửa và xác nhận, mở Zoom bằng join link và lưu các phiên bản vào hồ sơ Telemedicine.
-- Dùng Mock AI Provider và dữ liệu kiểm thử giả lập khi cần để phát triển và kiểm thử luồng Web. Thiết kế interface và data contract chung để tích hợp AI thật mà không phải viết lại luồng nghiệp vụ, API hoặc giao diện.
-- Ghi rõ nguồn kết quả là mock hay AI thật trên giao diện và trong bằng chứng kiểm thử. Không dùng kết quả mock để đánh giá KPI AI.
+| Feature | Phạm vi và phụ thuộc |
+| --- | --- |
+| **001 Foundation — DONE** | Đã nghiệm thu 17/17 task, review độc lập GO và merge vào main. [Bàn giao Foundation](specs/001-foundation/tasks.md#phase-6--hoàn-tất-nghiệm-thu) |
+| **002 Authentication & User Management** | Feature tiếp theo. Cung cấp xác thực, quản lý tài khoản, RBAC và nhật ký kiểm toán cho các module nghiệp vụ. |
+| **003 Medical Record Management — Web + Mock AI** | Thực hiện sau 002. [Spec](specs/003-medical-record/spec.md) và [Plan](specs/003-medical-record/plan.md) được chuyển từ mã 002. Cần duyệt lại tích hợp xác thực và quyền truy cập ca. |
+| **004 X-ray Analysis — Web + Mock AI** | Hoàn thiện luồng Web cho X-quang trong phạm vi đề tài với kết quả giả lập có nhãn. |
+| **005 Report Generation** | Tổng hợp báo cáo sơ bộ và checklist từ bằng chứng hồ sơ và ảnh. |
+| **006 Telemedicine Consultation** | Bác sĩ chỉnh sửa, xác nhận, mở Zoom qua join link và lưu các phiên bản theo MT3. |
 
-### Giai đoạn 2 — Tích hợp AI thật và nghiệm thu KPI
+**Phạm vi 002** — Ba vai trò ban đầu ADMIN, DOCTOR, STAFF. Đăng nhập, đăng xuất, làm mới phiên, xem tài khoản hiện tại, đổi mật khẩu. Admin quản lý tài khoản, gán vai trò, khóa và mở khóa. Có RBAC phía Backend, protected routes phía Frontend, audit logging cho thao tác quan trọng và bootstrap Admin an toàn. Đăng ký công khai và cổng thông tin bệnh nhân nằm ngoài MVP.
 
-- Sau khi có dữ liệu hợp lệ cho từng hạng mục, triển khai AI hồ sơ MT1 (`002-medical-record-extraction`) và AI X-quang MT2 (`003-xray-analysis`). Tích hợp qua interface và data contract đã chuẩn bị.
-- Tổng hợp bằng chứng thật từ hồ sơ và ảnh để tạo báo cáo sơ bộ và checklist (`004-report-generation`). Tích hợp vào luồng bác sĩ xác nhận, Zoom và lưu kết quả (`005-telemedicine-consultation`), rồi nghiệm thu MT1–MT3 theo KPI và điều kiện đo đã giao. Chuẩn bị phát hành demo nghiên cứu khi được duyệt.
+**Định hướng 002** — FastAPI, PostgreSQL, SQLAlchemy và Alembic. JWT access tối đa 15 phút, opaque refresh sinh ngẫu nhiên an toàn trong cookie HttpOnly, PostgreSQL chỉ lưu hash của refresh token, hỗ trợ xoay vòng, thu hồi và phát hiện dùng lại, Argon2id, giới hạn tốc độ đăng nhập, bảo vệ CSRF và cookie theo môi trường. Secret và mật khẩu lấy qua cấu hình an toàn. Quyền theo vai trò và quyền đối với từng ca được kiểm tra riêng. ADMIN không mặc nhiên có quyền đọc bệnh án.
+
+Nguồn đăng nhập lấy từ IP peer hoặc một IP do proxy trong allowlist theo môi trường ghi đè. Tối đa 60 yêu cầu đăng nhập được nhận theo nguồn trong cửa sổ trượt 15 phút. Lượt thứ 60 tiếp tục theo chính sách cặp email–nguồn và kích hoạt chặn nguồn trong 15 phút. CLI vận hành chạy hằng ngày để dọn audit đủ 90 ngày, phiên và hash refresh đã đến hạn tuyệt đối, cùng trạng thái giới hạn đã hết hạn. Chi tiết tại [kế hoạch 002](specs/002-authentication-user-management/plan.md).
+
+Giai đoạn Web dùng dữ liệu tổng hợp và Mock AI Provider, giữ interface và data contract để tích hợp AI thật. Ghi rõ nguồn Mock AI trong UI và bằng chứng kiểm thử. Kết quả mock chỉ dùng nghiệm thu luồng Web.
+
+### Giai đoạn 2 — AI thật và nghiệm thu KPI
+
+| Feature | Phạm vi và phụ thuộc |
+| --- | --- |
+| **007 Real Medical Record AI** | Tích hợp AI hồ sơ phục vụ MT1 khi có dữ liệu hợp lệ, qua interface chuẩn bị từ 003. |
+| **008 Real X-ray AI** | Tích hợp AI X-quang phục vụ MT2 khi có dữ liệu hợp lệ, qua interface chuẩn bị từ 004. |
+| **009 AI Integration & Evaluation** | Tích hợp bằng chứng thật vào luồng 005–006, nghiệm thu MT1–MT3 theo điều kiện đo đã giao và chuẩn bị demo nghiên cứu khi được duyệt. |
 
 ## Giới hạn và quyết định chưa chốt
 Không thêm quản lý bệnh viện, đặt lịch khám, thanh toán, chatbot bệnh nhân, CT/MRI, nhãn ngoài phạm vi, video call riêng, tự kê đơn hoặc chẩn đoán. Không tự triển khai Meeting SDK/FHIR. Kiến trúc chi tiết, API kho ảnh, cơ chế xác thực/kết nối Telemedicine, mẫu báo cáo, quy tắc chuyên môn, quyền dataset, phần cứng và môi trường đo KPI cần xác minh/chốt theo feature. Bảo vệ dữ liệu, không gửi hồ sơ thật ra ngoài khi chưa được phép. Đây là prototype nghiên cứu, không phải sản phẩm đã được đánh giá đủ điều kiện lâm sàng.

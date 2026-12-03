@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.core.auth_http import install_auth_http
 from app.core.config import load_database_url
 from app.db.probe import create_database_engine
 from app.modules.readiness.router import router
@@ -23,6 +24,7 @@ def create_app() -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
+    install_auth_http(application)
     application.include_router(router)
     return application
 

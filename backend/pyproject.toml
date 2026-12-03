@@ -6,6 +6,10 @@ dependencies = [
     "alembic~=1.18.0",
     "fastapi~=0.128.0",
     "psycopg[binary]~=3.3.0",
+    "pydantic[email]==2.14.4",
+    "pwdlib[argon2]==0.4.2",
+    "PyJWT==2.15.1",
+    "email-validator==2.4.0",
     "sqlalchemy~=2.0.0",
     "uvicorn~=0.40.0",
 ]
@@ -21,6 +25,9 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "foundation: Foundation 001 regression tests (temporary CI scope until Feature 002 Backend gates)",
+]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]

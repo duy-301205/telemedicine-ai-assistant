@@ -1,0 +1,2067 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Telemedicine AI Prototype — Authentication & User Management",
+    "version": "0.2.0",
+    "description": "Contract dự kiến cho Feature 002. Cùng origin với giao diện thông qua proxy /api. Mọi phản hồi có Cache-Control: no-store. Origin chính xác và X-CSRF-Protection bắt buộc trên thao tác thay đổi trạng thái. Frontend không đọc hoặc lưu refresh token, chỉ giữ access token trong bộ nhớ. Backend đối chiếu trạng thái tài khoản, phiên và quyền hiện tại trước thao tác được bảo vệ. Lỗi không trả mật khẩu, hash, token hoặc secret. Bootstrap thuộc CLI vận hành Backend, không có endpoint công khai. Feature 002 không có quyền truy cập hồ sơ, đăng ký, hard delete tài khoản hoặc API sửa/xóa audit. Frontend kiểm tra trạng thái phiên lại sau lỗi 401 một lần, chỉ gọi refresh qua cơ chế điều phối giữa các tab. Mọi lỗi có JSON code/message; UI dựa vào code cho điều hướng."
+  },
+  "externalDocs": {
+    "description": "OpenAPI Specification 3.1.0",
+    "url": "https://spec.openapis.org/oas/v3.1.0"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Authentication"
+    },
+    {
+      "name": "User Management"
+    },
+    {
+      "name": "Audit Logging"
+    }
+  ],
+  "x-constitutional-scope": {
+    "bootstrap": {
+      "requirement": "FR-015",
+      "interface": "Backend CLI, xem quickstart.md"
+    },
+    "moduleAuthorization": {
+      "requirement": "FR-016",
+      "interface": "Dependency Backend dùng chung, không mở API cấp quyền đối với ca hoặc PDF"
+    },
+    "frontendGate": {
+      "requirement": "FR-012",
+      "interface": "Frontend theo mã 401/403 và must_change_password; Backend áp quyền trên mọi route được bảo vệ"
+    }
+  },
+  "paths": {
+    "/api/auth/login": {
+      "post": {
+        "operationId": "login",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Đăng nhập bằng email và mật khẩu",
+        "description": "Email chưa đăng ký, mật khẩu sai và tài khoản khóa cùng dùng 401 INVALID_CREDENTIALS khi chưa bị giới hạn. Lần thất bại kích hoạt giới hạn vẫn là 401, lần sau trong thời gian chờ là 429. Mỗi đăng nhập thành công mở một phiên độc lập. Login khi đã có cookie của một phiên khác không gửi bearer của phiên đó. Body login tối đa 16.384 byte theo mặc định, cấu hình theo môi trường. Trả 413 LOGIN_BODY_TOO_LARGE khi vượt giới hạn. 429 chỉ dành cho rate limit nghiệp vụ. 503 SERVICE_UNAVAILABLE áp dụng khi instance hết ngân sách xử lý hoặc không thể sử dụng DB.",
+        "security": [],
+        "x-roles": [],
+        "x-requirements": [
+          "FR-001",
+          "FR-002",
+          "FR-003",
+          "FR-008",
+          "FR-013",
+          "FR-014",
+          "FR-017"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfProtection"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phiên mới và thông tin token truy cập.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Set-Cookie": {
+                "$ref": "#/components/headers/RefreshCookieIssued"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Không thể đăng nhập với thông tin đã cung cấp.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "const": "INVALID_CREDENTIALS"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Csrf"
+          },
+          "413": {
+            "$ref": "#/components/responses/LoginBodyTooLarge"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "429": {
+            "description": "Tạm chặn đăng nhập theo nguồn hoặc theo cặp email chuẩn hóa và nguồn.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "const": "LOGIN_RATE_LIMITED"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/auth/refresh": {
+      "post": {
+        "operationId": "refreshSession",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Làm mới phiên",
+        "description": "Chỉ dùng refresh_token do browser gửi, không dùng bearer. Mỗi thành công thay cookie cũ bằng cookie mới và cấp access token mới. Gửi lại refresh token đã dùng dẫn đến thu hồi phiên tương ứng. Refresh không dời idle 30 phút hoặc absolute 8 giờ. Phiên giới hạn vẫn giới hạn. Không tự gửi lại khi kết quả refresh không xác định. Khi có X-Expected-Session và cookie xác thực trỏ đến phiên khác, trả 409 trước khi thay đổi trạng thái. Frontend không phát lại yêu cầu đang chờ bằng phiên khác. X-Expected-Session hiện diện nhưng không phải UUID hợp lệ trả 422 VALIDATION_ERROR trước mọi thao tác trên phiên; 422 và 409 không thay đổi cookie, không xoay vòng và không thu hồi.",
+        "security": [
+          {
+            "RefreshCookie": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN",
+          "DOCTOR",
+          "STAFF"
+        ],
+        "x-requirements": [
+          "FR-003",
+          "FR-004",
+          "FR-013",
+          "FR-014",
+          "FR-017"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfProtection"
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedSession"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cookie đã xoay vòng.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Set-Cookie": {
+                "$ref": "#/components/headers/RefreshCookieIssued"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Thiếu cookie, cookie không hợp lệ hoặc phiên không còn hợp lệ. Xóa cookie và yêu cầu đăng nhập lại.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Set-Cookie": {
+                "$ref": "#/components/headers/RefreshCookieCleared"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "const": "SESSION_UNAVAILABLE"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Csrf"
+          },
+          "409": {
+            "$ref": "#/components/responses/SessionContextChanged"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Đăng xuất phiên hiện tại",
+        "description": "Dùng cookie phiên hoặc bearer hợp lệ của phiên hiện tại nếu cookie thiếu hoặc không xác thực được. Nếu cả hai credential hợp lệ trỏ tới hai phiên khác nhau, hoặc phiên xác thực khác X-Expected-Session, trả 409 và giữ nguyên cả hai phiên cùng cookie. Bearer hết hạn hoặc không hợp lệ không chặn cookie hợp lệ. Với phiên đã hết hiệu lực hoặc thiếu credential, 204 để lặp lại an toàn. Không trả 204 khi không xác định được kết quả thu hồi vì lỗi dịch vụ. 204 luôn xóa cookie. Khi nhận 503, Frontend xóa thông tin xác thực trong bộ nhớ và thông báo chưa xác nhận thu hồi ở Backend. Cookie có thể chưa được xóa và không tự refresh trong trạng thái này. X-Expected-Session hiện diện nhưng không phải UUID hợp lệ trả 422 VALIDATION_ERROR trước mọi thao tác trên phiên; 422 và 409 không thay đổi cookie, không xoay vòng và không thu hồi.",
+        "security": [
+          {
+            "RefreshCookie": []
+          },
+          {
+            "BearerAuth": []
+          },
+          {}
+        ],
+        "x-roles": [
+          "ADMIN",
+          "DOCTOR",
+          "STAFF"
+        ],
+        "x-requirements": [
+          "FR-004",
+          "FR-013",
+          "FR-014",
+          "FR-017"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfProtection"
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedSession"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Phiên hiện tại đã được thu hồi hoặc không còn hoạt động.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Set-Cookie": {
+                "$ref": "#/components/headers/RefreshCookieCleared"
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Csrf"
+          },
+          "409": {
+            "$ref": "#/components/responses/SessionContextChanged"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "operationId": "getCurrentUser",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Xem tài khoản hiện tại",
+        "description": "Chỉ trả thông tin tài khoản của phiên xác thực đầy đủ. Sau reload, khôi phục phiên qua refresh, sau đó gọi me nếu must_change_password=false. Lượt gọi tự động này không dời idle.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN",
+          "DOCTOR",
+          "STAFF"
+        ],
+        "x-requirements": [
+          "FR-003",
+          "FR-005",
+          "FR-011",
+          "FR-012",
+          "FR-017"
+        ],
+        "responses": {
+          "200": {
+            "description": "Tài khoản của phiên hiện tại.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenRead"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ]
+      }
+    },
+    "/api/auth/change-password": {
+      "post": {
+        "operationId": "changeOwnPassword",
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Đổi mật khẩu hiện tại",
+        "description": "Xác minh mật khẩu hiện tại. Cho phép cả phiên đầy đủ và phiên giới hạn. Thành công thu hồi mọi phiên, gồm phiên hiện tại, xóa cookie và yêu cầu đăng nhập lại.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN",
+          "DOCTOR",
+          "STAFF"
+        ],
+        "x-requirements": [
+          "FR-006",
+          "FR-011",
+          "FR-013",
+          "FR-014",
+          "FR-017",
+          "FR-018"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfProtection"
+          },
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Đổi mật khẩu thành công.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Set-Cookie": {
+                "$ref": "#/components/headers/RefreshCookieCleared"
+              }
+            }
+          },
+          "400": {
+            "description": "Không xác minh được mật khẩu hiện tại.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "const": "CURRENT_PASSWORD_INVALID"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "422": {
+            "description": "Mật khẩu mới ngoài biên độ dài, phổ biến hoặc dễ đoán, hoặc request không hợp lệ.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "VALIDATION_ERROR",
+                        "PASSWORD_WEAK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/users": {
+      "get": {
+        "operationId": "listUsers",
+        "tags": [
+          "User Management"
+        ],
+        "summary": "Danh sách tài khoản",
+        "description": "ADMIN phiên đầy đủ. Bao gồm tài khoản khóa. Sắp xếp email tăng dần; trang vượt dữ liệu trả items rỗng.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "x-requirements": [
+          "FR-007",
+          "FR-011",
+          "FR-012"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trang tài khoản.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenRead"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createUser",
+        "tags": [
+          "User Management"
+        ],
+        "summary": "Tạo tài khoản",
+        "description": "ADMIN phiên đầy đủ. Tạo tài khoản ACTIVE và must_change_password=true. Vai trò phải thuộc enum, email chuẩn hóa phải duy nhất. Mật khẩu tạm thời chỉ có trong request.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "x-requirements": [
+          "FR-001",
+          "FR-007",
+          "FR-008",
+          "FR-011",
+          "FR-013",
+          "FR-014",
+          "FR-017",
+          "FR-018"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfProtection"
+          },
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCreateUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tài khoản đã tạo.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "409": {
+            "description": "Email chuẩn hóa đã tồn tại.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "const": "EMAIL_ALREADY_EXISTS"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Dữ liệu không hợp lệ hoặc mật khẩu tạm thời phổ biến/dễ đoán.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "VALIDATION_ERROR",
+                        "PASSWORD_WEAK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{userId}": {
+      "get": {
+        "operationId": "getUser",
+        "tags": [
+          "User Management"
+        ],
+        "summary": "Xem chi tiết tài khoản",
+        "description": "ADMIN phiên đầy đủ. Không trả mật khẩu hoặc thông tin kiểm chứng mật khẩu.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "x-requirements": [
+          "FR-007",
+          "FR-011",
+          "FR-013"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          },
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thông tin tài khoản.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenRead"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateUser",
+        "tags": [
+          "User Management"
+        ],
+        "summary": "Cập nhật tên hiển thị hoặc vai trò",
+        "description": "ADMIN phiên đầy đủ. Không nhận email hoặc trạng thái trong request này. Đổi vai trò thực sự thu hồi mọi phiên của tài khoản đích. Nếu ADMIN tự đổi vai trò thành công, bỏ phiên cục bộ và yêu cầu đăng nhập lại.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "x-requirements": [
+          "FR-007",
+          "FR-008",
+          "FR-009",
+          "FR-010",
+          "FR-011",
+          "FR-014"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfProtection"
+          },
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUpdateUserRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Trạng thái tài khoản sau cập nhật.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Thao tác làm mất ADMIN hoạt động cuối cùng.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "const": "LAST_ACTIVE_ADMIN"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{userId}/lock": {
+      "post": {
+        "operationId": "lockUser",
+        "tags": [
+          "User Management"
+        ],
+        "summary": "Khóa tài khoản",
+        "description": "ADMIN phiên đầy đủ. Chuyển ACTIVE sang LOCKED và thu hồi mọi phiên trong cùng thao tác. Gọi lại trên tài khoản đã khóa giữ trạng thái LOCKED. Nếu ADMIN tự khóa thành công, bỏ phiên cục bộ.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "x-requirements": [
+          "FR-009",
+          "FR-010",
+          "FR-011",
+          "FR-014"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfProtection"
+          },
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tài khoản đã khóa.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Thao tác làm mất ADMIN hoạt động cuối cùng.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "const": "LAST_ACTIVE_ADMIN"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{userId}/unlock": {
+      "post": {
+        "operationId": "unlockUser",
+        "tags": [
+          "User Management"
+        ],
+        "summary": "Mở khóa tài khoản",
+        "description": "ADMIN phiên đầy đủ. Chuyển LOCKED sang ACTIVE, giữ nguyên yêu cầu đổi mật khẩu và không phục hồi phiên cũ. Gọi lại trên tài khoản đã hoạt động giữ trạng thái ACTIVE.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "x-requirements": [
+          "FR-009",
+          "FR-011",
+          "FR-014"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfProtection"
+          },
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tài khoản đã hoạt động.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{userId}/reset-password": {
+      "post": {
+        "operationId": "resetUserPassword",
+        "tags": [
+          "User Management"
+        ],
+        "summary": "Đặt lại mật khẩu tài khoản",
+        "description": "ADMIN phiên đầy đủ. Nhận mật khẩu tạm thời đạt chính sách, đặt must_change_password=true và thu hồi mọi phiên của tài khoản đích. Giữ trạng thái ACTIVE/LOCKED. Nếu ADMIN tự đặt lại thành công, bỏ phiên cục bộ và yêu cầu đăng nhập lại.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "x-requirements": [
+          "FR-011",
+          "FR-013",
+          "FR-014",
+          "FR-017",
+          "FR-018"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserId"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfProtection"
+          },
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminResetPasswordRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Đặt lại mật khẩu thành công.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "description": "Dữ liệu không hợp lệ hoặc mật khẩu tạm thời phổ biến/dễ đoán.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "VALIDATION_ERROR",
+                        "PASSWORD_WEAK"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/admin/audit-logs": {
+      "get": {
+        "operationId": "listAuditLogs",
+        "tags": [
+          "Audit Logging"
+        ],
+        "summary": "Đọc nhật ký kiểm toán",
+        "description": "ADMIN phiên đầy đủ, chỉ đọc. Chỉ trả bản ghi chưa đủ 90 ngày tại thời điểm đọc; sắp xếp timestamp giảm dần, UUID giảm dần khi trùng thời điểm. Trang vượt dữ liệu trả items rỗng.",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-roles": [
+          "ADMIN"
+        ],
+        "x-requirements": [
+          "FR-011",
+          "FR-014"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trang bản ghi kiểm toán đã lọc theo hạn lưu.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenRead"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      },
+      "RefreshCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "refresh_token",
+        "description": "Trình duyệt tự gửi cookie HttpOnly; giá trị và định dạng không thuộc giao diện JavaScript."
+      }
+    },
+    "headers": {
+      "NoStore": {
+        "description": "Áp dụng cho mọi phản hồi của Feature 002, kể cả lỗi và 204.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "const": "no-store"
+        }
+      },
+      "RetryAfter": {
+        "description": "Số giây nguyên, làm tròn lên, tới khi mọi giới hạn đang áp dụng cho yêu cầu này đều hết.",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "RefreshCookieIssued": {
+        "description": "Cookie host-only refresh_token, HttpOnly, SameSite=Strict, Path=/api/auth, Secure ngoài chế độ HTTP loopback được bật rõ ràng cho development. Không có Domain. Max-Age không vượt thời gian còn lại tới hạn tuyệt đối ở lần cấp; Backend thực thi hạn idle độc lập. Frontend coi giá trị là dữ liệu không diễn giải và trình duyệt tự giữ.",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "RefreshCookieCleared": {
+        "description": "Xóa refresh_token bằng Max-Age=0 với cùng tên, host-only và Path=/api/auth.",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "BearerChallenge": {
+        "description": "Thử xác thực bearer lại khi phù hợp.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "const": "Bearer"
+        }
+      }
+    },
+    "parameters": {
+      "Origin": {
+        "name": "Origin",
+        "in": "header",
+        "required": true,
+        "description": "Trình duyệt cung cấp. Backend so khớp chính xác scheme, host và port với origin giao diện được cấu hình. Thiếu header, giá trị null hoặc ngoài allowlist nhận 403 CSRF_REJECTED.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "CsrfProtection": {
+        "name": "X-CSRF-Protection",
+        "in": "header",
+        "required": true,
+        "description": "Frontend gửi giá trị 1 cùng mọi thao tác thay đổi trạng thái. Backend từ chối thiếu hoặc khác giá trị bằng 403 CSRF_REJECTED.",
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      },
+      "UserId": {
+        "name": "userId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "PageSize": {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      },
+      "UserActivity": {
+        "name": "X-User-Activity",
+        "in": "header",
+        "required": false,
+        "description": "Giá trị 1 báo thao tác trực tiếp của người dùng. Chỉ thao tác được bảo vệ thành công có dấu hiệu này mới dời mốc idle. Lượt bootstrap /me sau reload, polling và tác vụ nền bỏ header. Backend không dùng header này làm bằng chứng xác thực hay phân quyền.",
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      },
+      "ExpectedSession": {
+        "name": "X-Expected-Session",
+        "in": "header",
+        "required": false,
+        "description": "UUID ngữ cảnh phiên khi client đã biết session_id. Đối chiếu với phiên xác thực từ credential và trả 409 SESSION_CONTEXT_CHANGED nếu khác, trước khi xoay vòng hoặc thu hồi. Reload chưa biết phiên có thể bỏ header. UUID không được dùng làm credential. Giá trị sai định dạng trả 422 VALIDATION_ERROR, trước mọi thao tác trên phiên hoặc cookie.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "responses": {
+      "Validation": {
+        "description": "Dữ liệu thiếu hoặc không hợp lệ, gồm email không đúng định dạng và mật khẩu tạo/cấp lại/đổi ngoài biên độ dài. Không trả body đã nhập, giá trị trường, truy vấn, hoặc stack trace.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "VALIDATION_ERROR"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          }
+        }
+      },
+      "Csrf": {
+        "description": "Origin hoặc header chống CSRF không hợp lệ.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "CSRF_REJECTED"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          }
+        }
+      },
+      "Authentication": {
+        "description": "Bearer thiếu, sai, hết hạn hoặc phiên bị thu hồi/hết hạn. Frontend chỉ thử khôi phục phiên một lần qua refresh.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "WWW-Authenticate": {
+            "$ref": "#/components/headers/BearerChallenge"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "AUTHENTICATION_REQUIRED"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          }
+        }
+      },
+      "ForbiddenRead": {
+        "description": "Phiên hợp lệ nhưng thiếu quyền hoặc còn phải đổi mật khẩu. Frontend phân biệt bằng code.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "ACCESS_DENIED",
+                    "PASSWORD_CHANGE_REQUIRED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          }
+        }
+      },
+      "ForbiddenWrite": {
+        "description": "Thiếu quyền, cần đổi mật khẩu hoặc thất bại kiểm tra CSRF.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "ACCESS_DENIED",
+                    "PASSWORD_CHANGE_REQUIRED",
+                    "CSRF_REJECTED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Không có tài khoản theo UUID sau khi quyền ADMIN đã được kiểm tra.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "USER_NOT_FOUND"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "Không thể kiểm tra trạng thái hoặc hoàn tất thao tác. Không tiết lộ lỗi nội bộ.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "SERVICE_UNAVAILABLE"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          }
+        }
+      },
+      "SessionContextChanged": {
+        "description": "Credential thuộc phiên khác với ngữ cảnh của client, hoặc hai credential hợp lệ cho logout thuộc hai phiên khác nhau. Không xoay vòng, thu hồi hoặc thay đổi cookie.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "SESSION_CONTEXT_CHANGED"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          }
+        }
+      },
+      "LoginBodyTooLarge": {
+        "description": "Body đăng nhập vượt giới hạn byte của môi trường (mặc định 16 KiB). Không phân tích thông tin xác thực hoặc cấp phiên.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "const": "LOGIN_BODY_TOO_LARGE"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Role": {
+        "type": "string",
+        "enum": [
+          "ADMIN",
+          "DOCTOR",
+          "STAFF"
+        ]
+      },
+      "UserStatus": {
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "LOCKED"
+        ]
+      },
+      "DisplayName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "description": "Bỏ khoảng trắng đầu cuối trước khi kiểm tra độ dài. Chỉ giới hạn tên hiển thị."
+      },
+      "EmailInput": {
+        "type": "string",
+        "maxLength": 320,
+        "description": "Nhận biến thể chữ hoa và khoảng trắng đầu cuối. Trim và lowercase trước khi kiểm tra định dạng và tính duy nhất. Điều kiện format áp dụng cho kết quả chuẩn hóa."
+      },
+      "PasswordInput": {
+        "type": "string",
+        "writeOnly": true,
+        "maxLength": 128,
+        "description": "Dùng để đối chiếu mật khẩu hiện có. Không trim, đổi hoa thường hoặc cắt ngắn."
+      },
+      "NewPassword": {
+        "type": "string",
+        "writeOnly": true,
+        "minLength": 8,
+        "maxLength": 128,
+        "description": "Độ dài tính theo ký tự Unicode. Không trim, chuẩn hóa hoặc cắt ngắn chuỗi kiểm chứng. Từ chối mật khẩu phổ biến hoặc dễ đoán với PASSWORD_WEAK."
+      },
+      "User": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserStatus"
+          },
+          "must_change_password": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "display_name",
+          "role",
+          "status",
+          "must_change_password"
+        ]
+      },
+      "TokenResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID của phiên, chỉ để đối chiếu ngữ cảnh giữa các tab và không có giá trị xác thực."
+          },
+          "access_token": {
+            "type": "string",
+            "minLength": 1
+          },
+          "token_type": {
+            "type": "string",
+            "const": "Bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 900,
+            "description": "Giây hiệu lực JWT còn lại khi cấp, tối đa 900 và không vượt hạn tuyệt đối. Backend áp dụng hạn idle và thu hồi trên từng API được bảo vệ."
+          },
+          "must_change_password": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "access_token",
+          "token_type",
+          "expires_in",
+          "must_change_password"
+        ]
+      },
+      "LoginRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/EmailInput"
+          },
+          "password": {
+            "$ref": "#/components/schemas/PasswordInput"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "ChangePasswordRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "current_password": {
+            "$ref": "#/components/schemas/PasswordInput"
+          },
+          "new_password": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ]
+      },
+      "AdminCreateUserRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/EmailInput"
+          },
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "temporary_password": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
+        },
+        "required": [
+          "email",
+          "display_name",
+          "role",
+          "temporary_password"
+        ]
+      },
+      "AdminUpdateUserRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "minProperties": 1
+      },
+      "AdminResetPasswordRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "temporary_password": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
+        },
+        "required": [
+          "temporary_password"
+        ]
+      },
+      "AuditAction": {
+        "type": "string",
+        "enum": [
+          "LOGIN",
+          "LOGIN_RATE_LIMITED",
+          "REFRESH",
+          "LOGOUT",
+          "SESSION_REVOKED",
+          "PASSWORD_CHANGED",
+          "PASSWORD_RESET",
+          "BOOTSTRAP",
+          "USER_CREATED",
+          "USER_UPDATED",
+          "ROLE_CHANGED",
+          "USER_LOCKED",
+          "USER_UNLOCKED",
+          "ACCESS_DENIED"
+        ]
+      },
+      "AuditOutcome": {
+        "type": "string",
+        "enum": [
+          "SUCCESS",
+          "FAILURE",
+          "DENIED"
+        ]
+      },
+      "AuditActor": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "OPERATOR",
+              "SYSTEM"
+            ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "UUID tài khoản USER nếu xác định được; null với OPERATOR và SYSTEM."
+          },
+          "operator_ref": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 192,
+                "pattern": "^(windows-sid:S-[0-9]+(?:-[0-9]+)+|posix-euid:[0-9]+)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Định danh tối thiểu của principal hiệu lực đã được OS xác thực trong môi trường CLI; null khi chưa xác minh được. Chỉ OPERATOR có giá trị khác null."
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "operator_ref"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "OPERATOR"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "id": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "operator_ref": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "SYSTEM"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "id": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "AuditTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "USER"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID tài khoản đích. Target là null khi không xác định được tài khoản."
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ]
+      },
+      "AuditRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditActor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "action": {
+            "$ref": "#/components/schemas/AuditAction"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AuditOutcome"
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "target",
+          "action",
+          "timestamp",
+          "outcome"
+        ]
+      },
+      "UserPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/User"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total"
+        ]
+      },
+      "AuditPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditRecord"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page_size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total"
+        ]
+      }
+    }
+  }
+}
