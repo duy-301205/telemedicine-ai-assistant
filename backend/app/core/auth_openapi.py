@@ -1,0 +1,141 @@
+from fastapi import FastAPI
+
+_COOKIE_ONLY = {"login", "refreshSession", "logout"}
+_PASSWORD_WRITES = {"changeOwnPassword", "createUser", "resetUserPassword"}
+_COOKIE_HEADERS = {
+    ("login", "200"): "RefreshCookieIssued",
+    ("refreshSession", "200"): "RefreshCookieIssued",
+    ("refreshSession", "401"): "RefreshCookieCleared",
+    ("logout", "204"): "RefreshCookieCleared",
+    ("changeOwnPassword", "204"): "RefreshCookieCleared",
+}
+_CONFLICTS = {
+    "refreshSession": "SESSION_CONTEXT_CHANGED",
+    "logout": "SESSION_CONTEXT_CHANGED",
+    "createUser": "EMAIL_ALREADY_EXISTS",
+    "updateUser": "LAST_ACTIVE_ADMIN",
+    "lockUser": "LAST_ACTIVE_ADMIN",
+}
+_HEADERS = {
+    "NoStore": {"required": True, "schema": {"type": "string", "const": "no-store"}},
+    "BearerChallenge": {
+        "required": True,
+        "schema": {"type": "string", "const": "Bearer"},
+    },
+    "RetryAfter": {"required": True, "schema": {"type": "integer", "minimum": 1}},
+    "RefreshCookieIssued": {
+        "required": True,
+        "schema": {"type": "string"},
+        "description": "refresh_token host-only, HttpOnly, SameSite=Strict, Path=/api/auth, "
+        "Secure outside explicit HTTP loopback; Max-Age capped at absolute expiry.",
+    },
+    "RefreshCookieCleared": {
+        "required": True,
+        "schema": {"type": "string"},
+        "description": "Clears refresh_token with Max-Age=0, host-only and Path=/api/auth.",
+    },
+}
+
+
+def _parameter(name: str, *, required: bool = False, **schema):
+    return {
+        "name": name,
+        "in": "header",
+        "required": required,
+        "schema": {"type": "string", **schema},
+    }
+
+
+def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
+    if status == "401":
+        return (
+            {
+                "login": "INVALID_CREDENTIALS",
+                "refreshSession": "SESSION_UNAVAILABLE",
+            }.get(operation, "AUTHENTICATION_REQUIRED"),
+        )
+    if status == "403":
+        if operation in _COOKIE_ONLY:
+            return ("CSRF_REJECTED",)
+        codes = ("ACCESS_DENIED", "PASSWORD_CHANGE_REQUIRED")
+        return codes if method == "get" else (*codes, "CSRF_REJECTED")
+    if status == "409":
+        return (_CONFLICTS[operation],)
+    if status == "422":
+        return (
+            ("VALIDATION_ERROR", "PASSWORD_WEAK")
+            if operation in _PASSWORD_WRITES
+            else ("VALIDATION_ERROR",)
+        )
+    return (
+        {
+            "400": "CURRENT_PASSWORD_INVALID",
+            "404": "USER_NOT_FOUND",
+            "413": "LOGIN_BODY_TOO_LARGE",
+            "429": "LOGIN_RATE_LIMITED",
+            "503": "SERVICE_UNAVAILABLE",
+        }[status],
+    )
+
+
+def _header_ref(name: str):
+    return {"$ref": f"#/components/headers/{name}"}
+
+
+def _describe_operation(method: str, operation: dict) -> None:
+    name = operation["operationId"]
+    parameters = operation.setdefault("parameters", [])
+    if method != "get":
+        parameters.extend(
+            [
+                _parameter("Origin", required=True),
+                _parameter("X-CSRF-Protection", required=True, const="1"),
+            ]
+        )
+    if name in {"refreshSession", "logout"}:
+        parameters.append(_parameter("X-Expected-Session", format="uuid"))
+    if name not in _COOKIE_ONLY:
+        parameters.append(_parameter("X-User-Activity", const="1"))
+
+    for status, response in operation["responses"].items():
+        headers = response.setdefault("headers", {})
+        headers["Cache-Control"] = _header_ref("NoStore")
+        if cookie := _COOKIE_HEADERS.get((name, status)):
+            headers["Set-Cookie"] = _header_ref(cookie)
+        if status == "401" and name not in _COOKIE_ONLY:
+            headers["WWW-Authenticate"] = _header_ref("BearerChallenge")
+        if status == "429":
+            headers["Retry-After"] = _header_ref("RetryAfter")
+        if int(status) >= 400:
+            codes = _error_codes(name, method, status)
+            constraints = (
+                {"const": codes[0]} if len(codes) == 1 else {"enum": list(codes)}
+            )
+            response["content"]["application/json"]["schema"] = {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "code": {"type": "string", **constraints},
+                    "message": {"type": "string"},
+                },
+                "required": ["code", "message"],
+            }
+
+
+def install_auth_openapi(app: FastAPI) -> None:
+    """Describe security-layer features that do not appear in route signatures."""
+    generate = app.openapi
+
+    def openapi():
+        if app.openapi_schema is not None:
+            return app.openapi_schema
+        document = generate()
+        document["components"].setdefault("headers", {}).update(_HEADERS)
+        for path, operations in document["paths"].items():
+            if path.startswith(("/api/auth/", "/api/admin/")):
+                for method in ("get", "post", "patch"):
+                    if method in operations:
+                        _describe_operation(method, operations[method])
+        return document
+
+    app.openapi = openapi

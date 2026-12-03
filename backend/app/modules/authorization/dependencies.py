@@ -27,7 +27,7 @@ from app.modules.users.admin_guard import (
     lock_admin_guard,
 )
 
-_BEARER = HTTPBearer(auto_error=False, scheme_name="BearerAuth")
+_BEARER = HTTPBearer(auto_error=False, scheme_name="BearerAuth", bearerFormat="JWT")
 _USER = User.__table__
 _SESSION = AuthenticationSession.__table__
 _REFRESH = RefreshToken.__table__

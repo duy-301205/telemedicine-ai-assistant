@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.auth_http import install_auth_http
+from app.core.auth_openapi import install_auth_openapi
 from app.core.config import load_database_url
 from app.db.probe import create_database_engine
 from app.modules.audit.router import router as audit_router
@@ -35,6 +36,7 @@ def create_app(*, enable_auth: bool = False) -> FastAPI:
         application.include_router(auth_router)
         application.include_router(users_router)
         application.include_router(audit_router)
+        install_auth_openapi(application)
     return application
 
 

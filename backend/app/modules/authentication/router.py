@@ -55,7 +55,9 @@ RefreshCookie = Annotated[
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(max_length=320)
-    password: str = Field(max_length=128, repr=False)
+    password: str = Field(
+        max_length=128, repr=False, json_schema_extra={"writeOnly": True}
+    )
 
 
 class TokenResponse(BaseModel):

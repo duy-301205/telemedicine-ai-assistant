@@ -10,6 +10,7 @@ from pydantic import (
     SecretStr,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from app.core.auth_http import auth_error
 from app.modules.authentication.credentials import (
@@ -46,8 +47,8 @@ class AdminCreateUserRequest(BaseModel):
 
 class AdminUpdateUserRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1})
-    display_name: DisplayName | None = None
-    role: Role | None = None
+    display_name: DisplayName | SkipJsonSchema[None] = None
+    role: Role | SkipJsonSchema[None] = None
 
     @model_validator(mode="after")
     def check_supplied_fields(self):
