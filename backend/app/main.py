@@ -1,7 +1,11 @@
+import multiprocessing
+import os
+import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.core.auth_config import load_auth_config
 from app.core.auth_http import install_auth_http
 from app.core.auth_openapi import install_auth_openapi
 from app.core.config import load_database_url
@@ -14,7 +18,25 @@ from app.modules.users.router import router as users_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    engine = create_database_engine(load_database_url())
+    if app.state.auth_enabled and multiprocessing.parent_process() is not None:
+        from app.core.auth_config import AuthConfigurationError
+
+        raise AuthConfigurationError(
+            "AUTH_WORKERS: child worker processes are unsupported"
+        )
+    if (
+        app.state.auth_enabled
+        and os.environ.get("TELEMEDICINE_BACKEND_SINGLE_WORKER") != "1"
+    ):
+        from app.core.auth_config import AuthConfigurationError
+
+        raise AuthConfigurationError(
+            "AUTH_WORKERS: use the managed single-worker entrypoint"
+        )
+    database_url = load_database_url()
+    if app.state.auth_enabled:
+        load_auth_config()
+    engine = create_database_engine(database_url)
     app.state.database_engine = engine
     try:
         yield
@@ -30,6 +52,7 @@ def create_app(*, enable_auth: bool = False) -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
+    application.state.auth_enabled = enable_auth
     install_auth_http(application)
     application.include_router(router)
     if enable_auth:
@@ -40,4 +63,66 @@ def create_app(*, enable_auth: bool = False) -> FastAPI:
     return application
 
 
+def load_app_config() -> None:
+    """Validate all service configuration before Uvicorn starts serving requests."""
+    load_database_url()
+    load_auth_config()
+
+
+def validate_uvicorn_workers(workers: int | None) -> None:
+    """Reject multi-worker Uvicorn before any worker can serve auth requests."""
+    if workers not in (None, 1):
+        from app.core.auth_config import AuthConfigurationError
+
+        raise AuthConfigurationError("AUTH_WORKERS: only one worker is supported")
+
+
+def validate_cli_worker_args(args: list[str]) -> None:
+    """Catch Uvicorn CLI worker switches before they can start worker processes."""
+    for index, arg in enumerate(args):
+        if arg.startswith("--workers="):
+            value = arg.partition("=")[2]
+        elif arg == "--workers":
+            value = args[index + 1] if index + 1 < len(args) else ""
+        else:
+            continue
+        if value != "1":
+            from app.core.auth_config import AuthConfigurationError
+
+            raise AuthConfigurationError("AUTH_WORKERS: only one worker is supported")
+
+
+def main() -> None:
+    """Supported production entrypoint: exactly one Uvicorn worker."""
+    import uvicorn
+
+    validate_cli_worker_args(sys.argv[1:])
+
+    config = uvicorn.Config(
+        "app.main:app",
+        host="127.0.0.1",
+        port=8000,
+        workers=1,
+        proxy_headers=False,
+        factory=False,
+        lifespan="on",
+    )
+    validate_uvicorn_workers(config.workers)
+    load_app_config()
+    os.environ["TELEMEDICINE_BACKEND_SINGLE_WORKER"] = "1"
+    uvicorn.Server(config).run()
+
+
 app = create_app(enable_auth=True)
+
+
+def cli() -> None:
+    """Public script dispatcher for the supported single-worker server."""
+    import sys
+
+    validate_cli_worker_args(sys.argv[1:])
+    main()
+
+
+if __name__ == "__main__":
+    cli()

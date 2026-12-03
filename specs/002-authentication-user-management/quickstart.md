@@ -4,14 +4,20 @@ Hướng dẫn dùng sau khi Backend và Frontend đã triển khai. Đối chi�
 
 ## Chuẩn bị stack
 
-1. Dùng Python/uv, Node/npm và Docker Compose theo [Foundation Quickstart](../001-foundation/quickstart.md). Chuẩn bị riêng `DATABASE_URL` và `TEST_DATABASE_URL` cho các DB thử được phép. Cấp khóa ký access JWT và khóa HMAC định danh rate limiting độc lập qua cấu hình an toàn ngoài Git. Refresh token sinh ngẫu nhiên lúc chạy và PostgreSQL chỉ lưu hash. Cấu hình origin dev `http://127.0.0.1:5173`, profile loopback và mặc định không tin forwarding header. Tên cấu hình sẽ được công bố cùng CLI triển khai.
+1. Dùng Python/uv và Docker Compose theo [Foundation Quickstart](../001-foundation/quickstart.md). Chuẩn bị riêng `DATABASE_URL` và `TEST_DATABASE_URL` cho DB thử được phép. Cấp khóa JWT/HMAC độc lập qua cấu hình ngoài Git. Chỉ hỗ trợ một Uvicorn worker; `AUTH_WORKERS` chỉ chấp nhận `1`, còn ngân sách cấu hình được giới hạn tối đa 8 login/4 verifier mỗi process. Khởi động production bằng `uv run --locked python -m app.main` hoặc console script `telemedicine-backend`; cả hai xác thực DB và auth config trước khi phục vụ. Production auth app từ chối khởi động nếu không qua entrypoint được quản lý; do đó không chạy `uvicorn app.main:app` trực tiếp. Refresh token sinh ngẫu nhiên, DB chỉ lưu hash.
 2. Từ root chạy `docker compose up -d --wait db`. Trong `backend` chạy `uv sync --locked`, `uv run --locked alembic heads` và `uv run --locked alembic upgrade head` với biến môi trường đã cấp. Với DB thử thứ nhất, migrate từ trống. Với DB thử thứ hai, migrate qua `0001_foundation` rồi lên head; kiểm tra readiness và xác nhận chỉ có một head.
-3. CLI dự kiến từ `backend`: `uv run --locked python -m app.modules.authentication.cli bootstrap-admin`. Vận hành nhập email và mật khẩu tạm thời qua prompt, sau đó chạy lại một lần để xác nhận bị từ chối. CLI cleanup audit dự kiến: `uv run --locked python -m app.modules.audit.cli cleanup`. Hai entrypoint chỉ chạy được sau Implement.
-4. Chạy `uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers` trong `backend`. Giữ `--no-proxy-headers` khi phục vụ Feature 002 để limiter nhận peer gốc và áp dụng allowlist trước khi đọc forwarding header. Khi đổi số worker, cấu hình `AUTH_WORKERS` bằng số worker thực tế để chia đúng ngân sách instance. Trong `frontend` chạy `npm ci` và `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`. Mở origin dev và kiểm tra `/api/health/ready` trả đúng contract Foundation qua proxy.
+3. Từ `backend`, bootstrap bằng `uv run --locked python -m app.modules.authentication.cli bootstrap-admin`. Nhập password tạm qua prompt ẩn. Cleanup thủ công: `uv run --locked python -m app.modules.audit.cli cleanup`.
+4. Khởi động production bằng entrypoint một worker ở bước 1. App Foundation không auth vẫn có thể chạy độc lập theo quickstart Foundation. Trong `frontend` chạy `npm ci` và `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`; xác nhận readiness Foundation.
 
 ## Lịch cleanup
 
-Lập lịch hằng ngày bằng tác nhân vận hành của môi trường, chạy từ `backend` với lệnh `uv run --locked python -m app.modules.audit.cli cleanup` và nạp `DATABASE_URL` từ cấu hình an toàn. Cấu hình cảnh báo khi lệnh trả mã khác 0. Có thể chạy lại cùng lệnh vì mỗi lô đã commit chỉ xóa dữ liệu đủ hạn.
+Repository cung cấp systemd unit/timer tại `ops/telemedicine-auth-cleanup.{service,timer}` và installer `ops/install-auth-cleanup-timer.sh`. Timer chạy hằng ngày, bù lần chạy bị lỡ, lấy `DATABASE_URL` từ `/etc/telemedicine/backend.env` (operator phải provision ngoài repo với quyền hạn chế), và dùng `flock` để không chạy chồng. CLI trả nonzero khi lỗi; installer yêu cầu root, environment file đọc được và backend cài tại `/opt/telemedicine/backend`, sau đó enable/start timer và in lịch đã đăng ký.
+
+Unit/timer được cấu hình trong repo nhưng chưa có bằng chứng đã cài hoặc kích hoạt trên môi trường triển khai. Việc cài, bật timer và kiểm tra `systemctl list-timers` thuộc operator trước acceptance. Thực thi thử một lần và xác minh exit code là kiểm tra riêng, không chứng minh timer đã chạy hằng ngày. Cleanup idempotent theo từng batch đã commit.
+
+## Tái lập Backend regression cô lập
+
+Trên Linux/WSL có Docker daemon hoạt động, chạy `bash ops/run-backend-regression.sh` từ repo root. Script tạo container PostgreSQL mới từ đúng Foundation image digest trên network riêng, sinh password/canary tổng hợp, tạo hai database kiểm thử, che credential khỏi GitHub Actions, quét logs trước khi in, áp dụng migration, chạy full pytest suite không marker/file filter, concurrency gate riêng, Foundation regression riêng, Ruff, format, lock check và OpenAPI contract. Script xóa container, network và logs tạm khi thoát; không gắn hoặc kết nối volume Compose hiện có. Không dùng credential test vào môi trường khác.
 
 ## Nghiệm thu luồng thật
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run telemedicine authentication cleanup daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=15m
+Unit=telemedicine-auth-cleanup.service
+
+[Install]
+WantedBy=timers.target

@@ -137,7 +137,7 @@ jobs:
 
           (
             cd ../backend
-            exec .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+            exec .venv/bin/python -m app.main
           ) > "$logs/backend.log" 2>&1 &
           backend_pid=$!
           if ! curl --fail --silent --output /dev/null --retry 20 --retry-connrefused \
