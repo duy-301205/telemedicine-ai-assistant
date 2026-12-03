@@ -50,7 +50,8 @@ Viết test theo contract trước Backend. Khi entrypoint đã chạy được,
 
 ### Nền tảng Backend dùng chung
 
-- [ ] T010 **Codex** — Tạo model và migration 002 tại `backend/migrations/versions/0002_auth_user_management.py`, `backend/app/db/auth_models.py`. **Phụ thuộc** — T004. **Nghiệm thu** — Áp dụng mọi cột, FK, khóa, trạng thái, index và seed đúng admin_guard theo các trường [mô hình dữ liệu](data-model.md#thực-thể-và-ràng-buộc) liệt kê dưới đây. Áp dụng operator_ref và ràng buộc chỉ OPERATOR có giá trị, actor_user_id null, theo citation bên dưới. **Bằng chứng** — head, test constraint và migrate DB trống/DB ở 0001.
+- [X] T010 **Codex** — Tạo model và migration 002 tại `backend/migrations/versions/0002_auth_user_management.py`, `backend/app/db/auth_models.py`. **Phụ thuộc** — T004. **Nghiệm thu** — Áp dụng mọi cột, FK, khóa, trạng thái, index và seed đúng admin_guard theo các trường [mô hình dữ liệu](data-model.md#thực-thể-và-ràng-buộc) liệt kê dưới đây. Áp dụng operator_ref và ràng buộc chỉ OPERATOR có giá trị, actor_user_id null, theo citation bên dưới. **Bằng chứng** — head, test constraint và migrate DB trống/DB ở 0001.
+  - **Bằng chứng** — PostgreSQL 17.9 cô lập theo image Foundation. Head duy nhất 0002_auth_user_management nối 0001_foundation. Upgrade DB rỗng, downgrade về 0001 (0 bảng Feature 002), rồi upgrade từ 0001 đều đạt. Hai test schema PASS: 38 cột, PK/FK/index, seed guard duy nhất, CHECK, cascade, khóa guard bằng hai connection và rollback savepoint. Không seed user.
 
   Áp dụng các định nghĩa trường dưới đây cho model và migration.
 
