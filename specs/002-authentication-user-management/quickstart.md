@@ -4,6 +4,15 @@ Hướng dẫn dùng sau khi Backend và Frontend đã triển khai. Đối chi�
 
 ## Chuẩn bị stack
 
+### Chạy local nhanh trên Windows PowerShell
+
+1. Tại thư mục repo, chạy `./backend/run_dev.ps1`. Lần đầu script hỏi email ADMIN, tạo mật khẩu tạm và secret ngẫu nhiên trong `.env.local`, bật PostgreSQL Compose, cài Backend dependencies, migrate DB và tạo ADMIN local khi DB chưa có ADMIN. `.env.local` đã bị Git ignore; không dùng file này cho production.
+2. Nếu script báo vừa tạo ADMIN, xem email/mật khẩu tạm bằng `(Get-Content .env.local | Select-String '^DEV_ADMIN_')`; đổi mật khẩu ngay sau lần đăng nhập đầu. Nếu ADMIN đã tồn tại, script bỏ qua bootstrap và giữ nguyên tài khoản hiện tại.
+3. Mở PowerShell khác, chạy `cd frontend`, `npm ci` (lần đầu) rồi `npm run dev`. Truy cập `http://127.0.0.1:5173`; Vite proxy `/api` đến Backend cổng 8000.
+4. Dừng Backend bằng `Ctrl+C`; dừng DB bằng `docker compose stop db` tại repo root. Không dùng `docker compose down -v` nếu muốn giữ DB local.
+
+Production phải được cấp `DATABASE_URL` và các `AUTH_*` secret từ secret manager/environment của môi trường triển khai; entrypoint production không đọc `.env.local` và không bootstrap tài khoản mặc định.
+
 1. Dùng Python/uv và Docker Compose theo [Foundation Quickstart](../001-foundation/quickstart.md). Chuẩn bị riêng `DATABASE_URL` và `TEST_DATABASE_URL` cho DB thử được phép. Cấp khóa JWT/HMAC độc lập qua cấu hình ngoài Git. Chỉ hỗ trợ một Uvicorn worker; `AUTH_WORKERS` chỉ chấp nhận `1`, còn ngân sách cấu hình được giới hạn tối đa 8 login/4 verifier mỗi process. Khởi động production bằng `uv run --locked python -m app.main` hoặc console script `telemedicine-backend`; cả hai xác thực DB và auth config trước khi phục vụ. Production auth app từ chối khởi động nếu không qua entrypoint được quản lý; do đó không chạy `uvicorn app.main:app` trực tiếp. Refresh token sinh ngẫu nhiên, DB chỉ lưu hash.
 2. Từ root chạy `docker compose up -d --wait db`. Trong `backend` chạy `uv sync --locked`, `uv run --locked alembic heads` và `uv run --locked alembic upgrade head` với biến môi trường đã cấp. Với DB thử thứ nhất, migrate từ trống. Với DB thử thứ hai, migrate qua `0001_foundation` rồi lên head; kiểm tra readiness và xác nhận chỉ có một head.
 3. Từ `backend`, bootstrap bằng `uv run --locked python -m app.modules.authentication.cli bootstrap-admin`. Nhập password tạm qua prompt ẩn. Cleanup thủ công: `uv run --locked python -m app.modules.audit.cli cleanup`.
