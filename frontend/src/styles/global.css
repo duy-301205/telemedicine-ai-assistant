@@ -104,8 +104,10 @@ textarea {
   color: var(--color-text-inverse);
 }
 
-.tm-btn--primary:hover:not(:disabled) {
+.tm-btn.tm-btn--primary:hover:not(:disabled) {
   background-color: var(--color-primary-hover);
+  color: var(--color-text-inverse);
+  text-decoration: none;
 }
 
 .tm-btn--secondary {
@@ -114,8 +116,10 @@ textarea {
   border-color: var(--color-border-strong);
 }
 
-.tm-btn--secondary:hover:not(:disabled) {
+.tm-btn.tm-btn--secondary:hover:not(:disabled) {
   background-color: var(--color-bg-muted);
+  color: var(--color-text-primary);
+  text-decoration: none;
 }
 
 .tm-btn--danger {
@@ -124,9 +128,11 @@ textarea {
   border-color: var(--color-danger-border);
 }
 
-.tm-btn--danger:hover:not(:disabled) {
+.tm-btn.tm-btn--danger:hover:not(:disabled) {
   background-color: #fee2e2;
   border-color: #fca5a5;
+  color: var(--color-danger);
+  text-decoration: none;
 }
 
 .tm-btn--danger-solid {
@@ -134,8 +140,10 @@ textarea {
   color: var(--color-text-inverse);
 }
 
-.tm-btn--danger-solid:hover:not(:disabled) {
+.tm-btn.tm-btn--danger-solid:hover:not(:disabled) {
   background-color: var(--color-danger-hover);
+  color: var(--color-text-inverse);
+  text-decoration: none;
 }
 
 .tm-btn--ghost {
@@ -143,8 +151,10 @@ textarea {
   color: var(--color-text-secondary);
 }
 
-.tm-btn--ghost:hover:not(:disabled) {
+.tm-btn.tm-btn--ghost:hover:not(:disabled) {
   background-color: var(--color-bg-muted);
+  color: var(--color-text-secondary);
+  text-decoration: none;
 }
 
 .tm-btn:disabled {
