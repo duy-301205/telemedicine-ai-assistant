@@ -105,12 +105,12 @@ def assert_clean_cli_failure(command, url, markers, message, exit_code):
     [
         (["alembic", "upgrade", "head"], "Invalid DATABASE_URL.", None),
         (
-            ["uvicorn", "app.main:app", "--port", "0"],
+            ["app.main"],
             "DatabaseConfigurationError: DATABASE_URL",
-            3,
+            1,
         ),
     ],
-    ids=["alembic", "uvicorn"],
+    ids=["alembic", "managed-backend-entrypoint"],
 )
 def test_cli_rejects_invalid_configuration_without_leaking(command, message, exit_code):
     password = RedactedStr(f"fake-password-{uuid4().hex}")

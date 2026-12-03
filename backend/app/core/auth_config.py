@@ -10,6 +10,10 @@ class AuthConfigurationError(RuntimeError):
     """An authentication setting is missing or invalid."""
 
 
+MAX_LOGIN_SLOTS = 8
+MAX_VERIFIER_SLOTS = 4
+
+
 @dataclass(frozen=True, slots=True)
 class AuthConfig:
     jwt_key: bytes = field(repr=False)
@@ -133,9 +137,11 @@ def load_auth_config(env: Mapping[str, str] | None = None) -> AuthConfig:
         raise AuthConfigurationError("AUTH_RATE_HMAC_KEY_HEX: duplicate key")
 
     origin, cookie_secure = _origin(env)
-    login_slots = _integer(env, "AUTH_LOGIN_SLOTS", 8, 2**31 - 1)
-    verifier_slots = _integer(env, "AUTH_VERIFIER_SLOTS", 4, 2**31 - 1)
-    workers = _integer(env, "AUTH_WORKERS", 1, min(login_slots, verifier_slots))
+    login_slots = _integer(env, "AUTH_LOGIN_SLOTS", MAX_LOGIN_SLOTS, MAX_LOGIN_SLOTS)
+    verifier_slots = _integer(
+        env, "AUTH_VERIFIER_SLOTS", MAX_VERIFIER_SLOTS, MAX_VERIFIER_SLOTS
+    )
+    workers = _integer(env, "AUTH_WORKERS", 1, 1)
     return AuthConfig(
         jwt_key=jwt_key,
         rate_hmac_key=rate_key,

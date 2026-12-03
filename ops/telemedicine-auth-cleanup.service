@@ -1,0 +1,17 @@
+[Unit]
+Description=Telemedicine authentication retention cleanup
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=telemedicine
+Group=telemedicine
+WorkingDirectory=/opt/telemedicine/backend
+EnvironmentFile=/etc/telemedicine/backend.env
+StateDirectory=telemedicine-auth-cleanup
+ExecStart=/usr/bin/flock -n /var/lib/telemedicine-auth-cleanup/cleanup.lock /opt/telemedicine/backend/.venv/bin/python -m app.modules.audit.cli cleanup
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

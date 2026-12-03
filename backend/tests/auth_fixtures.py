@@ -252,9 +252,17 @@ def auth_schema(auth_db_engine):
 
 
 @pytest.fixture
-def auth_http(auth_http_unseeded, auth_schema):
-    auth_http_unseeded.app.state.database_engine = auth_schema
-    return auth_http_unseeded
+def auth_production_http(auth_config, auth_clock):
+    app = create_app(enable_auth=True)
+    app.state.auth_config = auth_config
+    app.state.auth_clock = auth_clock
+    return AuthHTTP(app, auth_config.origin)
+
+
+@pytest.fixture
+def auth_http(auth_production_http, auth_schema):
+    auth_production_http.app.state.database_engine = auth_schema
+    return auth_production_http
 
 
 @pytest.fixture

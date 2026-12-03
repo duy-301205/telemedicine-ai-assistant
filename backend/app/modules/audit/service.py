@@ -3,13 +3,15 @@ import logging
 import os
 import re
 from ctypes import wintypes
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.db.auth_models import AuditLog
+
+AUDIT_RETENTION = timedelta(days=90)
 
 ACTIONS = frozenset(
     {
