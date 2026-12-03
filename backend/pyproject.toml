@@ -25,6 +25,9 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "foundation: Foundation 001 regression tests (temporary CI scope until Feature 002 Backend gates)",
+]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I"]

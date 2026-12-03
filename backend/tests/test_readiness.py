@@ -11,6 +11,8 @@ from sqlalchemy.exc import OperationalError
 from app.core.config import DatabaseConfigurationError
 from app.main import create_app
 
+pytestmark = pytest.mark.foundation
+
 PATH = "/api/health/ready"
 UNAVAILABLE = {"status": "not_ready", "code": "DATABASE_UNAVAILABLE"}
 READY = {"status": "ready"}

@@ -10,6 +10,9 @@ from sqlalchemy.engine import make_url
 
 from app.core.config import DatabaseConfigurationError, load_database_url
 from app.db.probe import check_database, create_database_engine
+from tests.redaction import RedactedStr
+
+pytestmark = pytest.mark.foundation
 
 
 @pytest.mark.parametrize(
@@ -51,16 +54,41 @@ def test_supported_connection_options(monkeypatch):
 
 
 def assert_clean_cli_failure(command, url, markers, message, exit_code):
-    result = subprocess.run(
-        [sys.executable, "-m", *command],
-        cwd=Path(__file__).resolve().parents[1],
-        env={**os.environ, "DATABASE_URL": url},
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    safe_url = RedactedStr(url)
+    safe_markers = tuple(RedactedStr(marker) for marker in markers)
+    del url, markers
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", *command],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "DATABASE_URL": safe_url},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stdout = (
+            exc.stdout.decode("utf-8", errors="replace")
+            if isinstance(exc.stdout, bytes)
+            else (exc.stdout or "")
+        )
+        stderr = (
+            exc.stderr.decode("utf-8", errors="replace")
+            if isinstance(exc.stderr, bytes)
+            else (exc.stderr or "")
+        )
+        timed_out_output = stdout + stderr
+        if any(marker in timed_out_output for marker in (safe_url, *safe_markers)):
+            pytest.fail(
+                "Sensitive configuration appeared in timed-out CLI output",
+                pytrace=False,
+            )
+        pytest.fail(
+            f"CLI command timed out after {exc.timeout}s: {' '.join(command)}",
+            pytrace=False,
+        )
     output = result.stdout + result.stderr
-    if any(marker in output for marker in (url, *markers)):
+    if any(marker in output for marker in (safe_url, *safe_markers)):
         pytest.fail("Sensitive configuration appeared in CLI output", pytrace=False)
     if result.returncode == 0 or (
         exit_code is not None and result.returncode != exit_code
@@ -85,21 +113,23 @@ def assert_clean_cli_failure(command, url, markers, message, exit_code):
     ids=["alembic", "uvicorn"],
 )
 def test_cli_rejects_invalid_configuration_without_leaking(command, message, exit_code):
-    password = f"fake-password-{uuid4().hex}"
-    option = f"fake-token-{uuid4().hex}"
-    url = f"postgresql+psycopg://user:{password}@localhost/db?sslmode={option}"
+    password = RedactedStr(f"fake-password-{uuid4().hex}")
+    option = RedactedStr(f"fake-token-{uuid4().hex}")
+    url = RedactedStr(
+        f"postgresql+psycopg://user:{password}@localhost/db?sslmode={option}"
+    )
     assert_clean_cli_failure(command, url, (password, option), message, exit_code)
 
 
 def test_migration_connection_failure_does_not_leak(test_database_url):
-    password = f"fake-password-{uuid4().hex}"
+    password = RedactedStr(f"fake-password-{uuid4().hex}")
     database = f"fake_database_{uuid4().hex}"
-    option = f"fake-option-{uuid4().hex}"
+    option = RedactedStr(f"fake-option-{uuid4().hex}")
     url = make_url(test_database_url).set(password=password, database=database)
     url = url.update_query_dict({"application_name": option})
     assert_clean_cli_failure(
         ["alembic", "upgrade", "head"],
-        url.render_as_string(hide_password=False),
+        RedactedStr(url.render_as_string(hide_password=False)),
         (password, database, option),
         "Database migration failed.",
         None,
