@@ -283,17 +283,21 @@ class Authorization:
         if not user_initiated:
             return
         with self.mutation(token, permission) as authorized:
-            now = self.clock()
-            authorized.connection.execute(
-                update(_SESSION)
-                .where(
-                    _SESSION.c.id == authorized.actor.session_id,
-                    _SESSION.c.last_activity_at < now,
-                    _SESSION.c.last_activity_at > now - IDLE_TTL,
-                    _SESSION.c.absolute_expires_at > now,
-                )
-                .values(last_activity_at=now),
+            self._touch(authorized)
+
+    def _touch(self, authorized: AuthorizedMutation) -> None:
+        now = self.clock()
+        authorized.connection.execute(
+            update(_SESSION)
+            .where(
+                _SESSION.c.id == authorized.actor.session_id,
+                _SESSION.c.revoked_at.is_(None),
+                _SESSION.c.last_activity_at < now,
+                _SESSION.c.last_activity_at > now - IDLE_TTL,
+                _SESSION.c.absolute_expires_at > now,
             )
+            .values(last_activity_at=now),
+        )
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -338,6 +342,10 @@ class RequestAuthorization:
             )
         except AuthorizationError as error:
             raise error.as_http_error() from None
+
+    def record_mutation_activity(self, authorized: AuthorizedMutation) -> None:
+        if self.user_initiated:
+            self.service._touch(authorized)
 
 
 def request_authorization(

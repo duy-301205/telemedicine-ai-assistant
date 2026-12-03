@@ -7,6 +7,7 @@ from app.core.config import load_database_url
 from app.db.probe import create_database_engine
 from app.modules.authentication.router import router as auth_router
 from app.modules.readiness.router import router
+from app.modules.users.router import router as users_router
 
 
 @asynccontextmanager
@@ -31,6 +32,7 @@ def create_app(*, enable_auth: bool = False) -> FastAPI:
     application.include_router(router)
     if enable_auth:
         application.include_router(auth_router)
+        application.include_router(users_router)
     return application
 
 
