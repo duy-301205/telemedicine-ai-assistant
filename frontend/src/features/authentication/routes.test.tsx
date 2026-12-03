@@ -46,16 +46,6 @@ function makeToken(mustChangePassword = false): TokenResponse {
   };
 }
 
-async function loadProfileModule(): Promise<Record<string, unknown>> {
-  const path = './ProfilePage';
-  return import(/* @vite-ignore */ path) as Promise<Record<string, unknown>>;
-}
-
-async function loadChangePasswordModule(): Promise<Record<string, unknown>> {
-  const path = './ChangePasswordPage';
-  return import(/* @vite-ignore */ path) as Promise<Record<string, unknown>>;
-}
-
 describe('authentication route definitions (T032)', () => {
   it('defines distinct public, authenticated, restricted, and admin route groups without token query params', () => {
     const allRoutes = [
