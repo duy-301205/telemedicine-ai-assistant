@@ -67,11 +67,35 @@ Codex giữ `backend/`, cấu hình root và `.github/workflows/`. Antigravity g
   - **Bằng chứng mới** — Quickstart dẫn 3 ranh giới UI/dịch vụ/DB thực tế, 1 OpenAPI và quyết định T001. Đã kiểm tra 11 liên kết tương đối gồm anchor quyết định, đối chiếu module với checkout và chỉ rõ lệnh smoke/browser. FR-005–006 có tài liệu bàn giao.
   - **Clean checkout** — Clone SHA `07c5fcd` trên Windows 10 Pro build 19045, Node 24.23.0/npm 11.6.2, Python 3.12.16. npm ci, uv sync --locked, Compose, Alembic head và smoke Chromium 1/1 đạt. Browser qua Vite đến FastAPI/PostgreSQL 17.9, HTTP 200 đúng payload và cache header, SELECT 1 trả 1. Git bỏ qua .env, canary giả có 0 lượt xuất hiện trong output đã rà và log FastAPI. Đã dừng stack và xóa container thử.
   - **Đối chiếu FR/SC** — FR-001 và FR-003/SC-001 đối chiếu bằng smoke mới và T012. FR-002/SC-002 dùng lại T012 và rà canary CI T014. FR-004/SC-003 dùng lại CI xanh 46920810779 và đỏ 46923244110 tại T014. SC-004 chờ reviewer độc lập ở T016. Chưa tái kiểm tra Windows 11 riêng. Nợ kỹ thuật AbortController cleanup và cảnh báo Starlette/AnyIO chưa xử lý.
-- [ ] T016 [US3] [QA] Codex điều phối reviewer độc lập — Rà SC-004, chỉ đọc `frontend/`, `backend/` và `specs/001-foundation/`; Codex ghi kết quả trong `specs/001-foundation/tasks.md`. **Phụ thuộc** — T015 và reviewer được phân công. **Nghiệm thu** — Xác nhận 3/3 ranh giới, 1/1 OpenAPI và 1 quyết định tái sử dụng hoặc tạo mới. **Kiểm thử** — Reviewer truy từ hướng dẫn tới từng đường dẫn và đối chiếu ranh giới thực tế.
+- [X] T016 [US3] [QA] Codex điều phối reviewer độc lập — Rà SC-004, chỉ đọc `frontend/`, `backend/` và `specs/001-foundation/`; Codex ghi kết quả trong `specs/001-foundation/tasks.md`. **Phụ thuộc** — T015 và reviewer được phân công. **Nghiệm thu** — Xác nhận 3/3 ranh giới, 1/1 OpenAPI và 1 quyết định tái sử dụng hoặc tạo mới. **Kiểm thử** — Reviewer truy từ hướng dẫn tới từng đường dẫn và đối chiếu ranh giới thực tế.
+  - **Independent Review — GO** — Ngày 2026-12-03, reviewer xác nhận FR-001–FR-006 đạt 6/6 và SC-001–SC-004 đạt 4/4 trên baseline remediation `b40001490ac407637032dcd4bffbd7a6fcfc0464`. SC-004 truy được 3/3 ranh giới giao diện, dịch vụ và truy cập dữ liệu từ [Quickstart](quickstart.md#điểm-mở-rộng), 1/1 [OpenAPI](contracts/readiness.openapi.yaml) và quyết định tạo mới tại T001.
+  - **Hai phát hiện MEDIUM đã xử lý** — Frontend `1b31de93975a9422233ddae5bc0e4d14e76fb6ea` áp dụng deadline cho cả request và response body. Regression đạt với headers đến muộn, body đến muộn, body treo và phản hồi đúng hạn. Người dùng phê duyệt Windows 10 x64 và smoke từ clone sạch trên Windows 10 Pro 22H2 build 19045.6466 xác nhận SC-001.
+  - **PR #10** — Reviewer xác minh PR đã merge vào `main` tại `d861b11adcd03609ad3bc96e6adfb3154b488eba`, cũng là `origin/main` lúc review. Diff PR chỉ gồm `plan.md`, `research.md`, `quickstart.md` và `spec.md` của Foundation. Cây Git khớp baseline. Không có assertion cố tình sai hoặc thay đổi ngoài phạm vi trong `main`. [PR #10](https://github.com/duy-301205/telemedicine-ai-assistant/pull/10)
 
 ## Phase 6 — Hoàn tất nghiệm thu
 
-- [ ] T017 [QA] Codex tổng hợp bàn giao — Cập nhật `specs/001-foundation/tasks.md`. **Phụ thuộc** — T012, T014, T016. **Nghiệm thu** — FR-001–006 và SC-001–004 có bằng chứng, nêu file/commit, lệnh, kết quả, blocker và dependency còn lại. **Kiểm thử** — Rà ma trận dưới đây và đối chiếu diff, API, test và CI. Chỉ đánh dấu hoàn tất khi đủ bằng chứng.
+- [X] T017 [QA] Codex tổng hợp bàn giao — Cập nhật `specs/001-foundation/tasks.md`. **Phụ thuộc** — T012, T014, T016. **Nghiệm thu** — FR-001–006 và SC-001–004 có bằng chứng, nêu file/commit, lệnh, kết quả, blocker và dependency còn lại. **Kiểm thử** — Rà ma trận dưới đây và đối chiếu diff, API, test và CI. Chỉ đánh dấu hoàn tất khi đủ bằng chứng.
+  - **Kết quả bàn giao** — Foundation 001 hoàn thành và đủ điều kiện nghiệm thu. Đã đối chiếu 17/17 task theo thứ tự phụ thuộc, đặc tả, plan, API, diff và bằng chứng kiểm thử. T012, T014 và T016 đủ bằng chứng. Không còn blocker kỹ thuật. Commit bàn giao chỉ cập nhật tài liệu và sẵn sàng để người dùng duyệt tích hợp.
+  - **Môi trường đã xác minh** — Clean checkout `b40001490ac407637032dcd4bffbd7a6fcfc0464` trên Windows 10 Pro 22H2 x64 build 19045.6466, Node 24.23.0, npm 11.6.2, Python 3.12.16, uv 0.13.6 và PostgreSQL 17.9. CI Ubuntu 24.04 x64 dùng Node 24.22.3, npm 11.6.2, Python 3.12.16, uv 0.13.6 và PostgreSQL 17.9. Windows 11 chưa được kiểm thử.
+  - **Lệnh và kết quả tái sử dụng** — `docker compose up -d --wait db`, `uv lock --check`, `uv sync --locked`, `uv run --locked --env-file ../.env alembic upgrade head`, `uv run --locked pytest` với `TEST_DATABASE_URL` của DB thử và `npm ci` đạt. Ruff lint/format, `npm run lint`, `npm run format:check`, `npm run typecheck` và `npm run build` đạt. `npm run test` và hai lượt `npm run test:e2e` theo [Quickstart](quickstart.md) đạt. Mỗi môi trường ghi nhận 20 pytest, 17 Vitest, 3 Playwright PASS, 0 FAIL, 0 SKIP. Playwright gồm smoke stack thật, backend dừng thật và lỗi proxy giả lập. Bàn giao dùng lại các lượt đã xác minh.
+  - **CI xanh** — [Run 46936509038](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/46936509038) đạt toàn bộ gate. Head SHA `46a965cc05cd66d327816c9ab7f20f7640f67cf4` và SHA thực sự checkout `d861b11adcd03609ad3bc96e6adfb3154b488eba` cùng cây Git `cd11bcdeeecec8c2d2abc8f5d2cc305babf92f32` với baseline. Archive log có 0 lần xuất hiện canary dạng rõ và lượt chạy có 0 artifact.
+  - **CI đỏ** — Tái sử dụng [run T014 46923244110](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/46923244110) tại `db7af79219c067ed545879dc5d674172e3fb19a9` vì workflow và quality gate giữ nguyên. Assertion đảo trong `test_generated_openapi_matches_contract` làm bước `Pytest with PostgreSQL` thất bại đúng dự kiến (1 FAIL, 19 PASS). Các bước frontend sau đó bị bỏ qua. Archive log có 0 lần xuất hiện canary dạng rõ và lượt chạy có 0 artifact.
+  - **Technical debt chấp nhận trì hoãn** — Dọn `AbortController` khi component unmount và xử lý cảnh báo deprecation Starlette/AnyIO. Nghiệm thu này áp dụng cho nền tảng kỹ thuật và luồng readiness. Các luồng nghiệp vụ Telemedicine và KPI MT1–MT3 tiếp tục theo lộ trình và tiêu chí riêng trong [PROJECT.md](../../PROJECT.md).
+
+### Ma trận nghiệm thu
+
+| Tiêu chí | Kết quả | Bằng chứng |
+| --- | --- | --- |
+| FR-001 | PASS | T003–T005, T015–T017. Quickstart, cấu hình mẫu, lockfile và clean checkout. |
+| FR-002 | PASS | T006, T008, T010, T012, T014. Kiểm tra cấu hình thiếu/sai và làm sạch lỗi. |
+| FR-003 | PASS | T008–T012, T016. Browser qua API và dịch vụ đến PostgreSQL thật, phân biệt 200, 503 và lỗi truy cập. |
+| FR-004 | PASS | T006–T007, T011–T014, T017. Lệnh kiểm thử có tài liệu, CI xanh và CI đỏ có kiểm soát. |
+| FR-005 | PASS | T002, T015–T016. Quickstart dẫn đến ranh giới thực tế và OpenAPI chung. |
+| FR-006 | PASS | T001, T016. Kiểm kê Git ban đầu và quyết định tạo mới có truy vết. |
+| SC-001 | PASS | T016–T017. Clean checkout Windows 10 x64 chạy smoke qua ba lớp với HTTP 200. |
+| SC-002 | PASS | T012, T014, T017. Đạt 5/5 tình huống quy định và 0 lần xuất hiện canary trong log/artifact đã rà. |
+| SC-003 | PASS | T014, T017. CI xanh chạy đủ gate và CI đỏ dừng đúng assertion kiểm thử. |
+| SC-004 | PASS | T001–T002, T015–T016. Xác nhận 3/3 ranh giới, 1/1 OpenAPI và 1 quyết định tạo mới. |
 
 ## Dependencies & Execution Order
 
