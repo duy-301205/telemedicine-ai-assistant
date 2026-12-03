@@ -59,7 +59,8 @@ export function AuthProvider({
   }, [coordinator, ownsCoordinator]);
 
   const clearLocalSession = useCallback(
-    (options?: { expired?: boolean; warning?: string | null }) => {
+    (options?: { expired?: boolean; warning?: string | null; broadcastRevoked?: boolean }) => {
+      const previousSessionId = sessionIdRef.current ?? undefined;
       sessionEpochRef.current += 1;
       accessTokenRef.current = null;
       sessionIdRef.current = null;
@@ -69,19 +70,38 @@ export function AuthProvider({
       setStatus('unauthenticated');
       setSessionExpired(Boolean(options?.expired));
       setLogoutWarning(options?.warning ?? null);
+      if (options?.broadcastRevoked) {
+        coordinator.broadcast({
+          type: 'SESSION_REVOKED',
+          sessionId: previousSessionId,
+        });
+      }
     },
-    [],
+    [coordinator],
   );
 
   useEffect(() => {
     return coordinator.subscribe((event) => {
       if (event.type === 'SESSION_LOGGED_OUT') {
+        if (
+          event.sessionId !== undefined &&
+          sessionIdRef.current !== null &&
+          sessionIdRef.current !== event.sessionId
+        ) {
+          return;
+        }
         clearLocalSession({
           warning: event.confirmed
             ? null
             : 'Phiên đã bị xóa trên trình duyệt, nhưng chưa xác nhận được thu hồi ở máy chủ.',
         });
       } else if (event.type === 'SESSION_REVOKED') {
+        if (sessionIdRef.current === null) {
+          return;
+        }
+        if (event.sessionId !== undefined && sessionIdRef.current !== event.sessionId) {
+          return;
+        }
         clearLocalSession({ expired: true });
       } else if (event.type === 'SESSION_CHANGED') {
         if (sessionIdRef.current !== null && sessionIdRef.current !== event.sessionId) {
@@ -92,7 +112,11 @@ export function AuthProvider({
   }, [coordinator, clearLocalSession]);
 
   const applyTokenAndLoadUser = useCallback(
-    async (token: TokenResponse, expectedEpoch: number): Promise<void> => {
+    async (
+      token: TokenResponse,
+      expectedEpoch: number,
+      options?: { rethrowOnError?: boolean },
+    ): Promise<void> => {
       if (sessionEpochRef.current !== expectedEpoch) {
         return;
       }
@@ -131,6 +155,9 @@ export function AuthProvider({
         clearLocalSession({
           expired: error instanceof ApiClientError && error.status === 401,
         });
+        if (options?.rethrowOnError) {
+          throw error;
+        }
       }
     },
     [fetchFn, clearLocalSession],
@@ -217,7 +244,21 @@ export function AuthProvider({
         coordinator.setUnconfirmedLogout(false);
         sessionEpochRef.current += 1;
         const newEpoch = sessionEpochRef.current;
-        await applyTokenAndLoadUser(token, newEpoch);
+        try {
+          await applyTokenAndLoadUser(token, newEpoch, { rethrowOnError: true });
+        } catch (error: unknown) {
+          try {
+            await logout({
+              fetchFn,
+              accessToken: token.access_token,
+              expectedSessionId: token.session_id,
+            });
+            coordinator.setUnconfirmedLogout(false);
+          } catch {
+            coordinator.setUnconfirmedLogout(true);
+          }
+          throw error;
+        }
         coordinator.broadcast({
           type: 'SESSION_CHANGED',
           sessionId: token.session_id,

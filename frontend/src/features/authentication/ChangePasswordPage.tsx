@@ -77,6 +77,7 @@ export function ChangePasswordPage({ mandatory = false }: ChangePasswordPageProp
         ),
       );
       clearLocalSession({
+        broadcastRevoked: true,
         warning:
           'Đổi mật khẩu thành công. Tất cả phiên cũ đã bị thu hồi, vui lòng đăng nhập lại bằng mật khẩu mới.',
       });

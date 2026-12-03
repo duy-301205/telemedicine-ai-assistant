@@ -145,6 +145,9 @@ export function UsersListPage() {
           alignItems: 'center',
         }}
       >
+        <span style={{ fontSize: '0.825rem', color: '#475569', fontWeight: 600 }}>
+          Lọc trên trang hiện tại:
+        </span>
         <input
           type="search"
           aria-label="Tìm theo email hoặc tên hiển thị"

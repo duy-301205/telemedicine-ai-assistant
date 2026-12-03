@@ -154,6 +154,9 @@ export function AuditLogsPage() {
           alignItems: 'center',
         }}
       >
+        <span style={{ fontSize: '0.825rem', color: '#475569', fontWeight: 600 }}>
+          Lọc trên trang hiện tại:
+        </span>
         <select
           aria-label="Lọc theo hành động"
           value={actionFilter}

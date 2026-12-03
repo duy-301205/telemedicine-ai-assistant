@@ -250,6 +250,7 @@ describe('Admin Users UI (T037)', () => {
     await waitFor(() => {
       expect(screen.getByText(SAMPLE_STAFF.email)).toBeInTheDocument();
     });
+    expect(screen.getByText('Lọc trên trang hiện tại:')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Tạo tài khoản mới' })).toHaveAttribute(
       'href',
       '/admin/users/new',

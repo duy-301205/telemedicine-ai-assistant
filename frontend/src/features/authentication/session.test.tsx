@@ -598,4 +598,156 @@ describe('AuthContext & session lifecycle (T035)', () => {
     coord1.close();
     coord2.close();
   });
+
+  it('revokes matching-session tabs on SESSION_REVOKED without affecting unrelated sessions (LOW-01)', async () => {
+    const channelName = `test-revoke-channel-${Date.now()}`;
+    const coord1 = createSessionCoordinator({ channelName });
+    const coord2 = createSessionCoordinator({ channelName });
+    const coord3 = createSessionCoordinator({ channelName });
+
+    const otherToken: TokenResponse = {
+      ...SAMPLE_TOKEN_RESPONSE,
+      session_id: '99999999-9999-4999-8999-999999999999',
+    };
+
+    const makeFetchFor = (tokenResp: TokenResponse) =>
+      vi.fn(async (input: URL | RequestInfo) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/auth/login') {
+          return jsonResponse(tokenResp, 200);
+        }
+        if (url === '/api/auth/me') {
+          return jsonResponse(SAMPLE_USER, 200);
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+
+    let tab1Auth: ReturnType<typeof useAuth> | null = null;
+    let tab2Auth: ReturnType<typeof useAuth> | null = null;
+    let tab3Auth: ReturnType<typeof useAuth> | null = null;
+    function Probe({
+      label,
+      onReady,
+    }: {
+      label: string;
+      onReady?: (api: ReturnType<typeof useAuth>) => void;
+    }) {
+      const api = useAuth();
+      onReady?.(api);
+      return (
+        <div>
+          <span data-testid={`${label}-status`}>{api.status}</span>
+          <span data-testid={`${label}-expired`}>{String(api.sessionExpired)}</span>
+        </div>
+      );
+    }
+
+    render(
+      <>
+        <AuthProvider
+          fetchFn={makeFetchFor(SAMPLE_TOKEN_RESPONSE)}
+          coordinator={coord1}
+          skipInitialRestore
+        >
+          <Probe
+            label="tab1"
+            onReady={(api) => {
+              tab1Auth = api;
+            }}
+          />
+        </AuthProvider>
+        <AuthProvider
+          fetchFn={makeFetchFor(SAMPLE_TOKEN_RESPONSE)}
+          coordinator={coord2}
+          skipInitialRestore
+        >
+          <Probe
+            label="tab2b"
+            onReady={(api) => {
+              tab2Auth = api;
+            }}
+          />
+        </AuthProvider>
+        <AuthProvider fetchFn={makeFetchFor(otherToken)} coordinator={coord3} skipInitialRestore>
+          <Probe
+            label="tab3b"
+            onReady={(api) => {
+              tab3Auth = api;
+            }}
+          />
+        </AuthProvider>
+      </>,
+    );
+
+    await act(async () => {
+      await tab1Auth!.loginUser(SAMPLE_USER.email, 'synthetic-password');
+      await tab2Auth!.loginUser(SAMPLE_USER.email, 'synthetic-password');
+      await tab3Auth!.loginUser(SAMPLE_USER.email, 'synthetic-password');
+    });
+
+    expect(screen.getByTestId('tab2b-status')).toHaveTextContent('authenticated');
+    expect(screen.getByTestId('tab3b-status')).toHaveTextContent('authenticated');
+
+    act(() => {
+      tab1Auth!.clearLocalSession({ expired: true, broadcastRevoked: true });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('tab2b-status')).toHaveTextContent('unauthenticated');
+      expect(screen.getByTestId('tab2b-expired')).toHaveTextContent('true');
+    });
+    expect(screen.getByTestId('tab3b-status')).toHaveTextContent('authenticated');
+
+    coord1.close();
+    coord2.close();
+    coord3.close();
+  });
+
+  it('surfaces error and cleans up local state when login 200 is followed by /me 503 or network error (LOW-02)', async () => {
+    let mode: '503' | 'network' = '503';
+    let logoutCalled = 0;
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/login') {
+        return jsonResponse(SAMPLE_TOKEN_RESPONSE, 200);
+      }
+      if (url === '/api/auth/me') {
+        if (mode === '503') {
+          return jsonResponse({ code: 'SERVICE_UNAVAILABLE', message: 'db down' }, 503);
+        }
+        throw new TypeError('Failed to fetch');
+      }
+      if (url === '/api/auth/logout') {
+        logoutCalled += 1;
+        return noContentResponse();
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider fetchFn={fetchMock} skipInitialRestore>
+          <LoginPage />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: SAMPLE_USER.email } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu'), {
+      target: { value: 'synthetic-password' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('tạm thời không khả dụng');
+    });
+    expect(logoutCalled).toBe(1);
+
+    mode = 'network';
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('tạm thời không khả dụng');
+    });
+    expect(logoutCalled).toBe(2);
+  });
 });

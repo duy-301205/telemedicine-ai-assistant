@@ -14,7 +14,11 @@ export interface AuthContextValue {
   logoutUser: () => Promise<void>;
   refreshAccessToken: () => Promise<TokenResponse | null>;
   authorizedRequest: <T>(requestFn: (accessToken: string) => Promise<T>) => Promise<T>;
-  clearLocalSession: (options?: { expired?: boolean; warning?: string | null }) => void;
+  clearLocalSession: (options?: {
+    expired?: boolean;
+    warning?: string | null;
+    broadcastRevoked?: boolean;
+  }) => void;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

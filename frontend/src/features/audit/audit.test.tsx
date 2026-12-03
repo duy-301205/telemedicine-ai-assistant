@@ -155,6 +155,7 @@ describe('AuditLogsPage UI (T040)', () => {
     await waitFor(() => {
       expect(screen.getByText('OPERATOR (posix-euid:1000)')).toBeInTheDocument();
     });
+    expect(screen.getByText('Lọc trên trang hiện tại:')).toBeInTheDocument();
     expect(screen.getAllByText('BOOTSTRAP').length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText('LOGIN_RATE_LIMITED').length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText('Chưa xác định').length).toBeGreaterThanOrEqual(2);
@@ -201,6 +202,7 @@ describe('AuditLogsPage UI (T040)', () => {
     await waitFor(() => {
       expect(screen.getByText('OPERATOR (posix-euid:1000)')).toBeInTheDocument();
     });
+    expect(screen.getByText('Lọc trên trang hiện tại:')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
     await waitFor(() => {

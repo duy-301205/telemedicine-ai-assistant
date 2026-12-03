@@ -125,6 +125,7 @@ export function UserDetailPage() {
       setPendingAction(null);
       if (currentUser && updated.id === currentUser.id && updated.role !== 'ADMIN') {
         clearLocalSession({
+          broadcastRevoked: true,
           warning: 'Vai trò tài khoản của bạn đã thay đổi. Vui lòng đăng nhập lại.',
         });
         navigate('/login', { replace: true });
@@ -169,6 +170,7 @@ export function UserDetailPage() {
       setPendingAction(null);
       if (action === 'lock' && currentUser && updated.id === currentUser.id) {
         clearLocalSession({
+          broadcastRevoked: true,
           warning: 'Tài khoản của bạn đã bị khóa. Phiên hiện tại đã kết thúc.',
         });
         navigate('/login', { replace: true });

@@ -70,6 +70,7 @@ export function ResetPasswordDialog({ targetUser, onClose, onSuccess }: ResetPas
       );
       if (isSelfReset) {
         clearLocalSession({
+          broadcastRevoked: true,
           warning:
             'Mật khẩu của bạn đã được đặt lại. Mọi phiên đã bị thu hồi; vui lòng đăng nhập lại bằng mật khẩu tạm thời mới.',
         });
