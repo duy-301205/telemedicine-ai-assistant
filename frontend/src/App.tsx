@@ -1,8 +1,10 @@
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { ApplicationLayout } from './features/authentication/ApplicationLayout';
 import { AuthProvider } from './features/authentication/AuthContext';
+import { ChangePasswordPage } from './features/authentication/ChangePasswordPage';
 import { useAuth } from './features/authentication/useAuth';
 import { LoginPage } from './features/authentication/LoginPage';
+import { ProfilePage } from './features/authentication/ProfilePage';
 import {
   AccessDeniedPage,
   RequireFullSession,
@@ -75,31 +77,6 @@ function PendingFeatureView({ title, taskRef }: { title: string; taskRef: string
   );
 }
 
-function RestrictedChangeRequiredPlaceholder() {
-  const { logoutUser } = useAuth();
-  return (
-    <main
-      style={{
-        maxWidth: '32rem',
-        margin: '4rem auto',
-        padding: '2rem',
-        borderRadius: '0.75rem',
-        border: '1px solid #fcd34d',
-        backgroundColor: '#fffbeb',
-        fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-      }}
-    >
-      <h1 style={{ margin: '0 0 0.5rem', fontSize: '1.25rem' }}>Bắt buộc đổi mật khẩu</h1>
-      <p style={{ margin: '0 0 1rem', color: '#78350f' }}>
-        Phiên giới hạn: cần đổi mật khẩu tạm thời (triển khai chi tiết tại T038).
-      </p>
-      <button type="button" onClick={() => void logoutUser()}>
-        Đăng xuất
-      </button>
-    </main>
-  );
-}
-
 export function AppRoutes() {
   return (
     <Routes>
@@ -108,17 +85,14 @@ export function AppRoutes() {
       <Route path="/access-denied" element={<AccessDeniedPage />} />
 
       <Route element={<RequireRestrictedSession />}>
-        <Route path="/account/change-required" element={<RestrictedChangeRequiredPlaceholder />} />
+        <Route path="/account/change-required" element={<ChangePasswordPage mandatory />} />
       </Route>
 
       <Route element={<RequireFullSession />}>
         <Route element={<ApplicationLayout />}>
           <Route path="/" element={<DashboardPage />} />
-          <Route path="/me" element={<PendingFeatureView title="Hồ sơ cá nhân" taskRef="T038" />} />
-          <Route
-            path="/me/password"
-            element={<PendingFeatureView title="Đổi mật khẩu" taskRef="T038" />}
-          />
+          <Route path="/me" element={<ProfilePage />} />
+          <Route path="/me/password" element={<ChangePasswordPage />} />
 
           <Route element={<RequireRole allowedRoles={['ADMIN']} />}>
             <Route path="/admin/users" element={<UsersListPage />} />

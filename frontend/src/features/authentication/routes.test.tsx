@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../../App';
 import { AuthProvider } from './AuthContext';
 import type { Role, TokenResponse, User } from './apiClient';
@@ -194,14 +194,87 @@ describe('ProtectedRoutes & ApplicationLayout (T036)', () => {
   });
 });
 
-describe('ProfilePage & ChangePasswordPage (T032 Test First RED until T038)', () => {
+describe('ProfilePage & ChangePasswordPage (T038)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('renders current user profile fields (email, display_name, role, status) on /me', async () => {
-    const profileMod = await loadProfileModule();
-    expect(profileMod.ProfilePage).toBeDefined();
+    const doctorUser = makeUser('DOCTOR', false);
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/refresh') {
+        return jsonResponse(makeToken(false), 200);
+      }
+      if (url === '/api/auth/me') {
+        return jsonResponse(doctorUser, 200);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/me']}>
+        <AuthProvider fetchFn={fetchMock}>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('profile-email')).toHaveTextContent(doctorUser.email);
+    });
+    expect(screen.getByTestId('profile-display-name')).toHaveTextContent(doctorUser.display_name);
+    expect(screen.getByTestId('profile-role')).toHaveTextContent('DOCTOR');
+    expect(screen.getByTestId('profile-status')).toHaveTextContent('ACTIVE');
   });
 
   it('submits raw current and new passwords without trimming and forces re-login after 204 on /me/password and /account/change-required', async () => {
-    const pwMod = await loadChangePasswordModule();
-    expect(pwMod.ChangePasswordPage).toBeDefined();
+    const rawCurrent = '  temp-pass-123  ';
+    const rawNew = '  New-Strong-Pass-99!  ';
+    const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/refresh') {
+        return jsonResponse(makeToken(true), 200);
+      }
+      if (url === '/api/auth/change-password') {
+        expect(init?.method).toBe('POST');
+        const body = JSON.parse(init?.body as string);
+        expect(body).toEqual({
+          current_password: rawCurrent,
+          new_password: rawNew,
+        });
+        return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/account/change-required']}>
+        <AuthProvider fetchFn={fetchMock}>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Bắt buộc đổi mật khẩu' })).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: rawCurrent } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu mới (8–128 ký tự)'), {
+      target: { value: rawNew },
+    });
+    fireEvent.change(screen.getByLabelText('Xác nhận mật khẩu mới'), { target: { value: rawNew } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cập nhật mật khẩu' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+    });
   });
 });
