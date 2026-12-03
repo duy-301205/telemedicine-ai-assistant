@@ -1,0 +1,906 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Feature 003 — Medical Record API",
+    "version": "0.1.0",
+    "description": "Bản nháp sau đổi roadmap, chưa dùng để triển khai. Xác thực và kiểm quyền trước khi đọc body. Danh sách chỉ trả ca có quyền. Trả 404 với cặp ca–PDF không khớp. Ma trận quyền, hợp đồng lỗi Authentication và quy tắc 403/404 khi thiếu quyền chờ duyệt cùng 002–003. Các route lạ hoặc đường dẫn bị proxy từ chối có thể trả lỗi routing của tầng đó và tuyệt đối không trả PDF. Mọi thông báo trong contract là văn bản an toàn, không chèn tên file, token, nội dung hồ sơ, đường dẫn lưu trữ hay exception. retryable áp dụng cho 503 do DB/storage/provider tạm thời; auth_unavailable là mã tạm, cần đồng bộ với contract Authentication. Luồng xử lý 401 theo Feature 002. 409 sau upload mất phản hồi cần tải lại chi tiết."
+  },
+  "servers": [{"url": "/"}],
+  "security": [{"UserAccessToken": []}],
+  "paths": {
+    "/api/medical-record/cases": {
+      "get": {
+        "operationId": "listCases",
+        "summary": "Danh sách ca mới nhất trước",
+        "description": "Sắp xếp created_at DESC, id DESC. Cursor server cấp ghép cặp created_at/id, dữ liệu mới không làm lệch trang cũ. Khi đổi trang dùng next_cursor, null là hết.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25}
+          },
+          {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 512}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Danh sách, có thể rỗng.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Không cho phép lưu cache phản hồi feature.",
+                "schema": {"type": "string", "enum": ["no-store"]}
+              }
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error400_invalid_request_invalid_cursor"},
+          "401": {"$ref": "#/components/responses/Error401_unauthorized"},
+          "500": {"$ref": "#/components/responses/Error500_internal_error"},
+          "503": {"$ref": "#/components/responses/Error503_auth_unavailable_database_unavailable"}
+        }
+      },
+      "post": {
+        "operationId": "createCase",
+        "summary": "Tạo ca mới",
+        "description": "Gửi request rỗng. Khi mất phản hồi, tải lại danh sách trước khi tạo lại; mỗi POST được thực thi tạo một ca mới.",
+        "responses": {
+          "201": {
+            "description": "Ca đã tạo.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Không cho phép lưu cache phản hồi feature.",
+                "schema": {"type": "string", "enum": ["no-store"]}
+              },
+              "Location": {"schema": {"type": "string", "format": "uri-reference"}}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseSummary"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error400_invalid_request"},
+          "401": {"$ref": "#/components/responses/Error401_unauthorized"},
+          "500": {"$ref": "#/components/responses/Error500_internal_error"},
+          "503": {"$ref": "#/components/responses/Error503_auth_unavailable_database_unavailable"}
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}": {
+      "parameters": [
+        {
+          "name": "caseId",
+          "in": "path",
+          "required": true,
+          "description": "UUID ca bệnh do server cấp.",
+          "schema": {"type": "string", "format": "uuid"}
+        }
+      ],
+      "get": {
+        "operationId": "getCase",
+        "summary": "Chi tiết ca",
+        "responses": {
+          "200": {
+            "description": "Ca và metadata PDF hoặc null.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Không cho phép lưu cache phản hồi feature.",
+                "schema": {"type": "string", "enum": ["no-store"]}
+              }
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseDetail"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error400_invalid_request"},
+          "401": {"$ref": "#/components/responses/Error401_unauthorized"},
+          "404": {"$ref": "#/components/responses/Error404_case_not_found"},
+          "500": {"$ref": "#/components/responses/Error500_internal_error"},
+          "503": {"$ref": "#/components/responses/Error503_auth_unavailable_database_unavailable"}
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/documents": {
+      "parameters": [
+        {
+          "name": "caseId",
+          "in": "path",
+          "required": true,
+          "description": "UUID ca bệnh do server cấp.",
+          "schema": {"type": "string", "format": "uuid"}
+        }
+      ],
+      "post": {
+        "operationId": "uploadDocument",
+        "summary": "Tải PDF bất biến của ca",
+        "description": "Body là byte PDF gốc không nén ở tầng HTTP, không multipart. Content-Length chỉ để từ chối sớm; kiểm byte thực đọc. File 1–2 trang, không mã hóa, tối đa 10.485.760 byte. Tải lần hai trả 409; PDF vẫn đọc được khi trích xuất lỗi.",
+        "parameters": [
+          {
+            "name": "X-Original-Filename",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "minLength": 1, "maxLength": 3060},
+            "description": "Tên basename, percent-encode UTF-8 (encodeURIComponent). Giải mã một lần, tối đa 255 ký tự, không trống, dấu phân cách đường dẫn, ký tự điều khiển và hai tên chấm đơn/chấm kép. Dùng để hiển thị, không làm tên storage."
+          }
+        ],
+        "requestBody": {"required": true, "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}},
+        "responses": {
+          "201": {
+            "description": "Lưu file và metadata thành công; Location trỏ tới nội dung PDF.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Không cho phép lưu cache phản hồi feature.",
+                "schema": {"type": "string", "enum": ["no-store"]}
+              },
+              "Location": {"schema": {"type": "string", "format": "uri-reference"}}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Document"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error400_invalid_request_invalid_filename"},
+          "401": {"$ref": "#/components/responses/Error401_unauthorized"},
+          "404": {"$ref": "#/components/responses/Error404_case_not_found"},
+          "409": {"$ref": "#/components/responses/Error409_document_already_exists"},
+          "413": {"$ref": "#/components/responses/Error413_pdf_too_large"},
+          "415": {"$ref": "#/components/responses/Error415_unsupported_media_type"},
+          "422": {"$ref": "#/components/responses/Error422_invalid_pdf_encrypted_pdf_invalid_page_count"},
+          "500": {"$ref": "#/components/responses/Error500_internal_error"},
+          "503": {"$ref": "#/components/responses/Error503_auth_unavailable_database_unavailable_storage_unavailable"}
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/documents/{documentId}/content": {
+      "parameters": [
+        {
+          "name": "caseId",
+          "in": "path",
+          "required": true,
+          "description": "UUID ca bệnh do server cấp.",
+          "schema": {"type": "string", "format": "uuid"}
+        },
+        {
+          "name": "documentId",
+          "in": "path",
+          "required": true,
+          "description": "UUID PDF phải thuộc caseId.",
+          "schema": {"type": "string", "format": "uuid"}
+        }
+      ],
+      "get": {
+        "operationId": "readDocumentContent",
+        "summary": "Đọc nguyên PDF đã lưu",
+        "description": "Trả toàn bộ PDF qua API có access token hợp lệ và quyền đọc ca. MVP dùng fetch byte rồi giao PDF.js, không cần Range hoặc URL public.",
+        "responses": {
+          "200": {
+            "description": "Nội dung PDF gốc.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Không cho phép lưu cache phản hồi feature.",
+                "schema": {"type": "string", "enum": ["no-store"]}
+              },
+              "X-Content-Type-Options": {"schema": {"type": "string", "enum": ["nosniff"]}}
+            },
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error400_invalid_request"},
+          "401": {"$ref": "#/components/responses/Error401_unauthorized"},
+          "404": {"$ref": "#/components/responses/Error404_case_not_found_document_not_found_not_found"},
+          "500": {"$ref": "#/components/responses/Error500_internal_error"},
+          "503": {"$ref": "#/components/responses/Error503_auth_unavailable_database_unavailable_storage_unavailable"}
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/documents/{documentId}/extraction": {
+      "parameters": [
+        {
+          "name": "caseId",
+          "in": "path",
+          "required": true,
+          "description": "UUID ca bệnh do server cấp.",
+          "schema": {"type": "string", "format": "uuid"}
+        },
+        {
+          "name": "documentId",
+          "in": "path",
+          "required": true,
+          "description": "UUID PDF phải thuộc caseId.",
+          "schema": {"type": "string", "format": "uuid"}
+        }
+      ],
+      "get": {
+        "operationId": "getExtraction",
+        "summary": "Đọc trạng thái và kết quả trích xuất",
+        "responses": {
+          "200": {
+            "description": "Trạng thái đã lưu hoặc not_started.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Không cho phép lưu cache phản hồi feature.",
+                "schema": {"type": "string", "enum": ["no-store"]}
+              }
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Extraction"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error400_invalid_request"},
+          "401": {"$ref": "#/components/responses/Error401_unauthorized"},
+          "404": {"$ref": "#/components/responses/Error404_case_not_found_document_not_found_not_found"},
+          "500": {"$ref": "#/components/responses/Error500_internal_error"},
+          "503": {"$ref": "#/components/responses/Error503_auth_unavailable_database_unavailable"}
+        }
+      },
+      "post": {
+        "operationId": "processExtraction",
+        "summary": "Chạy hoặc thử lại Mock AI trên PDF đã lưu",
+        "description": "Request rỗng, xử lý đồng bộ. succeeded/no_fixture đã có được trả lại. failed cho phép thử lại; chỉ có một kết quả hiện hành.",
+        "responses": {
+          "200": {
+            "description": "Đã có kết quả hoặc PDF không khớp fixture.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Không cho phép lưu cache phản hồi feature.",
+                "schema": {"type": "string", "enum": ["no-store"]}
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {"$ref": "#/components/schemas/ExtractionSuccess"},
+                    {"$ref": "#/components/schemas/ExtractionNoFixture"}
+                  ]
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error400_invalid_request"},
+          "401": {"$ref": "#/components/responses/Error401_unauthorized"},
+          "404": {"$ref": "#/components/responses/Error404_case_not_found_document_not_found_not_found"},
+          "500": {"$ref": "#/components/responses/Error500_internal_error_invalid_extraction"},
+          "503": {
+            "$ref": "#/components/responses/Error503_auth_unavailable_database_unavailable_storage_unavailable_extraction_unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "UserAccessToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "JWT access token do Feature 002 cấp, gửi Authorization: Bearer. Backend kiểm quyền theo thao tác và theo ca. Refresh cookie thuộc contract Authentication."
+      }
+    },
+    "schemas": {
+      "CaseSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "created_at"],
+        "properties": {"id": {"type": "string", "format": "uuid"}, "created_at": {"type": "string", "format": "date-time"}}
+      },
+      "CaseList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "next_cursor"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/CaseSummary"}},
+          "next_cursor": {"type": "string", "nullable": true, "maxLength": 512}
+        }
+      },
+      "CaseDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "created_at", "document"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "document": {
+            "oneOf": [{"$ref": "#/components/schemas/Document"}, {"type": "object", "nullable": true, "enum": [null]}]
+          }
+        }
+      },
+      "Document": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "case_id", "original_filename", "size_bytes", "page_count", "uploaded_at"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "case_id": {"type": "string", "format": "uuid"},
+          "original_filename": {"type": "string", "minLength": 1, "maxLength": 255},
+          "size_bytes": {"type": "integer", "minimum": 1, "maximum": 10485760},
+          "page_count": {"type": "integer", "minimum": 1, "maximum": 2},
+          "uploaded_at": {"type": "string", "format": "date-time"}
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "message", "retryable"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "invalid_request",
+                  "invalid_filename",
+                  "invalid_cursor",
+                  "unauthorized",
+                  "case_not_found",
+                  "document_not_found",
+                  "not_found",
+                  "document_already_exists",
+                  "pdf_too_large",
+                  "unsupported_media_type",
+                  "invalid_pdf",
+                  "encrypted_pdf",
+                  "invalid_page_count",
+                  "internal_error",
+                  "invalid_extraction",
+                  "auth_unavailable",
+                  "database_unavailable",
+                  "storage_unavailable",
+                  "extraction_unavailable"
+                ]
+              },
+              "message": {"type": "string", "description": "Thông báo an toàn, hiển thị được.", "minLength": 1},
+              "retryable": {"type": "boolean"}
+            }
+          }
+        },
+        "example": {"error": {"code": "storage_unavailable", "message": "Tạm thời chưa thể đọc hồ sơ.", "retryable": true}}
+      },
+      "Extraction": {
+        "oneOf": [
+          {"$ref": "#/components/schemas/ExtractionNotStarted"},
+          {"$ref": "#/components/schemas/ExtractionSuccess"},
+          {"$ref": "#/components/schemas/ExtractionNoFixture"},
+          {"$ref": "#/components/schemas/ExtractionFailed"}
+        ]
+      },
+      "ExtractionNotStarted": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["document_id", "source", "status"],
+        "properties": {
+          "document_id": {"type": "string", "format": "uuid"},
+          "source": {"type": "string", "enum": ["mock"]},
+          "status": {"type": "string", "enum": ["not_started"]}
+        }
+      },
+      "ExtractionSuccess": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["document_id", "source", "status", "groups"],
+        "properties": {
+          "document_id": {"type": "string", "format": "uuid"},
+          "source": {"type": "string", "enum": ["mock"]},
+          "status": {"type": "string", "enum": ["succeeded"]},
+          "groups": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["symptoms", "medical_history", "medications", "allergies", "test_times"],
+            "properties": {
+              "symptoms": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}},
+              "medical_history": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}},
+              "medications": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}},
+              "allergies": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}},
+              "test_times": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}}
+            }
+          }
+        },
+        "example": {
+          "document_id": "54f55db4-898a-4dc1-aa52-e549e6d10bdd",
+          "source": "mock",
+          "status": "succeeded",
+          "groups": {
+            "symptoms": [
+              {
+                "value": "Ho",
+                "citation": {
+                  "document_id": "54f55db4-898a-4dc1-aa52-e549e6d10bdd",
+                  "page": 2,
+                  "rect": {"left": 0.12, "top": 0.24, "right": 0.25, "bottom": 0.29},
+                  "source_text": "Triệu chứng: ho"
+                }
+              }
+            ],
+            "medical_history": [],
+            "medications": [],
+            "allergies": [],
+            "test_times": []
+          }
+        }
+      },
+      "ExtractionNoFixture": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["document_id", "source", "status", "groups"],
+        "properties": {
+          "document_id": {"type": "string", "format": "uuid"},
+          "source": {"type": "string", "enum": ["mock"]},
+          "status": {"type": "string", "enum": ["no_fixture"]},
+          "groups": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["symptoms", "medical_history", "medications", "allergies", "test_times"],
+            "properties": {
+              "symptoms": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}, "maxItems": 0},
+              "medical_history": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}, "maxItems": 0},
+              "medications": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}, "maxItems": 0},
+              "allergies": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}, "maxItems": 0},
+              "test_times": {"type": "array", "items": {"$ref": "#/components/schemas/ExtractedItem"}, "maxItems": 0}
+            }
+          }
+        },
+        "example": {
+          "document_id": "54f55db4-898a-4dc1-aa52-e549e6d10bdd",
+          "source": "mock",
+          "status": "no_fixture",
+          "groups": {"symptoms": [], "medical_history": [], "medications": [], "allergies": [], "test_times": []}
+        }
+      },
+      "ExtractionFailed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["document_id", "source", "status", "error"],
+        "properties": {
+          "document_id": {"type": "string", "format": "uuid"},
+          "source": {"type": "string", "enum": ["mock"]},
+          "status": {"type": "string", "enum": ["failed"]},
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "retryable"],
+            "properties": {
+              "code": {"type": "string", "enum": ["extraction_unavailable", "invalid_extraction", "storage_unavailable"]},
+              "retryable": {"type": "boolean"}
+            }
+          }
+        }
+      },
+      "ExtractedItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["value", "citation"],
+        "properties": {
+          "value": {"type": "string", "description": "Giá trị trung thực với hồ sơ.", "minLength": 1},
+          "citation": {"$ref": "#/components/schemas/Citation"}
+        }
+      },
+      "Citation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["document_id", "page", "rect", "source_text"],
+        "properties": {
+          "document_id": {"type": "string", "format": "uuid"},
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2,
+            "description": "Tính từ 1 và không vượt page_count của PDF này."
+          },
+          "rect": {"$ref": "#/components/schemas/SourceRect"},
+          "source_text": {"type": "string", "description": "Nội dung gốc trong vùng.", "minLength": 1}
+        }
+      },
+      "SourceRect": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["left", "top", "right", "bottom"],
+        "properties": {
+          "left": {"type": "number", "minimum": 0, "maximum": 1},
+          "top": {"type": "number", "minimum": 0, "maximum": 1},
+          "right": {"type": "number", "minimum": 0, "maximum": 1},
+          "bottom": {"type": "number", "minimum": 0, "maximum": 1}
+        },
+        "description": "Gốc trên trái, trục x sang phải/y xuống dưới, theo tỷ lệ trên viewport PDF.js có intrinsic rotation và vùng hiển thị. left < right và top < bottom. Kích thước CSS, không theo DPR."
+      }
+    },
+    "responses": {
+      "Error400_invalid_request_invalid_cursor": {
+        "description": "Mã lỗi: invalid_request, invalid_cursor.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {"code": {"type": "string", "enum": ["invalid_request", "invalid_cursor"]}}
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error401_unauthorized": {
+        "description": "Mã lỗi: unauthorized.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          },
+          "WWW-Authenticate": {"schema": {"type": "string", "enum": ["Bearer"]}}
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {"type": "object", "properties": {"code": {"type": "string", "enum": ["unauthorized"]}}}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error500_internal_error": {
+        "description": "Mã lỗi: internal_error.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {"type": "object", "properties": {"code": {"type": "string", "enum": ["internal_error"]}}}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error503_auth_unavailable_database_unavailable": {
+        "description": "Mã lỗi: auth_unavailable, database_unavailable.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {"code": {"type": "string", "enum": ["auth_unavailable", "database_unavailable"]}}
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error400_invalid_request": {
+        "description": "Mã lỗi: invalid_request.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {"type": "object", "properties": {"code": {"type": "string", "enum": ["invalid_request"]}}}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error404_case_not_found": {
+        "description": "Mã lỗi: case_not_found.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {"type": "object", "properties": {"code": {"type": "string", "enum": ["case_not_found"]}}}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error400_invalid_request_invalid_filename": {
+        "description": "Mã lỗi: invalid_request, invalid_filename.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {"code": {"type": "string", "enum": ["invalid_request", "invalid_filename"]}}
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error409_document_already_exists": {
+        "description": "Mã lỗi: document_already_exists.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {"code": {"type": "string", "enum": ["document_already_exists"]}}
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error413_pdf_too_large": {
+        "description": "Mã lỗi: pdf_too_large.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {"type": "object", "properties": {"code": {"type": "string", "enum": ["pdf_too_large"]}}}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error415_unsupported_media_type": {
+        "description": "Mã lỗi: unsupported_media_type.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {"code": {"type": "string", "enum": ["unsupported_media_type"]}}
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error422_invalid_pdf_encrypted_pdf_invalid_page_count": {
+        "description": "Mã lỗi: invalid_pdf, encrypted_pdf, invalid_page_count.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {"type": "string", "enum": ["invalid_pdf", "encrypted_pdf", "invalid_page_count"]}
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error503_auth_unavailable_database_unavailable_storage_unavailable": {
+        "description": "Mã lỗi: auth_unavailable, database_unavailable, storage_unavailable.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": ["auth_unavailable", "database_unavailable", "storage_unavailable"]
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error404_case_not_found_document_not_found_not_found": {
+        "description": "Mã lỗi: case_not_found, document_not_found, not_found.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {"code": {"type": "string", "enum": ["case_not_found", "document_not_found", "not_found"]}}
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error500_internal_error_invalid_extraction": {
+        "description": "Mã lỗi: internal_error, invalid_extraction.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {"code": {"type": "string", "enum": ["internal_error", "invalid_extraction"]}}
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Error503_auth_unavailable_database_unavailable_storage_unavailable_extraction_unavailable": {
+        "description": "Mã lỗi: auth_unavailable, database_unavailable, storage_unavailable, extraction_unavailable.",
+        "headers": {
+          "Cache-Control": {
+            "description": "Không cho phép lưu cache phản hồi feature.",
+            "schema": {"type": "string", "enum": ["no-store"]}
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {"$ref": "#/components/schemas/ErrorResponse"},
+                {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "auth_unavailable",
+                            "database_unavailable",
+                            "storage_unavailable",
+                            "extraction_unavailable"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
