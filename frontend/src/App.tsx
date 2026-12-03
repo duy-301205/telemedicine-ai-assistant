@@ -1,9 +1,104 @@
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
+import { AuditLogsPage } from './features/audit/AuditLogsPage';
+import { ApplicationLayout } from './features/authentication/ApplicationLayout';
+import { AuthProvider } from './features/authentication/AuthContext';
+import { ChangePasswordPage } from './features/authentication/ChangePasswordPage';
+import { useAuth } from './features/authentication/useAuth';
+import { LoginPage } from './features/authentication/LoginPage';
+import { ProfilePage } from './features/authentication/ProfilePage';
+import {
+  AccessDeniedPage,
+  RequireFullSession,
+  RequireRestrictedSession,
+  RequireRole,
+  SessionExpiredPage,
+} from './features/authentication/ProtectedRoutes';
 import { ReadinessPanel } from './features/readiness/ReadinessPanel';
+import { CreateUserPage } from './features/users/CreateUserPage';
+import { UserDetailPage } from './features/users/UserDetailPage';
+import { UsersListPage } from './features/users/UsersListPage';
+
+function DashboardPage() {
+  const { user } = useAuth();
+
+  return (
+    <section>
+      <div
+        style={{
+          padding: '1.5rem',
+          borderRadius: '0.75rem',
+          border: '1px solid #cbd5e1',
+          backgroundColor: '#ffffff',
+          marginBottom: '1.5rem',
+        }}
+      >
+        <h1 style={{ margin: '0 0 0.5rem', fontSize: '1.375rem' }}>Bảng điều khiển</h1>
+        <p style={{ margin: '0 0 1rem', color: '#475569' }}>
+          Xin chào {user?.display_name}. Vai trò hiện tại: <strong>{user?.role}</strong>.
+        </p>
+        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+          <Link to="/me">Xem hồ sơ cá nhân</Link>
+          <Link to="/me/password">Đổi mật khẩu</Link>
+          {user?.role === 'ADMIN' && (
+            <>
+              <Link to="/admin/users">Quản lý tài khoản</Link>
+              <Link to="/admin/audit">Nhật ký kiểm toán</Link>
+            </>
+          )}
+        </div>
+      </div>
+
+      <ReadinessPanel />
+    </section>
+  );
+}
+
+function PublicLoginView() {
+  return (
+    <div style={{ padding: '0 1rem' }}>
+      <LoginPage />
+      <ReadinessPanel />
+    </div>
+  );
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/login" element={<PublicLoginView />} />
+      <Route path="/session-expired" element={<SessionExpiredPage />} />
+      <Route path="/access-denied" element={<AccessDeniedPage />} />
+
+      <Route element={<RequireRestrictedSession />}>
+        <Route path="/account/change-required" element={<ChangePasswordPage mandatory />} />
+      </Route>
+
+      <Route element={<RequireFullSession />}>
+        <Route element={<ApplicationLayout />}>
+          <Route path="/" element={<DashboardPage />} />
+          <Route path="/me" element={<ProfilePage />} />
+          <Route path="/me/password" element={<ChangePasswordPage />} />
+
+          <Route element={<RequireRole allowedRoles={['ADMIN']} />}>
+            <Route path="/admin/users" element={<UsersListPage />} />
+            <Route path="/admin/users/new" element={<CreateUserPage />} />
+            <Route path="/admin/users/:userId" element={<UserDetailPage />} />
+            <Route path="/admin/audit" element={<AuditLogsPage />} />
+          </Route>
+        </Route>
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
 
 export default function App() {
   return (
-    <main style={{ padding: '0 1rem' }}>
-      <ReadinessPanel />
-    </main>
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
