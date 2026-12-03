@@ -1,4 +1,9 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider, useAuth } from './AuthContext';
+import { LoginPage } from './LoginPage';
+import { createSessionCoordinator } from './sessionCoordinator';
 import {
   ApiClientError,
   changeOwnPassword,
@@ -50,11 +55,6 @@ const SAMPLE_USER: User = {
   status: 'ACTIVE',
   must_change_password: false,
 };
-
-async function loadAuthSessionModule(): Promise<Record<string, unknown>> {
-  const path = './AuthContext';
-  return import(/* @vite-ignore */ path) as Promise<Record<string, unknown>>;
-}
 
 describe('authentication apiClient (T030)', () => {
   beforeEach(() => {
@@ -298,43 +298,299 @@ describe('authentication apiClient (T030)', () => {
   });
 });
 
-describe('AuthContext & session lifecycle (T031 Test First RED until T035)', () => {
+describe('AuthContext & session lifecycle (T035)', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    vi.restoreAllMocks();
   });
 
   it('recovers session on reload via refresh then /me without X-User-Activity and never writes token to web storage', async () => {
-    const mod = await loadAuthSessionModule();
-    expect(mod.AuthProvider).toBeDefined();
-    expect(localStorage.length).toBe(0);
-    expect(sessionStorage.length).toBe(0);
+    const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/refresh') {
+        return jsonResponse(SAMPLE_TOKEN_RESPONSE, 200);
+      }
+      if (url === '/api/auth/me') {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        expect(headers['X-User-Activity']).toBeUndefined();
+        return jsonResponse(SAMPLE_USER, 200);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    function Probe() {
+      const { status, user } = useAuth();
+      return (
+        <div>
+          <span data-testid="auth-status">{status}</span>
+          <span data-testid="auth-email">{user?.email ?? 'none'}</span>
+        </div>
+      );
+    }
+
+    render(
+      <AuthProvider fetchFn={fetchMock}>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-status')).toHaveTextContent('authenticated');
+    });
+    expect(screen.getByTestId('auth-email')).toHaveTextContent(SAMPLE_USER.email);
+    expect(JSON.stringify(localStorage)).not.toContain(SAMPLE_TOKEN_RESPONSE.access_token);
+    expect(JSON.stringify(sessionStorage)).not.toContain(SAMPLE_TOKEN_RESPONSE.access_token);
   });
 
   it('coalesces concurrent 401 recovery into a single-flight refresh request', async () => {
-    const mod = await loadAuthSessionModule();
-    expect(mod.useAuth).toBeDefined();
+    const refreshedToken: TokenResponse = {
+      ...SAMPLE_TOKEN_RESPONSE,
+      access_token: 'refreshed-access-jwt',
+    };
+    let refreshCalls = 0;
+    const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/login') {
+        return jsonResponse(SAMPLE_TOKEN_RESPONSE, 200);
+      }
+      if (url === '/api/auth/me') {
+        return jsonResponse(SAMPLE_USER, 200);
+      }
+      if (url === '/api/auth/refresh') {
+        refreshCalls += 1;
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        expect(headers['X-Expected-Session']).toBe(SAMPLE_TOKEN_RESPONSE.session_id);
+        return jsonResponse(refreshedToken, 200);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    let authApi: ReturnType<typeof useAuth> | null = null;
+    function Probe() {
+      authApi = useAuth();
+      return <span data-testid="status">{authApi.status}</span>;
+    }
+
+    render(
+      <AuthProvider fetchFn={fetchMock} skipInitialRestore>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    await act(async () => {
+      await authApi!.loginUser(SAMPLE_USER.email, 'synthetic-password');
+    });
+
+    let attemptsA = 0;
+    let attemptsB = 0;
+    const [resA, resB] = await act(async () =>
+      Promise.all([
+        authApi!.authorizedRequest(async (token) => {
+          attemptsA += 1;
+          if (attemptsA === 1) {
+            throw new ApiClientError({
+              message: 'expired',
+              kind: 'http',
+              category: 'authentication',
+              status: 401,
+              code: 'AUTHENTICATION_REQUIRED',
+            });
+          }
+          return token;
+        }),
+        authApi!.authorizedRequest(async (token) => {
+          attemptsB += 1;
+          if (attemptsB === 1) {
+            throw new ApiClientError({
+              message: 'expired',
+              kind: 'http',
+              category: 'authentication',
+              status: 401,
+              code: 'AUTHENTICATION_REQUIRED',
+            });
+          }
+          return token;
+        }),
+      ]),
+    );
+
+    expect(refreshCalls).toBe(1);
+    expect(resA).toBe('refreshed-access-jwt');
+    expect(resB).toBe('refreshed-access-jwt');
   });
 
   it('clears local state and stops retry on 409 SESSION_CONTEXT_CHANGED or 401 SESSION_UNAVAILABLE', async () => {
-    const mod = await loadAuthSessionModule();
-    expect(mod.AuthProvider).toBeDefined();
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/login') {
+        return jsonResponse(SAMPLE_TOKEN_RESPONSE, 200);
+      }
+      if (url === '/api/auth/me') {
+        return jsonResponse(SAMPLE_USER, 200);
+      }
+      if (url === '/api/auth/refresh') {
+        return jsonResponse({ code: 'SESSION_CONTEXT_CHANGED', message: 'changed' }, 409);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    let authApi: ReturnType<typeof useAuth> | null = null;
+    function Probe() {
+      authApi = useAuth();
+      return (
+        <div>
+          <span data-testid="status">{authApi.status}</span>
+          <span data-testid="expired">{String(authApi.sessionExpired)}</span>
+        </div>
+      );
+    }
+
+    render(
+      <AuthProvider fetchFn={fetchMock} skipInitialRestore>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    await act(async () => {
+      await authApi!.loginUser(SAMPLE_USER.email, 'synthetic-password');
+    });
+
+    const refreshed = await act(async () => authApi!.refreshAccessToken());
+    expect(refreshed).toBeNull();
+    expect(screen.getByTestId('status')).toHaveTextContent('unauthenticated');
+    expect(screen.getByTestId('expired')).toHaveTextContent('true');
   });
 
   it('handles login 413 LOGIN_BODY_TOO_LARGE, 429 LOGIN_RATE_LIMITED, and 503 SERVICE_UNAVAILABLE', async () => {
-    const loginPath = './LoginPage';
-    const mod = (await import(/* @vite-ignore */ loginPath)) as Record<string, unknown>;
-    expect(mod.LoginPage).toBeDefined();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ code: 'LOGIN_BODY_TOO_LARGE', message: 'too large' }, 413))
+      .mockResolvedValueOnce(
+        jsonResponse({ code: 'LOGIN_RATE_LIMITED', message: 'rate limited' }, 429, {
+          'Retry-After': '45',
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ code: 'SERVICE_UNAVAILABLE', message: 'unavailable' }, 503));
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider fetchFn={fetchMock} skipInitialRestore>
+          <LoginPage />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const emailInput = screen.getByLabelText('Email');
+    const passwordInput = screen.getByLabelText('Mật khẩu');
+    const submitBtn = screen.getByRole('button', { name: 'Đăng nhập' });
+
+    fireEvent.change(emailInput, { target: { value: 'doctor.test@example.com' } });
+    fireEvent.change(passwordInput, { target: { value: '  raw-password-with-spaces  ' } });
+
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('vượt quá kích thước');
+    });
+
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('45 giây');
+    });
+
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('tạm thời không khả dụng');
+    });
+
+    // Verify raw password was sent without trimming
+    const firstBody = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string);
+    expect(firstBody.password).toBe('  raw-password-with-spaces  ');
   });
 
-  it('handles logout 503 by clearing in-memory credentials and warning about unconfirmed backend revocation', async () => {
-    const mod = await loadAuthSessionModule();
-    expect(mod.AuthProvider).toBeDefined();
+  it('handles logout 503 by clearing in-memory credentials, warning user, and blocking auto-restore on reload', async () => {
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/login') {
+        return jsonResponse(SAMPLE_TOKEN_RESPONSE, 200);
+      }
+      if (url === '/api/auth/me') {
+        return jsonResponse(SAMPLE_USER, 200);
+      }
+      if (url === '/api/auth/logout') {
+        return jsonResponse({ code: 'SERVICE_UNAVAILABLE', message: 'db down' }, 503);
+      }
+      if (url === '/api/auth/refresh') {
+        throw new Error('Auto-refresh must not run while logout is unconfirmed');
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    let authApi: ReturnType<typeof useAuth> | null = null;
+    function Probe() {
+      authApi = useAuth();
+      return (
+        <div>
+          <span data-testid="status">{authApi.status}</span>
+          <span data-testid="warning">{authApi.logoutWarning ?? 'none'}</span>
+        </div>
+      );
+    }
+
+    const { unmount } = render(
+      <AuthProvider fetchFn={fetchMock} skipInitialRestore>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    await act(async () => {
+      await authApi!.loginUser(SAMPLE_USER.email, 'synthetic-password');
+    });
+    expect(screen.getByTestId('status')).toHaveTextContent('authenticated');
+
+    await act(async () => {
+      await authApi!.logoutUser();
+    });
+    expect(screen.getByTestId('status')).toHaveTextContent('unauthenticated');
+    expect(screen.getByTestId('warning')).not.toHaveTextContent('none');
+
+    unmount();
+
+    // Simulate reload: refresh must NOT be called because logout is unconfirmed
+    render(
+      <AuthProvider fetchFn={fetchMock}>
+        <Probe />
+      </AuthProvider>,
+    );
+    expect(screen.getByTestId('status')).toHaveTextContent('unauthenticated');
   });
 
   it('coordinates session invalidation across tabs without transmitting access_token or credentials', async () => {
-    const coordPath = './sessionCoordinator';
-    const mod = (await import(/* @vite-ignore */ coordPath)) as Record<string, unknown>;
-    expect(mod.createSessionCoordinator).toBeDefined();
+    const channelName = `test-auth-channel-${Date.now()}`;
+    const coord1 = createSessionCoordinator({ channelName });
+    const coord2 = createSessionCoordinator({ channelName });
+    const received: unknown[] = [];
+
+    const unsubscribe = coord2.subscribe((event) => {
+      received.push(event);
+    });
+
+    coord1.broadcast({
+      type: 'SESSION_LOGGED_OUT',
+      sessionId: SAMPLE_TOKEN_RESPONSE.session_id,
+      confirmed: true,
+    });
+
+    await waitFor(() => {
+      expect(received).toHaveLength(1);
+    });
+    const serialized = JSON.stringify(received[0]);
+    expect(serialized).not.toContain('access_token');
+    expect(serialized).not.toContain('password');
+    expect(serialized).not.toContain('refresh_token');
+
+    unsubscribe();
+    coord1.close();
+    coord2.close();
   });
 });
