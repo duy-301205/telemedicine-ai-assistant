@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { ApiClientError } from './apiClient';
-import { useAuth } from './AuthContext';
+import { useAuth } from './useAuth';
 
 interface LocationState {
   from?: { pathname?: string };
@@ -27,7 +27,11 @@ function formatLoginError(error: unknown): string {
     if (error.code === 'VALIDATION_ERROR') {
       return 'Email hoặc định dạng dữ liệu không hợp lệ.';
     }
-    if (error.category === 'unavailable' || error.category === 'network' || error.category === 'timeout') {
+    if (
+      error.category === 'unavailable' ||
+      error.category === 'network' ||
+      error.category === 'timeout'
+    ) {
       return 'Dịch vụ xác thực tạm thời không khả dụng. Vui lòng thử lại sau.';
     }
     return error.message;
@@ -57,7 +61,8 @@ export function LoginPage() {
 
   if (status === 'authenticated') {
     const state = location.state as LocationState | null;
-    const target = state?.from?.pathname && state.from.pathname !== '/login' ? state.from.pathname : '/';
+    const target =
+      state?.from?.pathname && state.from.pathname !== '/login' ? state.from.pathname : '/';
     return <Navigate to={target} replace />;
   }
 
@@ -163,7 +168,12 @@ export function LoginPage() {
         <div style={{ marginBottom: '1rem' }}>
           <label
             htmlFor="login-email"
-            style={{ display: 'block', marginBottom: '0.375rem', fontWeight: 600, fontSize: '0.875rem' }}
+            style={{
+              display: 'block',
+              marginBottom: '0.375rem',
+              fontWeight: 600,
+              fontSize: '0.875rem',
+            }}
           >
             Email
           </label>
@@ -190,7 +200,12 @@ export function LoginPage() {
         <div style={{ marginBottom: '1.25rem' }}>
           <label
             htmlFor="login-password"
-            style={{ display: 'block', marginBottom: '0.375rem', fontWeight: 600, fontSize: '0.875rem' }}
+            style={{
+              display: 'block',
+              marginBottom: '0.375rem',
+              fontWeight: 600,
+              fontSize: '0.875rem',
+            }}
           >
             Mật khẩu
           </label>

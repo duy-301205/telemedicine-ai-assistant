@@ -1,13 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ApiClientError,
   getCurrentUser,
@@ -18,27 +9,7 @@ import {
   type User,
 } from './apiClient';
 import { createSessionCoordinator, type SessionCoordinator } from './sessionCoordinator';
-
-export type AuthStatus =
-  | 'restoring'
-  | 'unauthenticated'
-  | 'password_change_required'
-  | 'authenticated';
-
-export interface AuthContextValue {
-  status: AuthStatus;
-  user: User | null;
-  sessionId: string | null;
-  sessionExpired: boolean;
-  logoutWarning: string | null;
-  loginUser: (email: string, password: string) => Promise<TokenResponse>;
-  logoutUser: () => Promise<void>;
-  refreshAccessToken: () => Promise<TokenResponse | null>;
-  authorizedRequest: <T>(requestFn: (accessToken: string) => Promise<T>) => Promise<T>;
-  clearLocalSession: (options?: { expired?: boolean; warning?: string | null }) => void;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
+import { AuthContext, type AuthContextValue, type AuthStatus } from './useAuth';
 
 export interface AuthProviderProps {
   children: ReactNode;
@@ -53,26 +24,31 @@ export function AuthProvider({
   coordinator: externalCoordinator,
   skipInitialRestore = false,
 }: AuthProviderProps) {
-  const [status, setStatus] = useState<AuthStatus>(
-    skipInitialRestore ? 'unauthenticated' : 'restoring',
+  const [coordinator] = useState<SessionCoordinator>(
+    () => externalCoordinator ?? createSessionCoordinator(),
+  );
+  const ownsCoordinator = externalCoordinator === undefined;
+  const [initialUnconfirmedLogout] = useState(
+    () => !skipInitialRestore && coordinator.hasUnconfirmedLogout(),
+  );
+
+  const [status, setStatus] = useState<AuthStatus>(() =>
+    skipInitialRestore || initialUnconfirmedLogout ? 'unauthenticated' : 'restoring',
   );
   const [user, setUser] = useState<User | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
-  const [logoutWarning, setLogoutWarning] = useState<string | null>(null);
+  const [logoutWarning, setLogoutWarning] = useState<string | null>(() =>
+    initialUnconfirmedLogout
+      ? 'Phiên trước chưa xác nhận được đăng xuất ở máy chủ. Vui lòng đăng nhập lại hoặc thử đăng xuất lại.'
+      : null,
+  );
 
   // Access token is kept strictly in memory (never in localStorage or sessionStorage).
   const accessTokenRef = useRef<string | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const sessionEpochRef = useRef(0);
   const inFlightRefreshRef = useRef<Promise<TokenResponse | null> | null>(null);
-
-  const coordinatorRef = useRef<SessionCoordinator | null>(null);
-  if (!coordinatorRef.current) {
-    coordinatorRef.current = externalCoordinator ?? createSessionCoordinator();
-  }
-  const coordinator = coordinatorRef.current;
-  const ownsCoordinator = externalCoordinator === undefined;
 
   useEffect(() => {
     return () => {
@@ -214,15 +190,7 @@ export function AuthProvider({
   }, [coordinator, fetchFn, clearLocalSession]);
 
   useEffect(() => {
-    if (skipInitialRestore) {
-      return;
-    }
-
-    if (coordinator.hasUnconfirmedLogout()) {
-      clearLocalSession({
-        warning:
-          'Phiên trước chưa xác nhận được đăng xuất ở máy chủ. Vui lòng đăng nhập lại hoặc thử đăng xuất lại.',
-      });
+    if (skipInitialRestore || initialUnconfirmedLogout) {
       return;
     }
 
@@ -240,7 +208,7 @@ export function AuthProvider({
     return () => {
       cancelled = true;
     };
-  }, [skipInitialRestore, coordinator, refreshAccessToken, applyTokenAndLoadUser, clearLocalSession]);
+  }, [skipInitialRestore, initialUnconfirmedLogout, refreshAccessToken, applyTokenAndLoadUser]);
 
   const loginUser = useCallback(
     async (email: string, password: string): Promise<TokenResponse> => {
@@ -374,12 +342,4 @@ export function AuthProvider({
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthContextValue {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
 }
