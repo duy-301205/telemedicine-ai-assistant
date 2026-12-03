@@ -9,6 +9,7 @@ import {
   type Role,
   type User,
 } from './apiClientProxy';
+import { ResetPasswordDialog } from './ResetPasswordDialog';
 import { useAuth } from '../authentication/useAuth';
 
 function formatUserMutationError(error: unknown): string {
@@ -52,6 +53,7 @@ export function UserDetailPage() {
   const [pendingAction, setPendingAction] = useState<null | 'update-role' | 'lock' | 'unlock'>(
     null,
   );
+  const [showResetDialog, setShowResetDialog] = useState(false);
 
   const loadUser = useCallback(async () => {
     if (!userId) {
@@ -403,7 +405,39 @@ export function UserDetailPage() {
             Mở khóa tài khoản
           </button>
         )}
+
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={() => {
+            setShowResetDialog(true);
+            setErrorMessage(null);
+            setSuccessMessage(null);
+          }}
+          style={{
+            padding: '0.55rem 1rem',
+            borderRadius: '0.4rem',
+            border: '1px solid #cbd5e1',
+            backgroundColor: '#ffffff',
+            color: '#0f172a',
+            fontWeight: 600,
+            cursor: submitting ? 'not-allowed' : 'pointer',
+          }}
+        >
+          Đặt lại mật khẩu
+        </button>
       </div>
+
+      {showResetDialog && (
+        <ResetPasswordDialog
+          targetUser={targetUser}
+          onClose={() => setShowResetDialog(false)}
+          onSuccess={() => {
+            setShowResetDialog(false);
+            setSuccessMessage('Đã đặt lại mật khẩu tạm thời và thu hồi mọi phiên của tài khoản.');
+          }}
+        />
+      )}
     </section>
   );
 }

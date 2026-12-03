@@ -72,10 +72,6 @@ const ADMIN_TOKEN_RESPONSE: TokenResponse = {
   must_change_password: false,
 };
 
-async function loadUsersModule(subpath: string): Promise<Record<string, unknown>> {
-  return import(/* @vite-ignore */ subpath) as Promise<Record<string, unknown>>;
-}
-
 describe('users apiClient contract (T030)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -370,9 +366,69 @@ describe('Admin Users UI (T037)', () => {
   });
 });
 
-describe('Reset Password UI (T033 Test First RED until T039)', () => {
+describe('Reset Password UI (T039)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('resets target user password via dialog and clears local session on ADMIN self-reset', async () => {
-    const mod = await loadUsersModule('./ResetPasswordDialog');
-    expect(mod.ResetPasswordDialog).toBeDefined();
+    let resetCalls = 0;
+    const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/refresh') {
+        return jsonResponse(ADMIN_TOKEN_RESPONSE, 200);
+      }
+      if (url === '/api/auth/me') {
+        return jsonResponse(ADMIN_USER, 200);
+      }
+      if (url === `/api/admin/users/${ADMIN_USER.id}` && init?.method === 'GET') {
+        return jsonResponse(ADMIN_USER, 200);
+      }
+      if (url === `/api/admin/users/${ADMIN_USER.id}/reset-password` && init?.method === 'POST') {
+        resetCalls += 1;
+        if (resetCalls === 1) {
+          return jsonResponse({ code: 'PASSWORD_WEAK', message: 'weak' }, 422);
+        }
+        return noContentResponse();
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={[`/admin/users/${ADMIN_USER.id}`]}>
+        <AuthProvider fetchFn={fetchMock}>
+          <Routes>
+            <Route path="/admin/users/:userId" element={<UserDetailPage />} />
+            <Route path="/login" element={<div>Login After Self Reset</div>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Đặt lại mật khẩu' })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt lại mật khẩu' }));
+    const pwInput = screen.getByLabelText('Mật khẩu tạm thời mới (8–128 ký tự)');
+
+    // 422 PASSWORD_WEAK
+    fireEvent.change(pwInput, { target: { value: 'password123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lại' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('quá phổ biến hoặc dễ đoán');
+    });
+
+    // 204 self-reset -> clears local session and redirects to /login
+    fireEvent.change(pwInput, { target: { value: 'Strong-Temp-Reset-99!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đặt lại' }));
+    await waitFor(() => {
+      expect(screen.getByText('Login After Self Reset')).toBeInTheDocument();
+    });
   });
 });
