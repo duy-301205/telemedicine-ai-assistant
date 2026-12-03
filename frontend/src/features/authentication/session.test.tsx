@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useAuth } from './AuthContext';
+import { AuthProvider } from './AuthContext';
+import { useAuth } from './useAuth';
 import { LoginPage } from './LoginPage';
 import { createSessionCoordinator } from './sessionCoordinator';
 import {
@@ -465,13 +466,17 @@ describe('AuthContext & session lifecycle (T035)', () => {
   it('handles login 413 LOGIN_BODY_TOO_LARGE, 429 LOGIN_RATE_LIMITED, and 503 SERVICE_UNAVAILABLE', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(jsonResponse({ code: 'LOGIN_BODY_TOO_LARGE', message: 'too large' }, 413))
+      .mockResolvedValueOnce(
+        jsonResponse({ code: 'LOGIN_BODY_TOO_LARGE', message: 'too large' }, 413),
+      )
       .mockResolvedValueOnce(
         jsonResponse({ code: 'LOGIN_RATE_LIMITED', message: 'rate limited' }, 429, {
           'Retry-After': '45',
         }),
       )
-      .mockResolvedValueOnce(jsonResponse({ code: 'SERVICE_UNAVAILABLE', message: 'unavailable' }, 503));
+      .mockResolvedValueOnce(
+        jsonResponse({ code: 'SERVICE_UNAVAILABLE', message: 'unavailable' }, 503),
+      );
 
     render(
       <MemoryRouter initialEntries={['/login']}>

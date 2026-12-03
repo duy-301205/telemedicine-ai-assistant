@@ -16,10 +16,16 @@ export type SessionBroadcastEvent =
       sessionId?: string;
     };
 
+export type SessionBroadcastPayload = SessionBroadcastEvent extends infer E
+  ? E extends SessionBroadcastEvent
+    ? Omit<E, 'senderTabId'>
+    : never
+  : never;
+
 export interface SessionCoordinator {
   readonly tabId: string;
   runWithSessionLock: <T>(operation: () => Promise<T>) => Promise<T>;
-  broadcast: (event: Omit<SessionBroadcastEvent, 'senderTabId'>) => void;
+  broadcast: (event: SessionBroadcastPayload) => void;
   subscribe: (listener: (event: SessionBroadcastEvent) => void) => () => void;
   hasUnconfirmedLogout: () => boolean;
   setUnconfirmedLogout: (value: boolean) => void;
@@ -98,7 +104,7 @@ export function createSessionCoordinator(
   const runWithSessionLock = <T>(operation: () => Promise<T>): Promise<T> => {
     const locks = globalThis.navigator?.locks;
     if (locks && typeof locks.request === 'function') {
-      return locks.request(lockName, () => operation());
+      return locks.request(lockName, () => operation()) as Promise<T>;
     }
     const next = fallbackQueue.then(operation, operation);
     fallbackQueue = next.then(
@@ -108,7 +114,7 @@ export function createSessionCoordinator(
     return next;
   };
 
-  const broadcast = (event: Omit<SessionBroadcastEvent, 'senderTabId'>) => {
+  const broadcast = (event: SessionBroadcastPayload) => {
     if (!channel) {
       return;
     }
