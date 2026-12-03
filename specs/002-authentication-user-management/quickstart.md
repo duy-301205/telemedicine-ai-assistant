@@ -9,6 +9,10 @@ Hướng dẫn dùng sau khi Backend và Frontend đã triển khai. Đối chi�
 3. CLI dự kiến từ `backend`: `uv run --locked python -m app.modules.authentication.cli bootstrap-admin`. Vận hành nhập email và mật khẩu tạm thời qua prompt, sau đó chạy lại một lần để xác nhận bị từ chối. CLI cleanup audit dự kiến: `uv run --locked python -m app.modules.audit.cli cleanup`. Hai entrypoint chỉ chạy được sau Implement.
 4. Chạy `uv run --locked uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers` trong `backend`. Giữ `--no-proxy-headers` khi phục vụ Feature 002 để limiter nhận peer gốc và áp dụng allowlist trước khi đọc forwarding header. Khi đổi số worker, cấu hình `AUTH_WORKERS` bằng số worker thực tế để chia đúng ngân sách instance. Trong `frontend` chạy `npm ci` và `npm run dev -- --host 127.0.0.1 --port 5173 --strictPort`. Mở origin dev và kiểm tra `/api/health/ready` trả đúng contract Foundation qua proxy.
 
+## Lịch cleanup
+
+Lập lịch hằng ngày bằng tác nhân vận hành của môi trường, chạy từ `backend` với lệnh `uv run --locked python -m app.modules.audit.cli cleanup` và nạp `DATABASE_URL` từ cấu hình an toàn. Cấu hình cảnh báo khi lệnh trả mã khác 0. Có thể chạy lại cùng lệnh vì mỗi lô đã commit chỉ xóa dữ liệu đủ hạn.
+
 ## Nghiệm thu luồng thật
 
 | Luồng | Thao tác và kết quả mong đợi |
