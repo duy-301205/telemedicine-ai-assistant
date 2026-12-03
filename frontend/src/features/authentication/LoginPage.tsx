@@ -1,5 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation } from 'react-router';
+import {
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  IconActivity,
+  Input,
+  LoadingState,
+  PasswordInput,
+} from '../../components/ui';
 import { ApiClientError } from './apiClient';
 import { useAuth } from './useAuth';
 
@@ -49,9 +59,13 @@ export function LoginPage() {
 
   if (status === 'restoring') {
     return (
-      <main style={{ maxWidth: '28rem', margin: '4rem auto', padding: '1.5rem' }}>
-        <p role="status">Đang kiểm tra phiên đăng nhập...</p>
-      </main>
+      <div className="tm-auth-card">
+        <Card>
+          <CardBody>
+            <LoadingState message="Đang kiểm tra phiên đăng nhập..." />
+          </CardBody>
+        </Card>
+      </div>
     );
   }
 
@@ -85,168 +99,79 @@ export function LoginPage() {
   };
 
   return (
-    <main
-      style={{
-        maxWidth: '28rem',
-        margin: '4rem auto',
-        padding: '2rem',
-        borderRadius: '0.75rem',
-        border: '1px solid #cbd5e1',
-        backgroundColor: '#ffffff',
-        fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-        color: '#0f172a',
-      }}
-    >
-      <header style={{ marginBottom: '1.5rem' }}>
-        <p
-          style={{
-            margin: 0,
-            fontSize: '0.75rem',
-            fontWeight: 600,
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
-            color: '#475569',
-          }}
-        >
-          Telemedicine AI Prototype
-        </p>
-        <h1 style={{ margin: '0.25rem 0 0', fontSize: '1.5rem', fontWeight: 700 }}>Đăng nhập</h1>
-      </header>
+    <main className="tm-auth-card">
+      <Card>
+        <CardBody>
+          <header className="tm-auth-header">
+            <span className="tm-sidebar__logo">
+              <IconActivity />
+            </span>
+            <div>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: 'var(--text-xs)',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                  color: 'var(--color-primary)',
+                }}
+              >
+                Telemedicine AI Prototype
+              </p>
+              <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 700 }}>Đăng nhập</h1>
+            </div>
+          </header>
 
-      {sessionExpired && (
-        <div
-          role="status"
-          style={{
-            marginBottom: '1rem',
-            padding: '0.75rem',
-            borderRadius: '0.5rem',
-            border: '1px solid #fcd34d',
-            backgroundColor: '#fffbeb',
-            color: '#92400e',
-            fontSize: '0.875rem',
-          }}
-        >
-          Phiên làm việc đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.
-        </div>
-      )}
+          {sessionExpired && (
+            <Alert variant="warning" role="status">
+              Phiên làm việc đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại.
+            </Alert>
+          )}
 
-      {logoutWarning && (
-        <div
-          role="alert"
-          style={{
-            marginBottom: '1rem',
-            padding: '0.75rem',
-            borderRadius: '0.5rem',
-            border: '1px solid #fca5a5',
-            backgroundColor: '#fef2f2',
-            color: '#991b1b',
-            fontSize: '0.875rem',
-          }}
-        >
-          {logoutWarning}
-        </div>
-      )}
+          {logoutWarning && (
+            <Alert variant="danger" role="alert">
+              {logoutWarning}
+            </Alert>
+          )}
 
-      {errorMessage && (
-        <div
-          role="alert"
-          style={{
-            marginBottom: '1rem',
-            padding: '0.75rem',
-            borderRadius: '0.5rem',
-            border: '1px solid #fca5a5',
-            backgroundColor: '#fef2f2',
-            color: '#991b1b',
-            fontSize: '0.875rem',
-          }}
-        >
-          {errorMessage}
-        </div>
-      )}
+          {errorMessage && (
+            <Alert variant="danger" role="alert">
+              {errorMessage}
+            </Alert>
+          )}
 
-      <form onSubmit={handleSubmit} noValidate>
-        <div style={{ marginBottom: '1rem' }}>
-          <label
-            htmlFor="login-email"
-            style={{
-              display: 'block',
-              marginBottom: '0.375rem',
-              fontWeight: 600,
-              fontSize: '0.875rem',
-            }}
-          >
-            Email
-          </label>
-          <input
-            id="login-email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            disabled={submitting}
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              padding: '0.625rem 0.75rem',
-              borderRadius: '0.5rem',
-              border: '1px solid #cbd5e1',
-              fontSize: '0.95rem',
-            }}
-          />
-        </div>
+          <form onSubmit={handleSubmit} noValidate>
+            <Input
+              id="login-email"
+              name="email"
+              label="Email"
+              type="email"
+              autoComplete="email"
+              placeholder="doctor@hospital.local"
+              required
+              disabled={submitting}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
 
-        <div style={{ marginBottom: '1.25rem' }}>
-          <label
-            htmlFor="login-password"
-            style={{
-              display: 'block',
-              marginBottom: '0.375rem',
-              fontWeight: 600,
-              fontSize: '0.875rem',
-            }}
-          >
-            Mật khẩu
-          </label>
-          <input
-            id="login-password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            disabled={submitting}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              padding: '0.625rem 0.75rem',
-              borderRadius: '0.5rem',
-              border: '1px solid #cbd5e1',
-              fontSize: '0.95rem',
-            }}
-          />
-        </div>
+            <PasswordInput
+              id="login-password"
+              name="password"
+              label="Mật khẩu"
+              autoComplete="current-password"
+              required
+              disabled={submitting}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
 
-        <button
-          type="submit"
-          disabled={submitting}
-          style={{
-            width: '100%',
-            padding: '0.7rem 1rem',
-            borderRadius: '0.5rem',
-            border: 'none',
-            backgroundColor: submitting ? '#94a3b8' : '#0f172a',
-            color: '#ffffff',
-            fontSize: '0.95rem',
-            fontWeight: 600,
-            cursor: submitting ? 'not-allowed' : 'pointer',
-          }}
-        >
-          {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
-        </button>
-      </form>
+            <Button type="submit" variant="primary" size="lg" fullWidth disabled={submitting}>
+              {submitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
+            </Button>
+          </form>
+        </CardBody>
+      </Card>
     </main>
   );
 }

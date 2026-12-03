@@ -1,9 +1,18 @@
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
+import {
+  Badge,
+  Card,
+  CardBody,
+  CardHeader,
+  IconClipboard,
+  IconKey,
+  IconUser,
+  IconUsers,
+} from './components/ui';
 import { AuditLogsPage } from './features/audit/AuditLogsPage';
 import { ApplicationLayout } from './features/authentication/ApplicationLayout';
 import { AuthProvider } from './features/authentication/AuthContext';
 import { ChangePasswordPage } from './features/authentication/ChangePasswordPage';
-import { useAuth } from './features/authentication/useAuth';
 import { LoginPage } from './features/authentication/LoginPage';
 import { ProfilePage } from './features/authentication/ProfilePage';
 import {
@@ -13,6 +22,7 @@ import {
   RequireRole,
   SessionExpiredPage,
 } from './features/authentication/ProtectedRoutes';
+import { useAuth } from './features/authentication/useAuth';
 import { ReadinessPanel } from './features/readiness/ReadinessPanel';
 import { CreateUserPage } from './features/users/CreateUserPage';
 import { UserDetailPage } from './features/users/UserDetailPage';
@@ -22,42 +32,74 @@ function DashboardPage() {
   const { user } = useAuth();
 
   return (
-    <section>
-      <div
-        style={{
-          padding: '1.5rem',
-          borderRadius: '0.75rem',
-          border: '1px solid #cbd5e1',
-          backgroundColor: '#ffffff',
-          marginBottom: '1.5rem',
-        }}
-      >
-        <h1 style={{ margin: '0 0 0.5rem', fontSize: '1.375rem' }}>Bảng điều khiển</h1>
-        <p style={{ margin: '0 0 1rem', color: '#475569' }}>
-          Xin chào {user?.display_name}. Vai trò hiện tại: <strong>{user?.role}</strong>.
-        </p>
-        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <Link to="/me">Xem hồ sơ cá nhân</Link>
-          <Link to="/me/password">Đổi mật khẩu</Link>
-          {user?.role === 'ADMIN' && (
-            <>
-              <Link to="/admin/users">Quản lý tài khoản</Link>
-              <Link to="/admin/audit">Nhật ký kiểm toán</Link>
-            </>
-          )}
-        </div>
-      </div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <Card>
+        <CardHeader
+          title="Bảng điều khiển"
+          subtitle={`Xin chào ${user?.display_name ?? ''}. Không gian làm việc theo vai trò được cấp phép.`}
+          actions={user && <Badge variant="primary">Vai trò: {user.role}</Badge>}
+        />
+        <CardBody>
+          <div className="tm-grid-cards" style={{ marginBottom: 0 }}>
+            <Link to="/me" className="tm-action-card">
+              <span style={{ color: 'var(--color-primary)' }}>
+                <IconUser />
+              </span>
+              <span className="tm-action-card__title">Xem hồ sơ cá nhân</span>
+              <p className="tm-action-card__desc">
+                Kiểm tra email, tên hiển thị, vai trò và trạng thái tài khoản hiện tại.
+              </p>
+            </Link>
+
+            <Link to="/me/password" className="tm-action-card">
+              <span style={{ color: 'var(--color-primary)' }}>
+                <IconKey />
+              </span>
+              <span className="tm-action-card__title">Đổi mật khẩu</span>
+              <p className="tm-action-card__desc">
+                Cập nhật mật khẩu cá nhân và thu hồi các phiên đăng nhập cũ.
+              </p>
+            </Link>
+
+            {user?.role === 'ADMIN' && (
+              <>
+                <Link to="/admin/users" className="tm-action-card">
+                  <span style={{ color: 'var(--color-primary)' }}>
+                    <IconUsers />
+                  </span>
+                  <span className="tm-action-card__title">Quản lý tài khoản</span>
+                  <p className="tm-action-card__desc">
+                    Tạo mới, cập nhật vai trò, khóa/mở khóa và đặt lại mật khẩu nội bộ.
+                  </p>
+                </Link>
+
+                <Link to="/admin/audit" className="tm-action-card">
+                  <span style={{ color: 'var(--color-primary)' }}>
+                    <IconClipboard />
+                  </span>
+                  <span className="tm-action-card__title">Nhật ký kiểm toán</span>
+                  <p className="tm-action-card__desc">
+                    Theo dõi các sự kiện xác thực, phân quyền và quản trị trong 90 ngày.
+                  </p>
+                </Link>
+              </>
+            )}
+          </div>
+        </CardBody>
+      </Card>
 
       <ReadinessPanel />
-    </section>
+    </div>
   );
 }
 
 function PublicLoginView() {
   return (
-    <div style={{ padding: '0 1rem' }}>
+    <div className="tm-auth-layout">
       <LoginPage />
-      <ReadinessPanel />
+      <div style={{ width: '100%', maxWidth: '28rem' }}>
+        <ReadinessPanel />
+      </div>
     </div>
   );
 }

@@ -1,10 +1,51 @@
 import { useState } from 'react';
-import { NavLink, Outlet } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import {
+  Badge,
+  Button,
+  IconActivity,
+  IconChevronRight,
+  IconClipboard,
+  IconClose,
+  IconDashboard,
+  IconKey,
+  IconLogOut,
+  IconMenu,
+  IconUser,
+  IconUsers,
+} from '../../components/ui';
 import { useAuth } from './useAuth';
+
+function getBreadcrumbLabel(pathname: string): string {
+  if (pathname === '/') {
+    return 'Tổng quan';
+  }
+  if (pathname === '/me') {
+    return 'Hồ sơ cá nhân';
+  }
+  if (pathname === '/me/password') {
+    return 'Đổi mật khẩu';
+  }
+  if (pathname === '/admin/users') {
+    return 'Quản lý tài khoản';
+  }
+  if (pathname === '/admin/users/new') {
+    return 'Tạo tài khoản mới';
+  }
+  if (pathname.startsWith('/admin/users/')) {
+    return 'Chi tiết tài khoản';
+  }
+  if (pathname === '/admin/audit') {
+    return 'Nhật ký kiểm toán';
+  }
+  return 'Hệ thống';
+}
 
 export function ApplicationLayout() {
   const { user, logoutUser } = useAuth();
+  const location = useLocation();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = async () => {
     if (loggingOut) {
@@ -18,106 +59,122 @@ export function ApplicationLayout() {
     }
   };
 
-  const linkStyle = ({ isActive }: { isActive: boolean }) => ({
-    padding: '0.45rem 0.75rem',
-    borderRadius: '0.4rem',
-    textDecoration: 'none',
-    fontWeight: 600,
-    fontSize: '0.9rem',
-    color: isActive ? '#ffffff' : '#0f172a',
-    backgroundColor: isActive ? '#0f172a' : 'transparent',
-  });
+  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+    isActive ? 'tm-nav-link tm-nav-link--active' : 'tm-nav-link';
+
+  const closeMobileMenu = () => setMobileMenuOpen(false);
+  const currentBreadcrumb = getBreadcrumbLabel(location.pathname);
 
   return (
-    <div
-      style={{
-        minHeight: '100vh',
-        backgroundColor: '#f8fafc',
-        fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-        color: '#0f172a',
-      }}
-    >
-      <header
-        style={{
-          backgroundColor: '#ffffff',
-          borderBottom: '1px solid #e2e8f0',
-          padding: '0.85rem 1.5rem',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '1rem',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap' }}>
-          <span style={{ fontWeight: 700, fontSize: '1.05rem', color: '#0f172a' }}>
-            Telemedicine AI
+    <div className="tm-shell">
+      {mobileMenuOpen && (
+        <div className="tm-sidebar-backdrop" aria-hidden="true" onClick={closeMobileMenu} />
+      )}
+
+      <aside className={`tm-sidebar ${mobileMenuOpen ? 'tm-sidebar--open' : ''}`}>
+        <div className="tm-sidebar__brand">
+          <span className="tm-sidebar__logo">
+            <IconActivity />
           </span>
-          <nav
-            aria-label="Điều hướng chính"
-            style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}
-          >
-            <NavLink to="/" end style={linkStyle}>
-              Tổng quan
-            </NavLink>
-            <NavLink to="/me" style={linkStyle}>
-              Hồ sơ cá nhân
-            </NavLink>
-            <NavLink to="/me/password" style={linkStyle}>
-              Đổi mật khẩu
-            </NavLink>
-            {user?.role === 'ADMIN' && (
-              <>
-                <NavLink to="/admin/users" style={linkStyle}>
-                  Quản lý tài khoản
-                </NavLink>
-                <NavLink to="/admin/audit" style={linkStyle}>
-                  Nhật ký kiểm toán
-                </NavLink>
-              </>
-            )}
-          </nav>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
-          {user && (
-            <span
-              data-testid="current-user-badge"
-              style={{
-                fontSize: '0.875rem',
-                color: '#334155',
-                backgroundColor: '#f1f5f9',
-                padding: '0.35rem 0.7rem',
-                borderRadius: '9999px',
-                border: '1px solid #cbd5e1',
-              }}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p className="tm-sidebar__title">Telemedicine AI</p>
+            <p className="tm-sidebar__subtitle">Clinical Prototype</p>
+          </div>
+          {mobileMenuOpen && (
+            <button
+              type="button"
+              className="tm-btn tm-btn--ghost tm-btn--sm"
+              style={{ color: '#ffffff' }}
+              aria-label="Đóng menu"
+              onClick={closeMobileMenu}
             >
-              {user.display_name} ({user.role})
-            </span>
+              <IconClose />
+            </button>
           )}
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={loggingOut}
-            style={{
-              padding: '0.45rem 0.9rem',
-              borderRadius: '0.4rem',
-              border: '1px solid #cbd5e1',
-              backgroundColor: loggingOut ? '#e2e8f0' : '#ffffff',
-              color: '#0f172a',
-              fontWeight: 600,
-              fontSize: '0.875rem',
-              cursor: loggingOut ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}
-          </button>
         </div>
-      </header>
 
-      <main style={{ maxWidth: '68rem', margin: '0 auto', padding: '1.5rem 1rem' }}>
-        <Outlet />
-      </main>
+        <nav aria-label="Điều hướng chính" className="tm-sidebar__nav">
+          <span className="tm-sidebar__section">Không gian làm việc</span>
+          <NavLink to="/" end className={navLinkClass} onClick={closeMobileMenu}>
+            <IconDashboard />
+            <span>Tổng quan</span>
+          </NavLink>
+          <NavLink to="/me" className={navLinkClass} onClick={closeMobileMenu}>
+            <IconUser />
+            <span>Hồ sơ cá nhân</span>
+          </NavLink>
+          <NavLink to="/me/password" className={navLinkClass} onClick={closeMobileMenu}>
+            <IconKey />
+            <span>Đổi mật khẩu</span>
+          </NavLink>
+
+          {user?.role === 'ADMIN' && (
+            <>
+              <span className="tm-sidebar__section">Quản trị hệ thống</span>
+              <NavLink to="/admin/users" className={navLinkClass} onClick={closeMobileMenu}>
+                <IconUsers />
+                <span>Quản lý tài khoản</span>
+              </NavLink>
+              <NavLink to="/admin/audit" className={navLinkClass} onClick={closeMobileMenu}>
+                <IconClipboard />
+                <span>Nhật ký kiểm toán</span>
+              </NavLink>
+            </>
+          )}
+        </nav>
+
+        <div className="tm-sidebar__footer">
+          <div>Feature 002 · Auth &amp; RBAC</div>
+          <div style={{ color: '#64748b', marginTop: '0.2rem' }}>
+            AI chỉ hỗ trợ bác sĩ chuẩn bị hội chẩn
+          </div>
+        </div>
+      </aside>
+
+      <div className="tm-shell__main">
+        <header className="tm-topbar">
+          <div className="tm-topbar__left">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="tm-mobile-menu-btn"
+              aria-label="Mở menu điều hướng"
+              onClick={() => setMobileMenuOpen(true)}
+            >
+              <IconMenu />
+            </Button>
+
+            <div className="tm-breadcrumb" aria-label="Đường dẫn trang">
+              <Link to="/">Telemedicine AI</Link>
+              <IconChevronRight />
+              {location.pathname.startsWith('/admin/users/') && (
+                <>
+                  <Link to="/admin/users">Quản lý tài khoản</Link>
+                  <IconChevronRight />
+                </>
+              )}
+              <span className="tm-breadcrumb__current">{currentBreadcrumb}</span>
+            </div>
+          </div>
+
+          <div className="tm-topbar__right">
+            {user && (
+              <Badge variant="primary" data-testid="current-user-badge">
+                <span className="tm-user-badge-text">{user.display_name}</span>
+                <span>({user.role})</span>
+              </Badge>
+            )}
+            <Button variant="secondary" size="sm" onClick={handleLogout} disabled={loggingOut}>
+              <IconLogOut />
+              <span>{loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}</span>
+            </Button>
+          </div>
+        </header>
+
+        <main className="tm-content">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { Badge, Card, CardBody, CardFooter, CardHeader, IconKey } from '../../components/ui';
 import { useAuth } from './useAuth';
 
 export function ProfilePage() {
@@ -6,74 +7,53 @@ export function ProfilePage() {
 
   if (!user) {
     return (
-      <section style={{ padding: '1.5rem', backgroundColor: '#ffffff', borderRadius: '0.75rem' }}>
-        <p role="status">Không có thông tin tài khoản hiện tại.</p>
-      </section>
+      <Card>
+        <CardBody>
+          <p role="status" style={{ margin: 0 }}>
+            Không có thông tin tài khoản hiện tại.
+          </p>
+        </CardBody>
+      </Card>
     );
   }
 
   return (
-    <section
-      style={{
-        maxWidth: '36rem',
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '0.75rem',
-        padding: '1.5rem',
-      }}
-    >
-      <header style={{ marginBottom: '1.25rem' }}>
-        <h1 style={{ margin: 0, fontSize: '1.375rem' }}>Hồ sơ cá nhân</h1>
-        <p style={{ margin: '0.25rem 0 0', color: '#475569', fontSize: '0.9rem' }}>
-          Thông tin tài khoản nội bộ đang đăng nhập.
-        </p>
-      </header>
+    <div style={{ maxWidth: '40rem' }}>
+      <Card>
+        <CardHeader title="Hồ sơ cá nhân" subtitle="Thông tin tài khoản nội bộ đang đăng nhập." />
+        <CardBody>
+          <dl className="tm-dl">
+            <dt>Email</dt>
+            <dd data-testid="profile-email">{user.email}</dd>
 
-      <dl
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '10rem 1fr',
-          gap: '0.75rem 1rem',
-          margin: '0 0 1.5rem',
-          fontSize: '0.95rem',
-        }}
-      >
-        <dt style={{ fontWeight: 600, color: '#475569' }}>Email</dt>
-        <dd style={{ margin: 0 }} data-testid="profile-email">
-          {user.email}
-        </dd>
+            <dt>Tên hiển thị</dt>
+            <dd data-testid="profile-display-name">{user.display_name}</dd>
 
-        <dt style={{ fontWeight: 600, color: '#475569' }}>Tên hiển thị</dt>
-        <dd style={{ margin: 0 }} data-testid="profile-display-name">
-          {user.display_name}
-        </dd>
+            <dt>Vai trò</dt>
+            <dd>
+              <Badge variant="primary" data-testid="profile-role">
+                {user.role}
+              </Badge>
+            </dd>
 
-        <dt style={{ fontWeight: 600, color: '#475569' }}>Vai trò</dt>
-        <dd style={{ margin: 0, fontWeight: 600 }} data-testid="profile-role">
-          {user.role}
-        </dd>
-
-        <dt style={{ fontWeight: 600, color: '#475569' }}>Trạng thái</dt>
-        <dd style={{ margin: 0 }} data-testid="profile-status">
-          {user.status}
-        </dd>
-      </dl>
-
-      <Link
-        to="/me/password"
-        style={{
-          display: 'inline-block',
-          padding: '0.55rem 1rem',
-          borderRadius: '0.5rem',
-          backgroundColor: '#0f172a',
-          color: '#ffffff',
-          textDecoration: 'none',
-          fontWeight: 600,
-          fontSize: '0.9rem',
-        }}
-      >
-        Đổi mật khẩu
-      </Link>
-    </section>
+            <dt>Trạng thái</dt>
+            <dd>
+              <Badge
+                variant={user.status === 'ACTIVE' ? 'success' : 'danger'}
+                data-testid="profile-status"
+              >
+                {user.status}
+              </Badge>
+            </dd>
+          </dl>
+        </CardBody>
+        <CardFooter>
+          <Link to="/me/password" className="tm-btn tm-btn--primary tm-btn--md">
+            <IconKey />
+            <span>Đổi mật khẩu</span>
+          </Link>
+        </CardFooter>
+      </Card>
+    </div>
   );
 }
