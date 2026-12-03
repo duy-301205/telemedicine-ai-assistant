@@ -59,7 +59,16 @@ export function UsersListPage() {
     if (status !== 'authenticated') {
       return;
     }
-    void loadUsers(page, pageSize);
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        return loadUsers(page, pageSize);
+      }
+      return undefined;
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [status, loadUsers, page, pageSize]);
 
   const filteredItems = useMemo(() => {

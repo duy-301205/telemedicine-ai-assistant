@@ -100,7 +100,16 @@ export function AuditLogsPage() {
     if (status !== 'authenticated') {
       return;
     }
-    void loadAuditLogs(page, pageSize);
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        return loadAuditLogs(page, pageSize);
+      }
+      return undefined;
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [status, loadAuditLogs, page, pageSize]);
 
   const filteredItems = useMemo(() => {

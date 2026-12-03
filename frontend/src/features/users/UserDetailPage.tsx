@@ -81,7 +81,16 @@ export function UserDetailPage() {
     if (status !== 'authenticated') {
       return;
     }
-    void loadUser();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        return loadUser();
+      }
+      return undefined;
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [status, loadUser]);
 
   const executeUpdate = async () => {
