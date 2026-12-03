@@ -29,7 +29,8 @@ Hiện chưa có dữ liệu VinDr-CXR và bộ hồ sơ bệnh án mô phỏng 
 
 ### Giai đoạn 1 — Hoàn thiện nền tảng và luồng Web
 
-- Thực hiện `001-foundation` theo bộ đặc tả đã duyệt. Hoàn thiện backend, frontend, database, API, giao diện và luồng nghiệp vụ từ tiếp nhận hồ sơ và ảnh đến hiển thị báo cáo sơ bộ và checklist, bác sĩ chỉnh sửa và xác nhận, mở Zoom bằng join link và lưu các phiên bản vào hồ sơ Telemedicine.
+- **Foundation 001 đã hoàn thành** — 17/17 task đạt, review độc lập GO. Kết quả nghiệm thu được ghi tại [Tổng hợp bàn giao Foundation](specs/001-foundation/tasks.md#phase-6--hoàn-tất-nghiệm-thu).
+- Hoàn thiện backend, frontend, database, API, giao diện và luồng nghiệp vụ từ tiếp nhận hồ sơ và ảnh đến hiển thị báo cáo sơ bộ và checklist, bác sĩ chỉnh sửa và xác nhận, mở Zoom bằng join link và lưu các phiên bản vào hồ sơ Telemedicine.
 - Dùng Mock AI Provider và dữ liệu kiểm thử giả lập khi cần để phát triển và kiểm thử luồng Web. Thiết kế interface và data contract chung để tích hợp AI thật mà không phải viết lại luồng nghiệp vụ, API hoặc giao diện.
 - Ghi rõ nguồn kết quả là mock hay AI thật trên giao diện và trong bằng chứng kiểm thử. Không dùng kết quả mock để đánh giá KPI AI.
 
