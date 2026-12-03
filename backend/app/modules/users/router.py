@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -20,6 +20,7 @@ from app.modules.authentication.rate_limit import LoginRejection
 from app.modules.authentication.router import CurrentUser, RequestAuth, Runtime, _errors
 from app.modules.authorization.dependencies import Role
 from app.modules.users import service
+from app.modules.users.password_reset import reset_password
 
 router = APIRouter(prefix="/api/admin/users")
 
@@ -63,6 +64,11 @@ class UserPage(BaseModel):
     page: int = Field(ge=1)
     page_size: int = Field(ge=1, le=100)
     total: int = Field(ge=0)
+
+
+class AdminResetPasswordRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    temporary_password: SecretStr = Field(min_length=8, max_length=128, repr=False)
 
 
 @router.get(
@@ -138,3 +144,24 @@ def lock_user(userId: UUID, auth: RequestAuth):
 )
 def unlock_user(userId: UUID, auth: RequestAuth):
     return service.change_user(auth, userId, status="ACTIVE")
+
+
+@router.post(
+    "/{userId}/reset-password",
+    operation_id="resetUserPassword",
+    status_code=204,
+    response_class=Response,
+    responses=_errors(401, 403, 404, 422, 503),
+)
+def reset_user_password(
+    userId: UUID, body: AdminResetPasswordRequest, auth: RequestAuth, runtime: Runtime
+):
+    try:
+        reset_password(
+            auth, runtime.limiter, userId, body.temporary_password.get_secret_value()
+        )
+    except CredentialValidationError as error:
+        return auth_error(error.code)
+    except (CredentialServiceError, LoginRejection):
+        return auth_error("SERVICE_UNAVAILABLE")
+    return Response(status_code=204)
