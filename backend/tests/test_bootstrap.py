@@ -155,7 +155,9 @@ def test_a1_bootstrap_principal_not_self_declared(
     if hasattr(invoke_bootstrap, "getpass") and callable(invoke_bootstrap.getpass):
         monkeypatch.setattr(invoke_bootstrap, "getpass", prompt)
     if principal == "unavailable":
-        monkeypatch.setattr(invoke_bootstrap, "resolve_operator_ref", lambda: None)
+        monkeypatch.setattr(
+            "app.modules.audit.service.resolve_operator_ref", lambda: None
+        )
     assert run_cli(invoke_bootstrap) == 0
     with auth_schema.connect() as conn:
         actor = conn.execute(
