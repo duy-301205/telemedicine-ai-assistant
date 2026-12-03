@@ -1,0 +1,17 @@
+export {
+  ApiClientError,
+  createUser,
+  getUser,
+  listUsers,
+  lockUser,
+  resetUserPassword,
+  unlockUser,
+  updateUser,
+  type AdminCreateUserRequest,
+  type AdminResetPasswordRequest,
+  type AdminUpdateUserRequest,
+  type Role,
+  type User,
+  type UserPage,
+  type UserStatus,
+} from '../authentication/apiClient';

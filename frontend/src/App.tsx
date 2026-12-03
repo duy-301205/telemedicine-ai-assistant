@@ -11,6 +11,9 @@ import {
   SessionExpiredPage,
 } from './features/authentication/ProtectedRoutes';
 import { ReadinessPanel } from './features/readiness/ReadinessPanel';
+import { CreateUserPage } from './features/users/CreateUserPage';
+import { UserDetailPage } from './features/users/UserDetailPage';
+import { UsersListPage } from './features/users/UsersListPage';
 
 function DashboardPage() {
   const { user } = useAuth();
@@ -118,18 +121,9 @@ export function AppRoutes() {
           />
 
           <Route element={<RequireRole allowedRoles={['ADMIN']} />}>
-            <Route
-              path="/admin/users"
-              element={<PendingFeatureView title="Quản lý tài khoản" taskRef="T037" />}
-            />
-            <Route
-              path="/admin/users/new"
-              element={<PendingFeatureView title="Tạo tài khoản mới" taskRef="T037" />}
-            />
-            <Route
-              path="/admin/users/:userId"
-              element={<PendingFeatureView title="Chi tiết tài khoản" taskRef="T037 / T039" />}
-            />
+            <Route path="/admin/users" element={<UsersListPage />} />
+            <Route path="/admin/users/new" element={<CreateUserPage />} />
+            <Route path="/admin/users/:userId" element={<UserDetailPage />} />
             <Route
               path="/admin/audit"
               element={<PendingFeatureView title="Nhật ký kiểm toán" taskRef="T040" />}

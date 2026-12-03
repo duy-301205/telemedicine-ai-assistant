@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../authentication/AuthContext';
 import {
   createUser,
   getUser,
@@ -7,9 +10,13 @@ import {
   resetUserPassword,
   unlockUser,
   updateUser,
+  type TokenResponse,
   type User,
   type UserPage,
 } from '../authentication/apiClient';
+import { CreateUserPage } from './CreateUserPage';
+import { UserDetailPage } from './UserDetailPage';
+import { UsersListPage } from './UsersListPage';
 
 function jsonResponse(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -46,6 +53,23 @@ const SAMPLE_PAGE: UserPage = {
   page: 1,
   page_size: 20,
   total: 1,
+};
+
+const ADMIN_USER: User = {
+  id: '11111111-1111-4111-8111-111111111111',
+  email: 'admin.test@example.com',
+  display_name: 'Admin Synthetic',
+  role: 'ADMIN',
+  status: 'ACTIVE',
+  must_change_password: false,
+};
+
+const ADMIN_TOKEN_RESPONSE: TokenResponse = {
+  session_id: '99999999-9999-4999-8999-999999999999',
+  access_token: ADMIN_TOKEN,
+  token_type: 'Bearer',
+  expires_in: 900,
+  must_change_password: false,
 };
 
 async function loadUsersModule(subpath: string): Promise<Record<string, unknown>> {
@@ -192,22 +216,161 @@ describe('users apiClient contract (T030)', () => {
   });
 });
 
-describe('Admin Users & Reset Password UI (T033 Test First RED until T037/T039)', () => {
+describe('Admin Users UI (T037)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('renders paginated user list and navigates to create/detail views', async () => {
-    const mod = await loadUsersModule('./UsersListPage');
-    expect(mod.UsersListPage).toBeDefined();
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/refresh') {
+        return jsonResponse(ADMIN_TOKEN_RESPONSE, 200);
+      }
+      if (url === '/api/auth/me') {
+        return jsonResponse(ADMIN_USER, 200);
+      }
+      if (url.startsWith('/api/admin/users?')) {
+        return jsonResponse(SAMPLE_PAGE, 200);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/admin/users']}>
+        <AuthProvider fetchFn={fetchMock}>
+          <Routes>
+            <Route path="/admin/users" element={<UsersListPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(SAMPLE_STAFF.email)).toBeInTheDocument();
+    });
+    expect(screen.getByRole('link', { name: 'Tạo tài khoản mới' })).toHaveAttribute(
+      'href',
+      '/admin/users/new',
+    );
+    expect(screen.getByRole('link', { name: 'Chi tiết' })).toHaveAttribute(
+      'href',
+      `/admin/users/${SAMPLE_STAFF.id}`,
+    );
   });
 
   it('creates user and surfaces 409 EMAIL_ALREADY_EXISTS and 422 PASSWORD_WEAK errors', async () => {
-    const mod = await loadUsersModule('./CreateUserPage');
-    expect(mod.CreateUserPage).toBeDefined();
+    let createCalls = 0;
+    const fetchMock = vi.fn(async (input: URL | RequestInfo) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/refresh') {
+        return jsonResponse(ADMIN_TOKEN_RESPONSE, 200);
+      }
+      if (url === '/api/auth/me') {
+        return jsonResponse(ADMIN_USER, 200);
+      }
+      if (url === '/api/admin/users') {
+        createCalls += 1;
+        if (createCalls === 1) {
+          return jsonResponse({ code: 'EMAIL_ALREADY_EXISTS', message: 'duplicate' }, 409);
+        }
+        return jsonResponse({ code: 'PASSWORD_WEAK', message: 'weak' }, 422);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/admin/users/new']}>
+        <AuthProvider fetchFn={fetchMock}>
+          <Routes>
+            <Route path="/admin/users/new" element={<CreateUserPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/auth/me', expect.anything());
+    });
+
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'staff@example.com' } });
+    fireEvent.change(screen.getByLabelText('Tên hiển thị'), { target: { value: 'Staff One' } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu tạm thời (8–128 ký tự)'), {
+      target: { value: 'synthetic-temp-password-1!' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo tài khoản' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Email này đã tồn tại');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo tài khoản' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('quá phổ biến hoặc dễ đoán');
+    });
   });
 
   it('updates display_name/role, locks/unlocks user, surfaces 409 LAST_ACTIVE_ADMIN, and clears local session on self-lock/self-demote', async () => {
-    const mod = await loadUsersModule('./UserDetailPage');
-    expect(mod.UserDetailPage).toBeDefined();
-  });
+    const fetchMock = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/refresh') {
+        return jsonResponse(ADMIN_TOKEN_RESPONSE, 200);
+      }
+      if (url === '/api/auth/me') {
+        return jsonResponse(ADMIN_USER, 200);
+      }
+      if (url === `/api/admin/users/${ADMIN_USER.id}` && init?.method === 'GET') {
+        return jsonResponse(ADMIN_USER, 200);
+      }
+      if (url === `/api/admin/users/${ADMIN_USER.id}/lock` && init?.method === 'POST') {
+        return jsonResponse({ code: 'LAST_ACTIVE_ADMIN', message: 'last admin' }, 409);
+      }
+      if (url === `/api/admin/users/${ADMIN_USER.id}` && init?.method === 'PATCH') {
+        return jsonResponse({ ...ADMIN_USER, role: 'DOCTOR' }, 200);
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
 
+    render(
+      <MemoryRouter initialEntries={[`/admin/users/${ADMIN_USER.id}`]}>
+        <AuthProvider fetchFn={fetchMock}>
+          <Routes>
+            <Route path="/admin/users/:userId" element={<UserDetailPage />} />
+            <Route path="/login" element={<div>Login Redirected</div>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Tên hiển thị')).toHaveValue(ADMIN_USER.display_name);
+    });
+
+    // Try locking last active admin -> confirmation -> 409 LAST_ACTIVE_ADMIN
+    fireEvent.click(screen.getByRole('button', { name: 'Khóa tài khoản' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('ADMIN hoạt động cuối cùng');
+    });
+
+    // Self-demote ADMIN -> DOCTOR -> confirmation -> clears local session and redirects to /login
+    fireEvent.change(screen.getByLabelText('Vai trò'), { target: { value: 'DOCTOR' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    await waitFor(() => {
+      expect(screen.getByText('Login Redirected')).toBeInTheDocument();
+    });
+  });
+});
+
+describe('Reset Password UI (T033 Test First RED until T039)', () => {
   it('resets target user password via dialog and clears local session on ADMIN self-reset', async () => {
     const mod = await loadUsersModule('./ResetPasswordDialog');
     expect(mod.ResetPasswordDialog).toBeDefined();
