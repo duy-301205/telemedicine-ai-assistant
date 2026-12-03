@@ -259,7 +259,11 @@ class LoginLimiter:
             raise LoginRejection("SERVICE_UNAVAILABLE") from None
 
     async def handle_login[T](
-        self, request: Request, verify: Callable[[Connection, str, str], T | None]
+        self,
+        request: Request,
+        verify: Callable[[Connection, str, str], T | None],
+        *,
+        on_rate_limited: Callable[[], None] | None = None,
     ):
         """Apply admission before body reads and keep slots until worker completion."""
         try:
@@ -267,7 +271,9 @@ class LoginLimiter:
                 email, password = await _read_login_body(request, self.config)
                 source = login_source(request, self.config)
                 # Shield the worker and its admission lease from disconnect and cancellation.
-                return await self._run_admitted(source, email, password, verify)
+                return await self._run_admitted(
+                    source, email, password, verify, on_rate_limited
+                )
         except LoginRejection as rejection:
             return auth_error(rejection.code, retry_after=rejection.retry_after)
 
@@ -277,10 +283,20 @@ class LoginLimiter:
         email: str,
         password: str,
         verify: Callable[[Connection, str, str], T | None],
+        on_rate_limited: Callable[[], None] | None,
     ) -> T:
-        task = asyncio.create_task(
-            asyncio.to_thread(self.authenticate, source, email, password, verify)
-        )
+        def run() -> T:
+            try:
+                return self.authenticate(source, email, password, verify)
+            except LoginRejection as rejection:
+                if (
+                    rejection.code == "LOGIN_RATE_LIMITED"
+                    and on_rate_limited is not None
+                ):
+                    on_rate_limited()
+                raise
+
+        task = asyncio.create_task(asyncio.to_thread(run))
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
@@ -329,7 +345,7 @@ async def _read_login_body(request: Request, config: AuthConfig) -> tuple[str, s
         or payload.keys() != {"email", "password"}
         or not isinstance(payload["email"], str)
         or not isinstance(payload["password"], str)
-        or not 1 <= len(payload["password"]) <= 128
+        or len(payload["password"]) > 128
     ):
         raise LoginRejection("VALIDATION_ERROR")
     return payload["email"], payload["password"]

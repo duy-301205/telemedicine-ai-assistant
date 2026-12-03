@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from app.core.auth_http import install_auth_http
 from app.core.config import load_database_url
 from app.db.probe import create_database_engine
+from app.modules.authentication.router import router as auth_router
 from app.modules.readiness.router import router
 
 
@@ -15,10 +16,12 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        app.state.auth_runtime = None
         engine.dispose()
 
 
-def create_app() -> FastAPI:
+def create_app(*, enable_auth: bool = False) -> FastAPI:
+    """Keep a Foundation-only factory profile for its standalone contract."""
     application = FastAPI(
         title="Foundation Readiness API",
         version="1.0.0",
@@ -26,7 +29,9 @@ def create_app() -> FastAPI:
     )
     install_auth_http(application)
     application.include_router(router)
+    if enable_auth:
+        application.include_router(auth_router)
     return application
 
 
-app = create_app()
+app = create_app(enable_auth=True)

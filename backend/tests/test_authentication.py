@@ -10,9 +10,9 @@ from tests.auth_fixtures import credentials, expect, secrets_absent, simultaneou
 pytest_plugins = ("tests.auth_fixtures",)
 
 
-def test_a1_1_login_route_is_wired(auth_http_unseeded):
+def test_a1_1_login_route_is_wired(auth_production_http):
     # This public request reaches HTTP without a migration or a seeded account.
-    result = auth_http_unseeded.login("fixture@example.com", "synthetic-only")
+    result = auth_production_http.login("fixture@example.com", "synthetic-only")
     assert result.status_code in {401, 503}
     assert result.headers.get("Cache-Control") == "no-store"
 

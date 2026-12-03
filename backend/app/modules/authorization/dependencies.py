@@ -51,6 +51,8 @@ class Principal:
     session_id: UUID
     role: Role
     must_change_password: bool
+    email: str
+    display_name: str
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -109,7 +111,14 @@ def _evaluate(
         )
     if permission is Permission.ADMIN and role is not Role.ADMIN:
         raise AuthorizationError("ACCESS_DENIED", actor_user_id=identity.user_id)
-    return Principal(identity.user_id, session.id, role, user.must_change_password)
+    return Principal(
+        identity.user_id,
+        session.id,
+        role,
+        user.must_change_password,
+        user.email,
+        user.display_name,
+    )
 
 
 class Authorization:
@@ -160,6 +169,8 @@ class Authorization:
                             _USER.c.status,
                             _USER.c.role,
                             _USER.c.must_change_password,
+                            _USER.c.email,
+                            _USER.c.display_name,
                             *_SESSION.c,
                         )
                         .select_from(_USER)
