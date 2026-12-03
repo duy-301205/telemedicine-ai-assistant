@@ -43,6 +43,8 @@ Trong trình duyệt, dùng khóa Web Locks cùng origin để tuần tự hóa 
 
 ## 4. Rate limiting và nhận diện nguồn
 
+Khi tính nguồn ở lớp ứng dụng, tắt forwarding tự động của Uvicorn để giữ peer socket và header gốc. Xem quy tắc fallback và cấu hình local trong [Plan](plan.md#rate-limiting-và-trách-nhiệm-vận-hành).
+
 **Quyết định** — Dùng địa chỉ peer socket khi kết nối trực tiếp. Sau proxy chỉ nhận IP do proxy tin cậy cấu hình bằng địa chỉ cụ thể ghi đè vào một giá trị `X-Forwarded-For`. Proxy loại header do client đưa vào. Backend không phân tích chuỗi client khai báo hoặc tin `*`. Chuẩn hóa IPv4 (gộp IPv4-mapped IPv6 về IPv4) và nhóm IPv6 theo /64. Header không hợp lệ từ proxy tin cậy dùng nguồn peer dự phòng có giới hạn chung và cảnh báo cấu hình đã lọc. Kiểm thử cùng topology proxy trên E2E. [Uvicorn 0.40.0 ProxyHeadersMiddleware](https://raw.githubusercontent.com/Kludex/uvicorn/0.40.0/uvicorn/middleware/proxy_headers.py)
 
 Chính sách PostgreSQL theo cặp `(email chuẩn hóa, nguồn)`. Đếm timestamp thất bại trong `(now - 15m, now]`. Lần sai thứ 5 vẫn trả lỗi đăng nhập chung và đặt `blocked_until = now + 15m`. Lượt kế tiếp trước mốc chặn trả 429 với `Retry-After` lấy số giây còn lại làm tròn lên, áp dụng tương tự cho email chưa tồn tại. Tại mốc hết chặn hoặc sau đó bắt đầu lại với cửa sổ mới. Thành công xóa trạng thái thất bại của cặp, không xóa bộ đếm nguồn. Mọi lượt trong cooldown của phạm vi tương ứng không dời mốc cooldown.

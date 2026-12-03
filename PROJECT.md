@@ -42,6 +42,8 @@ Hiện chưa có dữ liệu VinDr-CXR và bộ hồ sơ bệnh án mô phỏng 
 
 **Định hướng 002** — FastAPI, PostgreSQL, SQLAlchemy và Alembic. JWT access tối đa 15 phút, opaque refresh sinh ngẫu nhiên an toàn trong cookie HttpOnly, PostgreSQL chỉ lưu hash của refresh token, hỗ trợ xoay vòng, thu hồi và phát hiện dùng lại, Argon2id, giới hạn tốc độ đăng nhập, bảo vệ CSRF và cookie theo môi trường. Secret và mật khẩu lấy qua cấu hình an toàn. Quyền theo vai trò và quyền đối với từng ca được kiểm tra riêng. ADMIN không mặc nhiên có quyền đọc bệnh án.
 
+Nguồn đăng nhập lấy từ IP peer hoặc một IP do proxy trong allowlist theo môi trường ghi đè. Tối đa 60 yêu cầu đăng nhập được nhận theo nguồn trong cửa sổ trượt 15 phút. Lượt thứ 60 tiếp tục theo chính sách cặp email–nguồn và kích hoạt chặn nguồn trong 15 phút. CLI vận hành chạy hằng ngày để dọn audit đủ 90 ngày, phiên và hash refresh đã đến hạn tuyệt đối, cùng trạng thái giới hạn đã hết hạn. Chi tiết tại [kế hoạch 002](specs/002-authentication-user-management/plan.md).
+
 Giai đoạn Web dùng dữ liệu tổng hợp và Mock AI Provider, giữ interface và data contract để tích hợp AI thật. Ghi rõ nguồn Mock AI trong UI và bằng chứng kiểm thử. Kết quả mock chỉ dùng nghiệm thu luồng Web.
 
 ### Giai đoạn 2 — AI thật và nghiệm thu KPI
