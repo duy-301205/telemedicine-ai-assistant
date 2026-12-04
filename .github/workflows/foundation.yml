@@ -1,4 +1,4 @@
-name: Foundation CI
+name: Full-stack CI
 
 on:
   pull_request:
@@ -10,29 +10,26 @@ jobs:
   quality:
     name: Backend, frontend and Chromium
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         shell: bash
-    services:
-      postgres:
-        image: postgres:17.9-bookworm@sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641
-        env:
-          POSTGRES_DB: foundation_ci
-          POSTGRES_USER: foundation_ci
-          POSTGRES_PASSWORD: example-ci-password
-        ports:
-          - 5432/tcp
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U foundation_ci -d foundation_ci"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 12
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Record the tested revision
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          checkout_sha="$(git rev-parse HEAD)"
+          tree="$(git rev-parse HEAD^{tree})"
+          test "$checkout_sha" = "$GITHUB_SHA"
+          printf 'PR head SHA: %s\nCheckout SHA: %s\nGit tree: %s\n' "$PR_HEAD_SHA" "$checkout_sha" "$tree" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version-file: backend/.python-version
@@ -45,16 +42,27 @@ jobs:
           node-version-file: frontend/.node-version
           package-manager-cache: false
 
-      - name: Prepare synthetic database settings
-        env:
-          DB_PORT: ${{ job.services.postgres.ports['5432'] }}
+      - name: Start isolated PostgreSQL 17.9
         run: |
           set -euo pipefail
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           canary="foundation-canary-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          database_url="postgresql+psycopg://foundation_ci:example-ci-password@127.0.0.1:$DB_PORT/foundation_ci?application_name=$canary"
-          printf '::add-mask::%s\n' "$canary" "$database_url"
-          printf 'FOUNDATION_CANARY=%s\nDATABASE_URL=%s\nTEST_DATABASE_URL=%s\n' \
-            "$canary" "$database_url" "$database_url" >> "$GITHUB_ENV"
+          printf '::add-mask::%s\n' "$POSTGRES_PASSWORD" "$canary"
+          docker run --detach --rm --name telemedicine-ci \
+            --publish 127.0.0.1::5432 \
+            --env POSTGRES_USER=telemedicine_ci --env POSTGRES_DB=telemedicine_test \
+            --env POSTGRES_PASSWORD \
+            postgres:17.9-bookworm@sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641
+          port="$(docker port telemedicine-ci 5432/tcp)"
+          port="${port##*:}"
+          timeout 60 bash -c 'until docker exec telemedicine-ci pg_isready -h 127.0.0.1 -U telemedicine_ci -d telemedicine_test >/dev/null; do sleep 1; done'
+          docker exec telemedicine-ci createdb -U telemedicine_ci telemedicine_e2e
+          base_url="postgresql+psycopg://telemedicine_ci:$POSTGRES_PASSWORD@127.0.0.1:$port"
+          test_url="$base_url/telemedicine_test?application_name=$canary"
+          e2e_url="$base_url/telemedicine_e2e?application_name=$canary"
+          printf '::add-mask::%s\n' "$base_url" "$test_url" "$e2e_url"
+          printf 'FOUNDATION_CANARY=%s\nCI_DB_PASSWORD=%s\nTEST_DATABASE_URL=%s\nE2E_DATABASE_URL=%s\n' \
+            "$canary" "$POSTGRES_PASSWORD" "$test_url" "$e2e_url" >> "$GITHUB_ENV"
 
       - name: Install locked backend dependencies
         working-directory: backend
@@ -68,20 +76,17 @@ jobs:
           uv run --locked ruff format --check .
       - name: Migrate isolated PostgreSQL
         working-directory: backend
-        run: uv run --locked alembic upgrade head
-      - name: Pytest with PostgreSQL
+        run: DATABASE_URL="$TEST_DATABASE_URL" uv run --locked alembic upgrade head
+      - name: Full pytest suite with PostgreSQL
         working-directory: backend
         run: |
           set -euo pipefail
           log="$(mktemp "${RUNNER_TEMP}/foundation-pytest.XXXXXX")"
           trap 'rm -f -- "$log"' EXIT
           status=0
-          # Temporary CI scope: run only Foundation 001 regression (20 tests) while Feature 002
-          # Backend tasks (T014-T023) are in progress. T025 (Backend Acceptance Gate) and T046
-          # (Final CI Gate) must run the full pytest suite without `-m foundation`.
-          uv run --locked pytest -m foundation > "$log" 2>&1 || status=$?
-          if grep -Fq -- "$FOUNDATION_CANARY" "$log"; then
-            echo 'Unexpected canary in pytest output.'
+          DATABASE_URL="$TEST_DATABASE_URL" uv run --locked pytest -ra --tb=short > "$log" 2>&1 || status=$?
+          if grep -Fq -e "$FOUNDATION_CANARY" -e "$CI_DB_PASSWORD" -- "$log"; then
+            echo 'Unexpected canary or database credential in pytest output.'
             exit 1
           fi
           cat -- "$log"
@@ -90,7 +95,8 @@ jobs:
       - name: Install locked frontend dependencies
         working-directory: frontend
         run: |
-          npm install --global npm@11.6.2
+          test "$(node --version)" = "v22.17.1"
+          test "$(npm --version)" = "10.9.2"
           node --version
           npm --version
           npm ci
@@ -105,31 +111,58 @@ jobs:
       - name: Install locked Playwright Chromium
         working-directory: frontend
         run: npx --no-install playwright install --with-deps chromium
-      - name: Playwright readiness with the real stack
+      - name: Playwright authentication, admin and readiness with PostgreSQL
         working-directory: frontend
+        env:
+          AUTH_ORIGIN: http://127.0.0.1:5173
+          AUTH_ALLOW_HTTP_LOOPBACK: '1'
+          AUTH_WORKERS: '1'
+          AUTH_JWT_ISSUER: telemedicine-ci
+          AUTH_JWT_AUDIENCE: telemedicine-ci
+          E2E_ADMIN_EMAIL: admin.e2e@example.com
         run: |
           set -euo pipefail
           logs="$(mktemp -d "${RUNNER_TEMP}/foundation-e2e.XXXXXX")"
           backend_pid=''
-          cleanup() {
+          stop_backend() {
             if [[ -n "$backend_pid" ]]; then
               kill "$backend_pid" 2>/dev/null || true
               wait "$backend_pid" 2>/dev/null || true
+              backend_pid=''
             fi
+          }
+          cleanup() {
+            stop_backend
             rm -f -- "$logs/backend.log" "$logs/e2e.log"
             rmdir -- "$logs"
           }
           trap cleanup EXIT
 
+          export AUTH_JWT_KEY_HEX="$(openssl rand -hex 32)"
+          export AUTH_RATE_HMAC_KEY_HEX="$(openssl rand -hex 32)"
+          export E2E_ADMIN_INITIAL_PASSWORD="Tmp!a9$(openssl rand -hex 24)"
+          export E2E_ADMIN_PASSWORD="Adm!a9$(openssl rand -hex 24)"
+          export E2E_SYNTHETIC_TEMP_PASSWORD="Tmp!a9$(openssl rand -hex 24)"
+          export E2E_SYNTHETIC_NEW_PASSWORD="New!a9$(openssl rand -hex 24)"
+          secrets=("$FOUNDATION_CANARY" "$CI_DB_PASSWORD" "$AUTH_JWT_KEY_HEX" "$AUTH_RATE_HMAC_KEY_HEX"
+                   "$E2E_ADMIN_INITIAL_PASSWORD" "$E2E_ADMIN_PASSWORD"
+                   "$E2E_SYNTHETIC_TEMP_PASSWORD" "$E2E_SYNTHETIC_NEW_PASSWORD")
+          printf '::add-mask::%s\n' "${secrets[@]}"
+
           check_log() {
-            if grep -Fq -- "$FOUNDATION_CANARY" "$1"; then
-              echo 'Unexpected canary in integration output.'
+            local patterns=()
+            local secret
+            for secret in "${secrets[@]}"; do
+              patterns+=(-e "$secret")
+            done
+            if grep -Fq "${patterns[@]}" -- "$1"; then
+              echo 'Unexpected canary or credential in integration output.'
               exit 1
             fi
           }
           run_e2e() {
             local status=0
-            npm run test:e2e -- --trace off --retries 0 "$@" > "$logs/e2e.log" 2>&1 || status=$?
+            npm run test:e2e -- "$@" > "$logs/e2e.log" 2>&1 || status=$?
             check_log "$logs/e2e.log"
             cat -- "$logs/e2e.log"
             return "$status"
@@ -137,21 +170,28 @@ jobs:
 
           (
             cd ../backend
-            exec .venv/bin/python -m uvicorn app.main:create_app --factory \
-              --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers
+            export DATABASE_URL="$E2E_DATABASE_URL"
+            uv run --locked alembic upgrade head
+            DEV_ADMIN_EMAIL="$E2E_ADMIN_EMAIL" DEV_ADMIN_PASSWORD="$E2E_ADMIN_INITIAL_PASSWORD" \
+              uv run --locked python dev_bootstrap.py
+            exec .venv/bin/python -m app.main
           ) > "$logs/backend.log" 2>&1 &
           backend_pid=$!
-          if ! curl --fail --silent --output /dev/null --retry 20 --retry-connrefused \
+          if ! curl --fail --silent --output /dev/null --retry 30 --retry-connrefused \
             --retry-delay 1 --max-time 3 http://127.0.0.1:8000/api/health/ready; then
             check_log "$logs/backend.log"
             echo 'FastAPI did not become ready.'
             exit 1
           fi
 
-          unset DATABASE_URL TEST_DATABASE_URL
-          run_e2e --grep-invert 'real backend stopped'
-          kill "$backend_pid"
-          wait "$backend_pid" || true
-          backend_pid=''
+          unset TEST_DATABASE_URL E2E_DATABASE_URL CI_DB_PASSWORD AUTH_JWT_KEY_HEX AUTH_RATE_HMAC_KEY_HEX
+          e2e_status=0
+          run_e2e --grep-invert 'real backend stopped' || e2e_status=$?
+          stop_backend
           check_log "$logs/backend.log"
-          E2E_EXPECT_BACKEND_DOWN=1 run_e2e --grep 'real backend stopped'
+          test "$e2e_status" -eq 0
+          E2E_EXPECT_BACKEND_DOWN=1 run_e2e --project readiness --grep 'real backend stopped'
+
+      - name: Remove isolated PostgreSQL
+        if: always()
+        run: docker rm --force telemedicine-ci >/dev/null 2>&1 || true

@@ -11,8 +11,8 @@ Mở rộng Modular Monolith Foundation bằng định danh cá nhân, phiên c�
 
 | Hạng mục | Lựa chọn |
 | --- | --- |
-| Runtime hiện có | Python 3.12.16 và Node 24 theo tệp ghim của repo. FastAPI 0.128.x, Pydantic 2.x, SQLAlchemy 2.0.x, Alembic 1.18.x, psycopg 3.3.x, React 19.2 và TypeScript 5.9. |
-| Dependency bổ sung khi Implement | `pydantic[email]`, `pwdlib[argon2]`, PyJWT và React Router 8.5.3. Dùng FastAPI Security HTTPBearer cho JWT. React Context có sẵn. Xem đánh giá tương thích, giấy phép và lựa chọn phiên bản ở [research.md](research.md). |
+| Runtime hiện có | Python 3.12.16 (uv 0.13.6 trong CI), Node.js 22.17.1, npm 10.9.2 và PostgreSQL 17.9. FastAPI 0.128.x, Pydantic 2.x, SQLAlchemy 2.0.x, Alembic 1.18.x, psycopg 3.3.x, React 19.2 và TypeScript 5.9. |
+| Dependency bổ sung khi Implement | `pydantic[email]`, `pwdlib[argon2]`, PyJWT và React Router 7.18.7. Dùng FastAPI Security HTTPBearer cho JWT. React Context có sẵn. Xem đánh giá tương thích, giấy phép và lựa chọn phiên bản ở [research.md](research.md). |
 | Lưu trữ | PostgreSQL 17 theo CI hiện có. Bổ sung migration tiếp nối `0001_foundation`. |
 | Kiểm thử | Ruff, pytest với PostgreSQL thật, ESLint, Prettier, TypeScript, Vitest, Playwright Chromium và GitHub Actions PR hiện có. |
 | Môi trường | Loopback với Vite proxy trong dev. HTTPS cùng origin tại môi trường phục vụ. Proxy tin cậy cấu hình theo mạng triển khai thực tế. |

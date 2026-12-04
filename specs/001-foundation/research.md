@@ -12,7 +12,7 @@
 
 | Nhóm | Dòng phiên bản chọn |
 | --- | --- |
-| Runtime frontend | Node.js 24 LTS, npm 11 |
+| Runtime frontend | Node.js 22.17.1, npm 10.9.2 |
 | Frontend | React và React DOM 19.2.x, TypeScript 5.9.x, Vite 8.3.x. Chọn plugin React chính thức có peer range gồm Vite 8. |
 | Kiểm tra frontend | Vitest 5.x, Playwright 1.x, ESLint 10.x, typescript-eslint 8.x có peer range gồm ESLint 10 và TypeScript 5.9, Prettier 3.x |
 | Runtime backend | Python 3.12.x, uv 0.x |

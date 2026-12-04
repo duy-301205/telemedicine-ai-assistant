@@ -150,7 +150,8 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await expect(page).toHaveURL(/\/$/);
     await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
     await expect(page.getByTestId('profile-role')).toHaveText('DOCTOR');
-    expect(Date.now() - doctorStart).toBeLessThan(60_000);
+    const doctorProfileElapsedMs = Date.now() - doctorStart;
+    expect(doctorProfileElapsedMs).toBeLessThan(60_000);
 
     // DOCTOR must not see admin nav and deep links must route to /access-denied
     await expect(page.getByRole('link', { name: 'Quản lý tài khoản' })).toHaveCount(0);
@@ -179,7 +180,8 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await expect(page).toHaveURL(/\/$/);
     await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
     await expect(page.getByTestId('profile-role')).toHaveText('STAFF');
-    expect(Date.now() - staffStart).toBeLessThan(60_000);
+    const staffProfileElapsedMs = Date.now() - staffStart;
+    expect(staffProfileElapsedMs).toBeLessThan(60_000);
 
     await page.goto('/admin/users');
     await expect(page).toHaveURL(/\/access-denied$/);
@@ -215,6 +217,8 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
         sc007: {
           adminProfileMs: adminProfileElapsedMs,
           adminCreateFindMs: adminCreateFindElapsedMs,
+          doctorProfileMs: doctorProfileElapsedMs,
+          staffProfileMs: staffProfileElapsedMs,
         },
       }),
     );

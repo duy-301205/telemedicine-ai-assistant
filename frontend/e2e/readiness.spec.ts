@@ -4,7 +4,7 @@ test.describe('Foundation Readiness E2E', () => {
   test('real stack: checks /api/health/ready via Vite proxy and shows ready state', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/login');
     await expect(page.getByTestId('readiness-status')).toHaveText('Chưa kiểm tra');
 
     const responsePromise = page.waitForResponse(
@@ -32,7 +32,7 @@ test.describe('Foundation Readiness E2E', () => {
       });
     });
 
-    await page.goto('/');
+    await page.goto('/login');
     await page.getByRole('button', { name: 'Kiểm tra kết nối' }).click();
 
     await expect(page.getByTestId('readiness-status')).toHaveText('Dịch vụ không truy cập được');
@@ -44,7 +44,7 @@ test.describe('Foundation Readiness E2E', () => {
       'Set E2E_EXPECT_BACKEND_DOWN=1 when running with backend stopped (T012)',
     );
 
-    await page.goto('/');
+    await page.goto('/login');
     await page.getByRole('button', { name: 'Kiểm tra kết nối' }).click();
 
     await expect(page.getByTestId('readiness-status')).toHaveText('Dịch vụ không truy cập được');
