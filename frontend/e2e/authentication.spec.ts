@@ -170,4 +170,97 @@ test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
     expect((await blockedResp.json()).code).toBe('LOGIN_RATE_LIMITED');
     expect(Number(blockedResp.headers()['retry-after'])).toBeGreaterThan(0);
   });
+
+  async function provisionOnboardedUser(
+    page: Page,
+    role: 'DOCTOR' | 'STAFF',
+    email: string,
+    finalPassword: string,
+  ) {
+    const tempPassword = `Temp-SC001-${role}-99!`;
+    const headers = {
+      Origin: 'http://127.0.0.1:5173',
+      'X-CSRF-Protection': '1',
+    };
+
+    const adminLogin = await page.request.post('/api/auth/login', {
+      headers,
+      data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+    });
+    expect(adminLogin.status()).toBe(200);
+    const adminToken = ((await adminLogin.json()) as { access_token: string }).access_token;
+
+    const createResp = await page.request.post('/api/admin/users', {
+      headers: { ...headers, Authorization: `Bearer ${adminToken}` },
+      data: {
+        email,
+        display_name: `${role} SC-001`,
+        role,
+        temporary_password: tempPassword,
+      },
+    });
+    expect(createResp.status()).toBe(201);
+
+    const userTempLogin = await page.request.post('/api/auth/login', {
+      headers,
+      data: { email, password: tempPassword },
+    });
+    expect(userTempLogin.status()).toBe(200);
+    const userTempToken = ((await userTempLogin.json()) as { access_token: string }).access_token;
+
+    const changeResp = await page.request.post('/api/auth/change-password', {
+      headers: { ...headers, Authorization: `Bearer ${userTempToken}` },
+      data: { current_password: tempPassword, new_password: finalPassword },
+    });
+    expect(changeResp.status()).toBe(204);
+    await page.context().clearCookies();
+  }
+
+  for (const role of ['DOCTOR', 'STAFF'] as const) {
+    test(`SC-001: ${role} login -> profile -> reload restores session via refresh and /me -> logout`, async ({
+      page,
+    }) => {
+      const userEmail = `sc001.${role.toLowerCase()}.${Date.now()}@example.com`;
+      const userPassword = `Final-SC001-${role}-99!`;
+
+      await provisionOnboardedUser(page, role, userEmail, userPassword);
+
+      await uiLogin(page, userEmail, userPassword);
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByTestId('current-user-badge')).toContainText(role);
+
+      await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
+      await expect(page).toHaveURL(/\/me$/);
+      await expect(page.getByTestId('profile-email')).toHaveText(userEmail);
+      await expect(page.getByTestId('profile-role')).toHaveText(role);
+
+      const refreshPromise = page.waitForResponse(
+        (res) => res.url().includes('/api/auth/refresh') && res.request().method() === 'POST',
+      );
+      const mePromise = page.waitForResponse(
+        (res) => res.url().includes('/api/auth/me') && res.request().method() === 'GET',
+      );
+
+      await page.reload();
+
+      const refreshRes = await refreshPromise;
+      expect(refreshRes.status()).toBe(200);
+      expect(refreshRes.headers()['cache-control']).toBe('no-store');
+
+      const meRes = await mePromise;
+      expect(meRes.status()).toBe(200);
+      expect(meRes.request().headers()['x-user-activity']).toBeUndefined();
+
+      await expect(page.getByTestId('profile-email')).toHaveText(userEmail);
+      await expect(page.getByTestId('profile-role')).toHaveText(role);
+
+      const logoutPromise = page.waitForResponse(
+        (res) => res.url().includes('/api/auth/logout') && res.request().method() === 'POST',
+      );
+      await page.getByRole('button', { name: 'Đăng xuất' }).click();
+      const logoutRes = await logoutPromise;
+      expect(logoutRes.status()).toBe(204);
+      await expect(page).toHaveURL(/\/login$/);
+    });
+  }
 });
