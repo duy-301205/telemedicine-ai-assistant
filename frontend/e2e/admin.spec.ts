@@ -52,12 +52,16 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
-    const createResponse = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/api/admin/users') && response.request().method() === 'POST',
-    );
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
-    expect((await createResponse).status()).toBe(201);
+    const createButton = page.getByRole('button', { name: 'Tạo tài khoản', exact: true });
+    const [createResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/admin/users') && response.request().method() === 'POST',
+        { timeout: 10_000 },
+      ),
+      createButton.press('Enter'),
+    ]);
+    expect(createResponse.status()).toBe(201);
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
     await page.getByRole('link', { name: '← Quay lại danh sách' }).click();
     await expect(page).toHaveURL(/\/admin\/users$/);
@@ -73,14 +77,14 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await createButton.press('Enter');
     await expect(page.getByRole('alert')).toContainText('Email này đã tồn tại');
 
     // 4. Create STAFF user
     await page.getByLabel('Email').fill(staffEmail);
     await page.getByLabel('Tên hiển thị').fill('NV. Kiểm Thử');
     await page.getByLabel('Vai trò').selectOption('STAFF');
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await createButton.press('Enter');
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
 
     // 5. Last active ADMIN protection (cannot lock sole active ADMIN)
@@ -126,7 +130,7 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await createButton.press('Enter');
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
 
     // 9. Audit Logs (read-only, shows BOOTSTRAP, USER_CREATED, USER_LOCKED, PASSWORD_RESET)
