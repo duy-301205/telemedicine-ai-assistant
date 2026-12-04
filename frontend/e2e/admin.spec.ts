@@ -14,7 +14,7 @@ function requireAdminCredentials() {
 
 async function uiLogin(page: Page, email: string, password: string) {
   await page.goto('/login');
-  await page.getByLabel('Email').fill(email);
+  await emailField.pressSequentially(email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
 }
@@ -46,55 +46,25 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     const createStart = Date.now();
     await page.getByRole('link', { name: 'Quản lý tài khoản' }).first().click();
     await page.getByRole('link', { name: 'Tạo tài khoản mới' }).click();
-    await page.getByLabel('Email').fill(doctorEmail);
+    // Use keyboard input so Chromium delivers the controlled email field's input events.
+    const emailField = page.getByRole('textbox', { name: 'Email', exact: true });
+    await emailField.pressSequentially(doctorEmail);
     await page.getByLabel('Tên hiển thị').fill('BS. Kiểm Thử');
     await page.getByLabel('Vai trò').selectOption('DOCTOR');
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
+    await expect(emailField).toHaveValue(doctorEmail);
     const createButton = page.getByRole('button', { name: 'Tạo tài khoản', exact: true });
-    const form = page.locator('form');
-    await form.evaluate((element) => {
-      element.addEventListener('submit', (event) => {
-        queueMicrotask(() => {
-          element.setAttribute('data-debug-submit', String(event.defaultPrevented));
-        });
-      });
-    });
-    const adminRequests: Array<{ method: string; status: number }> = [];
-    page.on('request', (request) => {
-      if (request.url().includes('/api/admin/users')) {
-        adminRequests.push({ method: request.method(), status: 0 });
-      }
-    });
-    page.on('response', (response) => {
-      if (response.url().includes('/api/admin/users')) {
-        adminRequests.push({ method: response.request().method(), status: response.status() });
-      }
-    });
-    try {
-      const [createResponse] = await Promise.all([
-        page.waitForResponse(
-          (response) =>
-            response.url().endsWith('/api/admin/users') && response.request().method() === 'POST',
-          { timeout: 10_000 },
-        ),
-        createButton.press('Enter'),
-      ]);
-      expect(createResponse.status()).toBe(201);
-    } catch (error) {
-      const diagnostics = await form.evaluate((element) => ({
-        submit: element.getAttribute('data-debug-submit'),
-        fields: Array.from(element.querySelectorAll('input, select')).map((field) => {
-          const input = field as HTMLInputElement;
-          return { id: input.id, length: input.value.length, valid: input.validity.valid };
-        }),
-        alert: document.querySelector('[role=alert]')?.textContent,
-        buttonFocused: document.activeElement?.tagName,
-      }));
-      console.log(JSON.stringify({ diagnostics, adminRequests }));
-      throw error;
-    }
+    const [createResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/admin/users') && response.request().method() === 'POST',
+        { timeout: 10_000 },
+      ),
+      createButton.click(),
+    ]);
+    expect(createResponse.status()).toBe(201);
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
     await page.getByRole('link', { name: '← Quay lại danh sách' }).click();
     await expect(page).toHaveURL(/\/admin\/users$/);
@@ -104,20 +74,20 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
 
     // 3. Duplicate email check (case + whitespace normalization -> 409 EMAIL_ALREADY_EXISTS)
     await page.getByRole('link', { name: 'Tạo tài khoản mới' }).click();
-    await page.getByLabel('Email').fill(`  ${doctorEmail.toUpperCase()}  `);
+    await emailField.pressSequentially(`  ${doctorEmail.toUpperCase()}  `);
     await page.getByLabel('Tên hiển thị').fill('Duplicate Doctor');
     await page.getByLabel('Vai trò').selectOption('DOCTOR');
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
-    await createButton.press('Enter');
+    await createButton.click();
     await expect(page.getByRole('alert')).toContainText('Email này đã tồn tại');
 
     // 4. Create STAFF user
-    await page.getByLabel('Email').fill(staffEmail);
+    await emailField.pressSequentially(staffEmail);
     await page.getByLabel('Tên hiển thị').fill('NV. Kiểm Thử');
     await page.getByLabel('Vai trò').selectOption('STAFF');
-    await createButton.press('Enter');
+    await createButton.click();
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
 
     // 5. Last active ADMIN protection (cannot lock sole active ADMIN)
@@ -157,13 +127,13 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     // 8. Create second ADMIN for self-lock / self-reset test
     await page.getByRole('link', { name: 'Quản lý tài khoản' }).first().click();
     await page.getByRole('link', { name: 'Tạo tài khoản mới' }).click();
-    await page.getByLabel('Email').fill(secondAdminEmail);
+    await emailField.pressSequentially(secondAdminEmail);
     await page.getByLabel('Tên hiển thị').fill('Admin Phụ');
     await page.getByLabel('Vai trò').selectOption('ADMIN');
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
-    await createButton.press('Enter');
+    await createButton.click();
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
 
     // 9. Audit Logs (read-only, shows BOOTSTRAP, USER_CREATED, USER_LOCKED, PASSWORD_RESET)
