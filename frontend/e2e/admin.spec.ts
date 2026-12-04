@@ -52,7 +52,12 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
+    const createResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/admin/users') && response.request().method() === 'POST',
+    );
     await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    expect((await createResponse).status()).toBe(201);
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
     await page.getByRole('link', { name: '← Quay lại danh sách' }).click();
     await expect(page).toHaveURL(/\/admin\/users$/);

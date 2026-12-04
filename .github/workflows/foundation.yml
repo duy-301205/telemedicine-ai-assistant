@@ -189,8 +189,10 @@ jobs:
           run_e2e --grep-invert 'real backend stopped' || e2e_status=$?
           stop_backend
           check_log "$logs/backend.log"
+          down_status=0
+          E2E_EXPECT_BACKEND_DOWN=1 run_e2e --project readiness --grep 'real backend stopped' || down_status=$?
           test "$e2e_status" -eq 0
-          E2E_EXPECT_BACKEND_DOWN=1 run_e2e --project readiness --grep 'real backend stopped'
+          test "$down_status" -eq 0
 
       - name: Remove isolated PostgreSQL
         if: always()

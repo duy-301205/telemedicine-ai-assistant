@@ -44,8 +44,13 @@ test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
     expect(storageDump.local).not.toContain('access_token');
     expect(storageDump.session).not.toContain('access_token');
 
-    // Logout revokes session and redirects to /login
+    // Wait for server revocation before navigating away from the logout request.
+    const logoutResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/auth/logout') && response.request().method() === 'POST',
+    );
     await page.getByRole('button', { name: 'Đăng xuất' }).click();
+    expect((await logoutResponse).status()).toBe(204);
     await expect(page).toHaveURL(/\/login$/);
 
     // Protected route after logout redirects to /login
