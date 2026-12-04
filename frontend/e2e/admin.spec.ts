@@ -14,7 +14,7 @@ function requireAdminCredentials() {
 
 async function uiLogin(page: Page, email: string, password: string) {
   await page.goto('/login');
-  await emailField.pressSequentially(email);
+  await enterEmail(email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
 }
@@ -48,7 +48,11 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await page.getByRole('link', { name: 'Tạo tài khoản mới' }).click();
     // Use keyboard input so Chromium delivers the controlled email field's input events.
     const emailField = page.getByRole('textbox', { name: 'Email', exact: true });
-    await emailField.pressSequentially(doctorEmail);
+    const enterEmail = async (email: string) => {
+      await emailField.clear();
+      await emailField.pressSequentially(email);
+    };
+    await enterEmail(doctorEmail);
     await page.getByLabel('Tên hiển thị').fill('BS. Kiểm Thử');
     await page.getByLabel('Vai trò').selectOption('DOCTOR');
     await page
@@ -74,7 +78,7 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
 
     // 3. Duplicate email check (case + whitespace normalization -> 409 EMAIL_ALREADY_EXISTS)
     await page.getByRole('link', { name: 'Tạo tài khoản mới' }).click();
-    await emailField.pressSequentially(`  ${doctorEmail.toUpperCase()}  `);
+    await enterEmail(`  ${doctorEmail.toUpperCase()}  `);
     await page.getByLabel('Tên hiển thị').fill('Duplicate Doctor');
     await page.getByLabel('Vai trò').selectOption('DOCTOR');
     await page
@@ -84,7 +88,7 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await expect(page.getByRole('alert')).toContainText('Email này đã tồn tại');
 
     // 4. Create STAFF user
-    await emailField.pressSequentially(staffEmail);
+    await enterEmail(staffEmail);
     await page.getByLabel('Tên hiển thị').fill('NV. Kiểm Thử');
     await page.getByLabel('Vai trò').selectOption('STAFF');
     await createButton.click();
@@ -127,7 +131,7 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     // 8. Create second ADMIN for self-lock / self-reset test
     await page.getByRole('link', { name: 'Quản lý tài khoản' }).first().click();
     await page.getByRole('link', { name: 'Tạo tài khoản mới' }).click();
-    await emailField.pressSequentially(secondAdminEmail);
+    await enterEmail(secondAdminEmail);
     await page.getByLabel('Tên hiển thị').fill('Admin Phụ');
     await page.getByLabel('Vai trò').selectOption('ADMIN');
     await page
