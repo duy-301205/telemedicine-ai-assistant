@@ -22,7 +22,7 @@ Chạy từ checkout sạch trên Windows 10 x64 với PowerShell 7, Docker Comp
 
 ## SC-003–004 — Kiểm thử và rà soát
 
-- Với DB kiểm thử PostgreSQL cô lập và cấu hình giả, chạy trong backend `uv run --locked ruff check .`, `uv run --locked ruff format --check .` và `uv run --locked pytest`. Bộ test tích hợp nhận `TEST_DATABASE_URL`, thiếu cấu hình thì báo thất bại. Nếu DB thử dùng mapping Compose local mặc định, URL từ host dùng `127.0.0.1:15432` và thông tin đăng nhập của DB thử. Dùng cổng thực tế nếu DB thử có mapping riêng. Khi chạy E2E, backend nhận URL của DB thử qua `DATABASE_URL`. CI dùng URL của PostgreSQL service theo cấu hình runner.
+- Với DB kiểm thử PostgreSQL cô lập và cấu hình giả, chạy trong backend `uv run --locked ruff check .`, `uv run --locked ruff format --check .` và `uv run --locked pytest`. Bộ test tích hợp nhận `TEST_DATABASE_URL`, thiếu cấu hình thì báo thất bại. Nếu DB thử dùng mapping Compose local mặc định, URL từ host dùng `127.0.0.1:15432` và thông tin đăng nhập của DB thử. Dùng cổng thực tế nếu DB thử có mapping riêng. Khi chạy E2E, backend nhận URL của DB thử qua `DATABASE_URL`. CI dùng URL PostgreSQL cô lập trên runner.
 - Trong frontend chạy `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` và `npm run test`. Chạy Playwright với backend đang chạy bằng `npm run test:e2e -- --grep-invert 'real backend stopped'`. Sau khi dừng FastAPI thử, đặt `$env:E2E_EXPECT_BACKEND_DOWN = '1'`, chạy `npm run test:e2e -- --grep 'real backend stopped'` rồi bỏ biến bằng `Remove-Item Env:E2E_EXPECT_BACKEND_DOWN`. CI cài thêm system dependency của Chromium trên Ubuntu.
 - Xem kết quả tích hợp local tại T012 và hai lượt CI xanh/đỏ, gồm tên bước thất bại, tại T014 trong [tasks.md](tasks.md).
 

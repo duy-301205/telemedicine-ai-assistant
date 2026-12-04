@@ -12,7 +12,7 @@ Xây dựng trợ lý AI phân tích hồ sơ và ảnh X-quang hỗ trợ chu�
 - Các KPI là mục tiêu nghiên cứu, chưa phải kết quả thực nghiệm.
 
 ## Công nghệ và luồng nghiệp vụ
-- React + TypeScript, FastAPI + Python, PostgreSQL; lưu PDF/JSON. Tái sử dụng kho ảnh của Quang sau khi xác minh hợp đồng tích hợp.
+- React + TypeScript, React Router 7.18.7, Node.js 22.17.1 và npm 10.9.2. FastAPI, Python 3.12 qua uv và PostgreSQL 17.9. Lưu PDF/JSON. Tái sử dụng kho ảnh của Quang sau khi xác minh hợp đồng tích hợp.
 - AI hồ sơ: đọc trực tiếp văn bản PDF khi có thể, OCR khi cần → JSON có validation → truy vết nguồn → hiển thị. Không suy diễn thông tin thiếu.
 - AI ảnh: tiền xử lý → DenseNet/EfficientNet đa nhãn (3 logits, sigmoid, BCEWithLogitsLoss khi huấn luyện) → điểm dự đoán/ngưỡng → vùng quan tâm (Grad-CAM hoặc phương pháp phù hợp). Vùng quan tâm không xác định tổn thương.
 - Tổng hợp bằng chứng và quy tắc/tài liệu được bác sĩ duyệt → báo cáo sơ bộ/checklist → bác sĩ chỉnh sửa, xác nhận → mở Zoom bằng join link → lưu hai phiên bản. Meeting SDK và ánh xạ FHIR R4 DiagnosticReport là mở rộng tùy chọn, không thuộc MVP bắt buộc.

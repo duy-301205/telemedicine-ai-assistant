@@ -19,6 +19,18 @@ async function uiLogin(page: Page, email: string, password: string) {
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
 }
 
+async function uiLogout(page: Page) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (candidate) =>
+        candidate.url().endsWith('/api/auth/logout') && candidate.request().method() === 'POST',
+    ),
+    page.getByRole('button', { name: 'Đăng xuất' }).click(),
+  ]);
+  expect(response.status()).toBe(204);
+  await expect(page).toHaveURL(/\/login$/);
+}
+
 test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)', () => {
   test.beforeEach(() => {
     requireAdminCredentials();
@@ -46,13 +58,29 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     const createStart = Date.now();
     await page.getByRole('link', { name: 'Quản lý tài khoản' }).first().click();
     await page.getByRole('link', { name: 'Tạo tài khoản mới' }).click();
-    await page.getByLabel('Email').fill(doctorEmail);
+    // Use keyboard input so Chromium delivers the controlled email field's input events.
+    const emailField = page.getByRole('textbox', { name: 'Email', exact: true });
+    const enterEmail = async (email: string) => {
+      await emailField.clear();
+      await emailField.pressSequentially(email);
+    };
+    await enterEmail(doctorEmail);
     await page.getByLabel('Tên hiển thị').fill('BS. Kiểm Thử');
     await page.getByLabel('Vai trò').selectOption('DOCTOR');
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await expect(emailField).toHaveValue(doctorEmail);
+    const createButton = page.getByRole('button', { name: 'Tạo tài khoản', exact: true });
+    const [createResponse] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/admin/users') && response.request().method() === 'POST',
+        { timeout: 10_000 },
+      ),
+      createButton.click(),
+    ]);
+    expect(createResponse.status()).toBe(201);
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
     await page.getByRole('link', { name: '← Quay lại danh sách' }).click();
     await expect(page).toHaveURL(/\/admin\/users$/);
@@ -62,20 +90,20 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
 
     // 3. Duplicate email check (case + whitespace normalization -> 409 EMAIL_ALREADY_EXISTS)
     await page.getByRole('link', { name: 'Tạo tài khoản mới' }).click();
-    await page.getByLabel('Email').fill(`  ${doctorEmail.toUpperCase()}  `);
+    await enterEmail(`  ${doctorEmail.toUpperCase()}  `);
     await page.getByLabel('Tên hiển thị').fill('Duplicate Doctor');
     await page.getByLabel('Vai trò').selectOption('DOCTOR');
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await createButton.click();
     await expect(page.getByRole('alert')).toContainText('Email này đã tồn tại');
 
     // 4. Create STAFF user
-    await page.getByLabel('Email').fill(staffEmail);
+    await enterEmail(staffEmail);
     await page.getByLabel('Tên hiển thị').fill('NV. Kiểm Thử');
     await page.getByLabel('Vai trò').selectOption('STAFF');
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await createButton.click();
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
 
     // 5. Last active ADMIN protection (cannot lock sole active ADMIN)
@@ -115,13 +143,13 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     // 8. Create second ADMIN for self-lock / self-reset test
     await page.getByRole('link', { name: 'Quản lý tài khoản' }).first().click();
     await page.getByRole('link', { name: 'Tạo tài khoản mới' }).click();
-    await page.getByLabel('Email').fill(secondAdminEmail);
+    await enterEmail(secondAdminEmail);
     await page.getByLabel('Tên hiển thị').fill('Admin Phụ');
     await page.getByLabel('Vai trò').selectOption('ADMIN');
     await page
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
-    await page.getByRole('button', { name: 'Tạo tài khoản' }).click();
+    await createButton.click();
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
 
     // 9. Audit Logs (read-only, shows BOOTSTRAP, USER_CREATED, USER_LOCKED, PASSWORD_RESET)
@@ -131,8 +159,7 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await expect(page.locator('td', { hasText: 'PASSWORD_RESET' }).first()).toBeVisible();
 
     // Logout ADMIN
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
-    await expect(page).toHaveURL(/\/login$/);
+    await uiLogout(page);
 
     // 10. Onboard DOCTOR, test RBAC & deep links, and measure SC-007 (< 60s)
     await uiLogin(page, doctorEmail, SYNTHETIC_TEMP_PASSWORD);
@@ -150,7 +177,8 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await expect(page).toHaveURL(/\/$/);
     await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
     await expect(page.getByTestId('profile-role')).toHaveText('DOCTOR');
-    expect(Date.now() - doctorStart).toBeLessThan(60_000);
+    const doctorProfileElapsedMs = Date.now() - doctorStart;
+    expect(doctorProfileElapsedMs).toBeLessThan(60_000);
 
     // DOCTOR must not see admin nav and deep links must route to /access-denied
     await expect(page.getByRole('link', { name: 'Quản lý tài khoản' })).toHaveCount(0);
@@ -160,8 +188,7 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await expect(page).toHaveURL(/\/access-denied$/);
 
     await page.goto('/');
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
-    await expect(page).toHaveURL(/\/login$/);
+    await uiLogout(page);
 
     // 11. Onboard STAFF, test RBAC & deep links, and measure SC-007 (< 60s)
     await uiLogin(page, staffEmail, SYNTHETIC_TEMP_PASSWORD);
@@ -179,13 +206,13 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await expect(page).toHaveURL(/\/$/);
     await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
     await expect(page.getByTestId('profile-role')).toHaveText('STAFF');
-    expect(Date.now() - staffStart).toBeLessThan(60_000);
+    const staffProfileElapsedMs = Date.now() - staffStart;
+    expect(staffProfileElapsedMs).toBeLessThan(60_000);
 
     await page.goto('/admin/users');
     await expect(page).toHaveURL(/\/access-denied$/);
     await page.goto('/');
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
-    await expect(page).toHaveURL(/\/login$/);
+    await uiLogout(page);
 
     // 12. Second ADMIN self-reset clears local session and redirects to /login
     await uiLogin(page, secondAdminEmail, SYNTHETIC_TEMP_PASSWORD);
@@ -215,6 +242,8 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
         sc007: {
           adminProfileMs: adminProfileElapsedMs,
           adminCreateFindMs: adminCreateFindElapsedMs,
+          doctorProfileMs: doctorProfileElapsedMs,
+          staffProfileMs: staffProfileElapsedMs,
         },
       }),
     );

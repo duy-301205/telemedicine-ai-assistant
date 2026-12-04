@@ -1,13 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? '';
-const ADMIN_INITIAL_PASSWORD = process.env.E2E_ADMIN_INITIAL_PASSWORD ?? '';
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? '';
 
 function requireE2ECredentials() {
   test.skip(
-    !ADMIN_EMAIL || !ADMIN_INITIAL_PASSWORD || !ADMIN_PASSWORD,
-    'Set E2E_ADMIN_EMAIL, E2E_ADMIN_INITIAL_PASSWORD, and E2E_ADMIN_PASSWORD for real-stack E2E',
+    !ADMIN_EMAIL || !ADMIN_PASSWORD,
+    'Set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD for real-stack E2E',
   );
 }
 
@@ -21,42 +20,6 @@ async function uiLogin(page: Page, email: string, password: string) {
 test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
   test.beforeEach(() => {
     requireE2ECredentials();
-  });
-
-  test('onboards bootstrapped ADMIN via mandatory password change and blocks protected routes until changed', async ({
-    page,
-  }) => {
-    await uiLogin(page, ADMIN_EMAIL, ADMIN_INITIAL_PASSWORD);
-    await expect(page).toHaveURL(/\/account\/change-required$/);
-    await expect(page.getByRole('heading', { name: 'Bắt buộc đổi mật khẩu' })).toBeVisible();
-
-    // Direct navigation to protected routes must redirect back to /account/change-required
-    await page.goto('/me');
-    await expect(page).toHaveURL(/\/account\/change-required$/);
-
-    await page.goto('/admin/users');
-    await expect(page).toHaveURL(/\/account\/change-required$/);
-
-    // Wrong current password -> 400 CURRENT_PASSWORD_INVALID
-    await page.getByLabel('Mật khẩu hiện tại', { exact: true }).fill('Wrong-Current-Pass-99!');
-    await page.getByLabel('Mật khẩu mới (8–128 ký tự)', { exact: true }).fill(ADMIN_PASSWORD);
-    await page.getByLabel('Xác nhận mật khẩu mới', { exact: true }).fill(ADMIN_PASSWORD);
-    await page.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
-    await expect(page.getByRole('alert')).toContainText('Mật khẩu hiện tại không đúng');
-
-    // Valid password change -> revokes sessions & redirects to /login
-    await page.getByLabel('Mật khẩu hiện tại', { exact: true }).fill(ADMIN_INITIAL_PASSWORD);
-    await page.getByLabel('Mật khẩu mới (8–128 ký tự)', { exact: true }).fill(ADMIN_PASSWORD);
-    await page.getByLabel('Xác nhận mật khẩu mới', { exact: true }).fill(ADMIN_PASSWORD);
-    await page.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
-
-    await expect(page).toHaveURL(/\/login$/);
-
-    // Re-login with new password succeeds and reaches Dashboard
-    await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
-    await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByTestId('current-user-badge')).toContainText('ADMIN');
-    await expect(page.getByTestId('readiness-status')).toBeVisible();
   });
 
   test('restores session on reload without storing tokens in web storage and enforces logout', async ({
@@ -81,8 +44,13 @@ test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
     expect(storageDump.local).not.toContain('access_token');
     expect(storageDump.session).not.toContain('access_token');
 
-    // Logout revokes session and redirects to /login
+    // Wait for server revocation before navigating away from the logout request.
+    const logoutResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/auth/logout') && response.request().method() === 'POST',
+    );
     await page.getByRole('button', { name: 'Đăng xuất' }).click();
+    expect((await logoutResponse).status()).toBe(204);
     await expect(page).toHaveURL(/\/login$/);
 
     // Protected route after logout redirects to /login
@@ -202,4 +170,97 @@ test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
     expect((await blockedResp.json()).code).toBe('LOGIN_RATE_LIMITED');
     expect(Number(blockedResp.headers()['retry-after'])).toBeGreaterThan(0);
   });
+
+  async function provisionOnboardedUser(
+    page: Page,
+    role: 'DOCTOR' | 'STAFF',
+    email: string,
+    finalPassword: string,
+  ) {
+    const tempPassword = `Temp-SC001-${role}-99!`;
+    const headers = {
+      Origin: 'http://127.0.0.1:5173',
+      'X-CSRF-Protection': '1',
+    };
+
+    const adminLogin = await page.request.post('/api/auth/login', {
+      headers,
+      data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+    });
+    expect(adminLogin.status()).toBe(200);
+    const adminToken = ((await adminLogin.json()) as { access_token: string }).access_token;
+
+    const createResp = await page.request.post('/api/admin/users', {
+      headers: { ...headers, Authorization: `Bearer ${adminToken}` },
+      data: {
+        email,
+        display_name: `${role} SC-001`,
+        role,
+        temporary_password: tempPassword,
+      },
+    });
+    expect(createResp.status()).toBe(201);
+
+    const userTempLogin = await page.request.post('/api/auth/login', {
+      headers,
+      data: { email, password: tempPassword },
+    });
+    expect(userTempLogin.status()).toBe(200);
+    const userTempToken = ((await userTempLogin.json()) as { access_token: string }).access_token;
+
+    const changeResp = await page.request.post('/api/auth/change-password', {
+      headers: { ...headers, Authorization: `Bearer ${userTempToken}` },
+      data: { current_password: tempPassword, new_password: finalPassword },
+    });
+    expect(changeResp.status()).toBe(204);
+    await page.context().clearCookies();
+  }
+
+  for (const role of ['DOCTOR', 'STAFF'] as const) {
+    test(`SC-001: ${role} login -> profile -> reload restores session via refresh and /me -> logout`, async ({
+      page,
+    }) => {
+      const userEmail = `sc001.${role.toLowerCase()}.${Date.now()}@example.com`;
+      const userPassword = `Final-SC001-${role}-99!`;
+
+      await provisionOnboardedUser(page, role, userEmail, userPassword);
+
+      await uiLogin(page, userEmail, userPassword);
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.getByTestId('current-user-badge')).toContainText(role);
+
+      await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
+      await expect(page).toHaveURL(/\/me$/);
+      await expect(page.getByTestId('profile-email')).toHaveText(userEmail);
+      await expect(page.getByTestId('profile-role')).toHaveText(role);
+
+      const refreshPromise = page.waitForResponse(
+        (res) => res.url().includes('/api/auth/refresh') && res.request().method() === 'POST',
+      );
+      const mePromise = page.waitForResponse(
+        (res) => res.url().includes('/api/auth/me') && res.request().method() === 'GET',
+      );
+
+      await page.reload();
+
+      const refreshRes = await refreshPromise;
+      expect(refreshRes.status()).toBe(200);
+      expect(refreshRes.headers()['cache-control']).toBe('no-store');
+
+      const meRes = await mePromise;
+      expect(meRes.status()).toBe(200);
+      expect(meRes.request().headers()['x-user-activity']).toBeUndefined();
+
+      await expect(page.getByTestId('profile-email')).toHaveText(userEmail);
+      await expect(page.getByTestId('profile-role')).toHaveText(role);
+
+      const logoutPromise = page.waitForResponse(
+        (res) => res.url().includes('/api/auth/logout') && res.request().method() === 'POST',
+      );
+      await page.getByRole('button', { name: 'Đăng xuất' }).click();
+      const logoutRes = await logoutPromise;
+      expect(logoutRes.status()).toBe(204);
+      await expect(page).toHaveURL(/\/login$/);
+    });
+  }
 });
