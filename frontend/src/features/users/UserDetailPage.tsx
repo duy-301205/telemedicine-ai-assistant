@@ -1,6 +1,20 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  ConfirmationDialog,
+  Input,
+  LoadingState,
+  Select,
+} from '../../components/ui';
+import { useAuth } from '../authentication/useAuth';
+import {
   ApiClientError,
   getUser,
   lockUser,
@@ -10,7 +24,6 @@ import {
   type User,
 } from './apiClientProxy';
 import { ResetPasswordDialog } from './ResetPasswordDialog';
-import { useAuth } from '../authentication/useAuth';
 
 function formatUserMutationError(error: unknown): string {
   if (error instanceof ApiClientError) {
@@ -181,6 +194,7 @@ export function UserDetailPage() {
         action === 'lock' ? 'Đã khóa tài khoản và thu hồi mọi phiên.' : 'Đã mở khóa tài khoản.',
       );
     } catch (error: unknown) {
+      setPendingAction(null);
       setErrorMessage(formatUserMutationError(error));
     } finally {
       setSubmitting(false);
@@ -189,255 +203,156 @@ export function UserDetailPage() {
 
   if (loading) {
     return (
-      <section style={{ padding: '1.5rem', backgroundColor: '#ffffff', borderRadius: '0.75rem' }}>
-        <p role="status">Đang tải thông tin tài khoản...</p>
-      </section>
+      <Card>
+        <CardBody>
+          <LoadingState message="Đang tải thông tin tài khoản..." />
+        </CardBody>
+      </Card>
     );
   }
 
   if (!targetUser) {
     return (
-      <section style={{ padding: '1.5rem', backgroundColor: '#ffffff', borderRadius: '0.75rem' }}>
-        <Link to="/admin/users">← Quay lại danh sách</Link>
-        {errorMessage && (
-          <div role="alert" style={{ marginTop: '1rem', color: '#991b1b' }}>
-            {errorMessage}
+      <Card>
+        <CardBody>
+          <div style={{ marginBottom: '1rem' }}>
+            <Link to="/admin/users">← Quay lại danh sách</Link>
           </div>
-        )}
-      </section>
+          {errorMessage && (
+            <Alert variant="danger" role="alert">
+              {errorMessage}
+            </Alert>
+          )}
+        </CardBody>
+      </Card>
     );
   }
 
   return (
-    <section
-      style={{
-        maxWidth: '38rem',
-        backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '0.75rem',
-        padding: '1.5rem',
-      }}
-    >
-      <header style={{ marginBottom: '1.25rem' }}>
-        <Link to="/admin/users" style={{ fontSize: '0.875rem' }}>
+    <div style={{ maxWidth: '42rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <Link to="/admin/users" style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>
           ← Quay lại danh sách
         </Link>
-        <h1 style={{ margin: '0.5rem 0 0', fontSize: '1.375rem' }}>Chi tiết tài khoản</h1>
-        <p style={{ margin: '0.25rem 0 0', color: '#475569', fontSize: '0.9rem' }}>
-          {targetUser.email} · Trạng thái: <strong>{targetUser.status}</strong>
-        </p>
-      </header>
+      </div>
 
-      {errorMessage && (
-        <div
-          role="alert"
-          style={{
-            marginBottom: '1rem',
-            padding: '0.75rem',
-            borderRadius: '0.5rem',
-            border: '1px solid #fca5a5',
-            backgroundColor: '#fef2f2',
-            color: '#991b1b',
-            fontSize: '0.875rem',
-          }}
-        >
-          {errorMessage}
-        </div>
-      )}
+      <Card>
+        <CardHeader
+          title="Chi tiết tài khoản"
+          subtitle={targetUser.email}
+          actions={
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <Badge variant={targetUser.status === 'ACTIVE' ? 'success' : 'danger'}>
+                Trạng thái: {targetUser.status}
+              </Badge>
+              {targetUser.must_change_password && (
+                <Badge variant="warning">Phải đổi mật khẩu</Badge>
+              )}
+            </div>
+          }
+        />
 
-      {successMessage && (
-        <div
-          role="status"
-          style={{
-            marginBottom: '1rem',
-            padding: '0.75rem',
-            borderRadius: '0.5rem',
-            border: '1px solid #86efac',
-            backgroundColor: '#f0fdf4',
-            color: '#166534',
-            fontSize: '0.875rem',
-          }}
-        >
-          {successMessage}
-        </div>
-      )}
+        <CardBody>
+          {errorMessage && (
+            <Alert variant="danger" role="alert">
+              {errorMessage}
+            </Alert>
+          )}
 
-      {pendingAction && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Xác nhận thao tác tài khoản"
-          style={{
-            marginBottom: '1rem',
-            padding: '1rem',
-            borderRadius: '0.5rem',
-            border: '1px solid #fcd34d',
-            backgroundColor: '#fffbeb',
-          }}
-        >
-          <p style={{ margin: '0 0 0.75rem', fontWeight: 600 }}>
-            {pendingAction === 'update-role' &&
-              'Xác nhận đổi vai trò? Mọi phiên đăng nhập hiện tại của tài khoản này sẽ bị thu hồi.'}
-            {pendingAction === 'lock' &&
-              'Xác nhận khóa tài khoản? Mọi phiên đăng nhập hiện tại của tài khoản này sẽ bị thu hồi.'}
-            {pendingAction === 'unlock' && 'Xác nhận mở khóa tài khoản này?'}
-          </p>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button
-              type="button"
+          {successMessage && (
+            <Alert variant="success" role="status">
+              {successMessage}
+            </Alert>
+          )}
+
+          <form onSubmit={handleUpdateSubmit} noValidate>
+            <Input
+              id="detail-display-name"
+              label="Tên hiển thị"
+              type="text"
+              maxLength={120}
+              required
+              disabled={submitting}
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+            />
+
+            <Select
+              id="detail-role"
+              label="Vai trò"
+              disabled={submitting}
+              value={role}
+              onChange={(event) => setRole(event.target.value as Role)}
+            >
+              <option value="ADMIN">ADMIN</option>
+              <option value="DOCTOR">DOCTOR</option>
+              <option value="STAFF">STAFF</option>
+            </Select>
+
+            <Button type="submit" variant="primary" disabled={submitting}>
+              {submitting ? 'Đang lưu...' : 'Lưu thay đổi'}
+            </Button>
+          </form>
+        </CardBody>
+
+        <CardFooter>
+          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+            {targetUser.status === 'ACTIVE' ? (
+              <Button
+                variant="danger"
+                disabled={submitting}
+                onClick={() => setPendingAction('lock')}
+              >
+                Khóa tài khoản
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                disabled={submitting}
+                onClick={() => setPendingAction('unlock')}
+              >
+                Mở khóa tài khoản
+              </Button>
+            )}
+
+            <Button
+              variant="secondary"
               disabled={submitting}
               onClick={() => {
-                if (pendingAction === 'update-role') {
-                  void executeUpdate();
-                } else {
-                  void executeLockToggle(pendingAction);
-                }
+                setShowResetDialog(true);
+                setErrorMessage(null);
+                setSuccessMessage(null);
               }}
             >
-              Xác nhận
-            </button>
-            <button type="button" disabled={submitting} onClick={() => setPendingAction(null)}>
-              Hủy
-            </button>
+              Đặt lại mật khẩu
+            </Button>
           </div>
-        </div>
+        </CardFooter>
+      </Card>
+
+      {pendingAction && (
+        <ConfirmationDialog
+          title="Xác nhận thao tác tài khoản"
+          ariaLabel="Xác nhận thao tác tài khoản"
+          destructive={pendingAction === 'lock'}
+          loading={submitting}
+          message={
+            pendingAction === 'update-role'
+              ? 'Xác nhận đổi vai trò? Mọi phiên đăng nhập hiện tại của tài khoản này sẽ bị thu hồi.'
+              : pendingAction === 'lock'
+                ? 'Xác nhận khóa tài khoản? Mọi phiên đăng nhập hiện tại của tài khoản này sẽ bị thu hồi.'
+                : 'Xác nhận mở khóa tài khoản này?'
+          }
+          onConfirm={() => {
+            if (pendingAction === 'update-role') {
+              void executeUpdate();
+            } else {
+              void executeLockToggle(pendingAction);
+            }
+          }}
+          onCancel={() => setPendingAction(null)}
+        />
       )}
-
-      <form onSubmit={handleUpdateSubmit} noValidate style={{ marginBottom: '1.5rem' }}>
-        <div style={{ marginBottom: '1rem' }}>
-          <label
-            htmlFor="detail-display-name"
-            style={{ display: 'block', fontWeight: 600, marginBottom: '0.35rem' }}
-          >
-            Tên hiển thị
-          </label>
-          <input
-            id="detail-display-name"
-            type="text"
-            required
-            maxLength={120}
-            disabled={submitting}
-            value={displayName}
-            onChange={(event) => setDisplayName(event.target.value)}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              padding: '0.55rem 0.75rem',
-              borderRadius: '0.4rem',
-              border: '1px solid #cbd5e1',
-            }}
-          />
-        </div>
-
-        <div style={{ marginBottom: '1rem' }}>
-          <label
-            htmlFor="detail-role"
-            style={{ display: 'block', fontWeight: 600, marginBottom: '0.35rem' }}
-          >
-            Vai trò
-          </label>
-          <select
-            id="detail-role"
-            disabled={submitting}
-            value={role}
-            onChange={(event) => setRole(event.target.value as Role)}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              padding: '0.55rem 0.75rem',
-              borderRadius: '0.4rem',
-              border: '1px solid #cbd5e1',
-            }}
-          >
-            <option value="ADMIN">ADMIN</option>
-            <option value="DOCTOR">DOCTOR</option>
-            <option value="STAFF">STAFF</option>
-          </select>
-        </div>
-
-        <button
-          type="submit"
-          disabled={submitting}
-          style={{
-            padding: '0.6rem 1.1rem',
-            borderRadius: '0.5rem',
-            border: 'none',
-            backgroundColor: submitting ? '#94a3b8' : '#0f172a',
-            color: '#ffffff',
-            fontWeight: 600,
-            cursor: submitting ? 'not-allowed' : 'pointer',
-          }}
-        >
-          {submitting ? 'Đang lưu...' : 'Lưu thay đổi'}
-        </button>
-      </form>
-
-      <div
-        style={{
-          borderTop: '1px solid #e2e8f0',
-          paddingTop: '1rem',
-          display: 'flex',
-          gap: '0.75rem',
-          flexWrap: 'wrap',
-        }}
-      >
-        {targetUser.status === 'ACTIVE' ? (
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => setPendingAction('lock')}
-            style={{
-              padding: '0.55rem 1rem',
-              borderRadius: '0.4rem',
-              border: '1px solid #fca5a5',
-              backgroundColor: '#fef2f2',
-              color: '#991b1b',
-              fontWeight: 600,
-              cursor: submitting ? 'not-allowed' : 'pointer',
-            }}
-          >
-            Khóa tài khoản
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={() => setPendingAction('unlock')}
-            style={{
-              padding: '0.55rem 1rem',
-              borderRadius: '0.4rem',
-              border: '1px solid #86efac',
-              backgroundColor: '#f0fdf4',
-              color: '#166534',
-              fontWeight: 600,
-              cursor: submitting ? 'not-allowed' : 'pointer',
-            }}
-          >
-            Mở khóa tài khoản
-          </button>
-        )}
-
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => {
-            setShowResetDialog(true);
-            setErrorMessage(null);
-            setSuccessMessage(null);
-          }}
-          style={{
-            padding: '0.55rem 1rem',
-            borderRadius: '0.4rem',
-            border: '1px solid #cbd5e1',
-            backgroundColor: '#ffffff',
-            color: '#0f172a',
-            fontWeight: 600,
-            cursor: submitting ? 'not-allowed' : 'pointer',
-          }}
-        >
-          Đặt lại mật khẩu
-        </button>
-      </div>
 
       {showResetDialog && (
         <ResetPasswordDialog
@@ -449,6 +364,6 @@ export function UserDetailPage() {
           }}
         />
       )}
-    </section>
+    </div>
   );
 }

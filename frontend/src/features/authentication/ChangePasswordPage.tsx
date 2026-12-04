@@ -1,5 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
+import {
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  IconLogOut,
+  PasswordInput,
+} from '../../components/ui';
 import { ApiClientError, changeOwnPassword } from './apiClient';
 import { useAuth } from './useAuth';
 
@@ -89,159 +98,89 @@ export function ChangePasswordPage({ mandatory = false }: ChangePasswordPageProp
     }
   };
 
-  return (
-    <section
-      style={{
-        maxWidth: '32rem',
-        margin: mandatory ? '4rem auto' : '0',
-        backgroundColor: '#ffffff',
-        border: mandatory ? '1px solid #fcd34d' : '1px solid #cbd5e1',
-        borderRadius: '0.75rem',
-        padding: '1.5rem',
-        fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-      }}
-    >
-      <header style={{ marginBottom: '1.25rem' }}>
-        <h1 style={{ margin: 0, fontSize: '1.375rem' }}>
-          {mandatory ? 'Bắt buộc đổi mật khẩu' : 'Đổi mật khẩu'}
-        </h1>
-        <p style={{ margin: '0.35rem 0 0', color: '#475569', fontSize: '0.9rem' }}>
-          {mandatory
-            ? 'Tài khoản đang sử dụng mật khẩu tạm thời. Vui lòng đổi mật khẩu để tiếp tục sử dụng hệ thống.'
-            : 'Sau khi đổi mật khẩu thành công, toàn bộ phiên đăng nhập sẽ bị thu hồi và bạn cần đăng nhập lại.'}
-        </p>
-      </header>
-
-      {errorMessage && (
-        <div
-          role="alert"
-          style={{
-            marginBottom: '1rem',
-            padding: '0.75rem',
-            borderRadius: '0.5rem',
-            border: '1px solid #fca5a5',
-            backgroundColor: '#fef2f2',
-            color: '#991b1b',
-            fontSize: '0.875rem',
-          }}
-        >
-          {errorMessage}
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} noValidate>
-        <div style={{ marginBottom: '1rem' }}>
-          <label
-            htmlFor="current-password"
-            style={{ display: 'block', fontWeight: 600, marginBottom: '0.35rem' }}
-          >
-            Mật khẩu hiện tại
-          </label>
-          <input
-            id="current-password"
-            type="password"
-            autoComplete="current-password"
-            required
-            disabled={submitting}
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              padding: '0.55rem 0.75rem',
-              borderRadius: '0.4rem',
-              border: '1px solid #cbd5e1',
-            }}
-          />
-        </div>
-
-        <div style={{ marginBottom: '1rem' }}>
-          <label
-            htmlFor="new-password"
-            style={{ display: 'block', fontWeight: 600, marginBottom: '0.35rem' }}
-          >
-            Mật khẩu mới (8–128 ký tự)
-          </label>
-          <input
-            id="new-password"
-            type="password"
-            autoComplete="new-password"
-            required
-            disabled={submitting}
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              padding: '0.55rem 0.75rem',
-              borderRadius: '0.4rem',
-              border: '1px solid #cbd5e1',
-            }}
-          />
-        </div>
-
-        <div style={{ marginBottom: '1.25rem' }}>
-          <label
-            htmlFor="confirm-password"
-            style={{ display: 'block', fontWeight: 600, marginBottom: '0.35rem' }}
-          >
-            Xác nhận mật khẩu mới
-          </label>
-          <input
-            id="confirm-password"
-            type="password"
-            autoComplete="new-password"
-            required
-            disabled={submitting}
-            value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              padding: '0.55rem 0.75rem',
-              borderRadius: '0.4rem',
-              border: '1px solid #cbd5e1',
-            }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <button
-            type="submit"
-            disabled={submitting}
-            style={{
-              padding: '0.65rem 1.25rem',
-              borderRadius: '0.5rem',
-              border: 'none',
-              backgroundColor: submitting ? '#94a3b8' : '#0f172a',
-              color: '#ffffff',
-              fontWeight: 600,
-              cursor: submitting ? 'not-allowed' : 'pointer',
-            }}
-          >
-            {submitting ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
-          </button>
-
+  const content = (
+    <div style={{ width: '100%', maxWidth: '34rem' }}>
+      <Card>
+        <CardHeader
+          title={mandatory ? 'Bắt buộc đổi mật khẩu' : 'Đổi mật khẩu'}
+          subtitle={
+            mandatory
+              ? 'Tài khoản đang sử dụng mật khẩu tạm thời. Vui lòng đổi mật khẩu để tiếp tục.'
+              : 'Sau khi đổi mật khẩu thành công, toàn bộ phiên đăng nhập sẽ bị thu hồi.'
+          }
+        />
+        <CardBody>
           {mandatory && (
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void logoutUser()}
-              style={{
-                padding: '0.65rem 1rem',
-                borderRadius: '0.5rem',
-                border: '1px solid #cbd5e1',
-                backgroundColor: '#ffffff',
-                color: '#0f172a',
-                fontWeight: 600,
-                cursor: submitting ? 'not-allowed' : 'pointer',
-              }}
-            >
-              Đăng xuất
-            </button>
+            <Alert variant="warning" role="status">
+              Phiên giới hạn chỉ cho phép đổi mật khẩu hoặc đăng xuất. Sau khi đổi thành công, bạn
+              sẽ cần đăng nhập lại bằng mật khẩu mới.
+            </Alert>
           )}
-        </div>
-      </form>
-    </section>
+
+          {errorMessage && (
+            <Alert variant="danger" role="alert">
+              {errorMessage}
+            </Alert>
+          )}
+
+          <form onSubmit={handleSubmit} noValidate>
+            <PasswordInput
+              id="current-password"
+              label="Mật khẩu hiện tại"
+              autoComplete="current-password"
+              required
+              disabled={submitting}
+              value={currentPassword}
+              onChange={(event) => setCurrentPassword(event.target.value)}
+            />
+
+            <PasswordInput
+              id="new-password"
+              label="Mật khẩu mới (8–128 ký tự)"
+              autoComplete="new-password"
+              helperText="Giữ nguyên mọi ký tự kể cả khoảng trắng đầu/cuối."
+              required
+              disabled={submitting}
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+            />
+
+            <PasswordInput
+              id="confirm-password"
+              label="Xác nhận mật khẩu mới"
+              autoComplete="new-password"
+              required
+              disabled={submitting}
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+            />
+
+            <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+              <Button type="submit" variant="primary" disabled={submitting}>
+                {submitting ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+              </Button>
+
+              {mandatory && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={submitting}
+                  onClick={() => void logoutUser()}
+                >
+                  <IconLogOut />
+                  <span>Đăng xuất</span>
+                </Button>
+              )}
+            </div>
+          </form>
+        </CardBody>
+      </Card>
+    </div>
   );
+
+  if (mandatory) {
+    return <main className="tm-auth-layout">{content}</main>;
+  }
+
+  return content;
 }
