@@ -53,15 +53,48 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
       .getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true })
       .fill(SYNTHETIC_TEMP_PASSWORD);
     const createButton = page.getByRole('button', { name: 'Tạo tài khoản', exact: true });
-    const [createResponse] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          response.url().endsWith('/api/admin/users') && response.request().method() === 'POST',
-        { timeout: 10_000 },
-      ),
-      createButton.press('Enter'),
-    ]);
-    expect(createResponse.status()).toBe(201);
+    const form = page.locator('form');
+    await form.evaluate((element) => {
+      element.addEventListener('submit', (event) => {
+        queueMicrotask(() => {
+          element.setAttribute('data-debug-submit', String(event.defaultPrevented));
+        });
+      });
+    });
+    const adminRequests: Array<{ method: string; status: number }> = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/api/admin/users')) {
+        adminRequests.push({ method: request.method(), status: 0 });
+      }
+    });
+    page.on('response', (response) => {
+      if (response.url().includes('/api/admin/users')) {
+        adminRequests.push({ method: response.request().method(), status: response.status() });
+      }
+    });
+    try {
+      const [createResponse] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.url().endsWith('/api/admin/users') && response.request().method() === 'POST',
+          { timeout: 10_000 },
+        ),
+        createButton.press('Enter'),
+      ]);
+      expect(createResponse.status()).toBe(201);
+    } catch (error) {
+      const diagnostics = await form.evaluate((element) => ({
+        submit: element.getAttribute('data-debug-submit'),
+        fields: Array.from(element.querySelectorAll('input, select')).map((field) => {
+          const input = field as HTMLInputElement;
+          return { id: input.id, length: input.value.length, valid: input.validity.valid };
+        }),
+        alert: document.querySelector('[role=alert]')?.textContent,
+        buttonFocused: document.activeElement?.tagName,
+      }));
+      console.log(JSON.stringify({ diagnostics, adminRequests }));
+      throw error;
+    }
     await expect(page).toHaveURL(/\/admin\/users\/(?!new$)[^/]+$/);
     await page.getByRole('link', { name: '← Quay lại danh sách' }).click();
     await expect(page).toHaveURL(/\/admin\/users$/);
