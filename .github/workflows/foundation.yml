@@ -7,17 +7,17 @@ permissions:
   contents: read
 
 jobs:
-  quality:
-    name: Backend, frontend and Chromium
+  backend:
+    name: Backend
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
-
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Record the tested revision
         env:
@@ -36,33 +36,10 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: '0.13.6'
-          enable-cache: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version-file: frontend/.node-version
-          package-manager-cache: false
-
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
       - name: Start isolated PostgreSQL 17.9
-        run: |
-          set -euo pipefail
-          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
-          canary="foundation-canary-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          printf '::add-mask::%s\n' "$POSTGRES_PASSWORD" "$canary"
-          docker run --detach --rm --name telemedicine-ci \
-            --publish 127.0.0.1::5432 \
-            --env POSTGRES_USER=telemedicine_ci --env POSTGRES_DB=telemedicine_test \
-            --env POSTGRES_PASSWORD \
-            postgres:17.9-bookworm@sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641
-          port="$(docker port telemedicine-ci 5432/tcp)"
-          port="${port##*:}"
-          timeout 60 bash -c 'until docker exec telemedicine-ci pg_isready -h 127.0.0.1 -U telemedicine_ci -d telemedicine_test >/dev/null; do sleep 1; done'
-          docker exec telemedicine-ci createdb -U telemedicine_ci telemedicine_e2e
-          base_url="postgresql+psycopg://telemedicine_ci:$POSTGRES_PASSWORD@127.0.0.1:$port"
-          test_url="$base_url/telemedicine_test?application_name=$canary"
-          e2e_url="$base_url/telemedicine_e2e?application_name=$canary"
-          printf '::add-mask::%s\n' "$base_url" "$test_url" "$e2e_url"
-          printf 'FOUNDATION_CANARY=%s\nCI_DB_PASSWORD=%s\nTEST_DATABASE_URL=%s\nE2E_DATABASE_URL=%s\n' \
-            "$canary" "$POSTGRES_PASSWORD" "$test_url" "$e2e_url" >> "$GITHUB_ENV"
+        run: bash .github/scripts/start-ci-postgres.sh telemedicine_test
 
       - name: Install locked backend dependencies
         working-directory: backend
@@ -76,21 +53,55 @@ jobs:
           uv run --locked ruff format --check .
       - name: Migrate isolated PostgreSQL
         working-directory: backend
-        run: DATABASE_URL="$TEST_DATABASE_URL" uv run --locked alembic upgrade head
+        run: uv run --locked alembic upgrade head
       - name: Full pytest suite with PostgreSQL
         working-directory: backend
         run: |
           set -euo pipefail
+          export TEST_DATABASE_URL="$DATABASE_URL"
           log="$(mktemp "${RUNNER_TEMP}/foundation-pytest.XXXXXX")"
           trap 'rm -f -- "$log"' EXIT
           status=0
-          DATABASE_URL="$TEST_DATABASE_URL" uv run --locked pytest -ra --tb=short > "$log" 2>&1 || status=$?
+          uv run --locked pytest -ra --tb=short > "$log" 2>&1 || status=$?
           if grep -Fq -- "$FOUNDATION_CANARY" "$log" || grep -Fq -- "$CI_DB_PASSWORD" "$log"; then
             echo 'Unexpected canary or database credential in pytest output.'
             exit 1
           fi
           cat -- "$log"
           exit "$status"
+
+      - name: Remove isolated PostgreSQL
+        if: always()
+        run: docker rm --force telemedicine-ci >/dev/null 2>&1 || true
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record the tested revision
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          checkout_sha="$(git rev-parse HEAD)"
+          tree="$(git rev-parse HEAD^{tree})"
+          test "$checkout_sha" = "$GITHUB_SHA"
+          printf 'PR head SHA: %s\nCheckout SHA: %s\nGit tree: %s\n' "$PR_HEAD_SHA" "$checkout_sha" "$tree" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: frontend/.node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
       - name: Install locked frontend dependencies
         working-directory: frontend
@@ -108,9 +119,68 @@ jobs:
           npm run typecheck
           npm run test
           npm run build
+
+  e2e:
+    name: Playwright E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record the tested revision
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          checkout_sha="$(git rev-parse HEAD)"
+          tree="$(git rev-parse HEAD^{tree})"
+          test "$checkout_sha" = "$GITHUB_SHA"
+          printf 'PR head SHA: %s\nCheckout SHA: %s\nGit tree: %s\n' "$PR_HEAD_SHA" "$checkout_sha" "$tree" |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: '0.13.6'
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: frontend/.node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install locked backend dependencies
+        working-directory: backend
+        run: |
+          uv lock --check
+          uv sync --locked
+      - name: Install locked frontend dependencies
+        working-directory: frontend
+        run: |
+          test "$(node --version)" = "v22.17.1"
+          test "$(npm --version)" = "10.9.2"
+          node --version
+          npm --version
+          npm ci
+      - name: Cache locked Playwright browsers
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
       - name: Install locked Playwright Chromium
         working-directory: frontend
         run: npx --no-install playwright install --with-deps chromium
+      - name: Start isolated PostgreSQL 17.9
+        run: bash .github/scripts/start-ci-postgres.sh telemedicine_e2e
+
       - name: Playwright authentication, admin and readiness with PostgreSQL
         working-directory: frontend
         env:
@@ -170,7 +240,6 @@ jobs:
 
           (
             cd ../backend
-            export DATABASE_URL="$E2E_DATABASE_URL"
             uv run --locked alembic upgrade head
             DEV_ADMIN_EMAIL="$E2E_ADMIN_EMAIL" DEV_ADMIN_PASSWORD="$E2E_ADMIN_INITIAL_PASSWORD" \
               uv run --locked python dev_bootstrap.py
@@ -184,7 +253,7 @@ jobs:
             exit 1
           fi
 
-          unset TEST_DATABASE_URL E2E_DATABASE_URL CI_DB_PASSWORD AUTH_JWT_KEY_HEX AUTH_RATE_HMAC_KEY_HEX
+          unset DATABASE_URL CI_DB_PASSWORD AUTH_JWT_KEY_HEX AUTH_RATE_HMAC_KEY_HEX
           e2e_status=0
           run_e2e --grep-invert 'real backend stopped' || e2e_status=$?
           stop_backend
