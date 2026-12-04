@@ -85,7 +85,7 @@ jobs:
           trap 'rm -f -- "$log"' EXIT
           status=0
           DATABASE_URL="$TEST_DATABASE_URL" uv run --locked pytest -ra --tb=short > "$log" 2>&1 || status=$?
-          if grep -Fq -e "$FOUNDATION_CANARY" -e "$CI_DB_PASSWORD" -- "$log"; then
+          if grep -Fq -- "$FOUNDATION_CANARY" "$log" || grep -Fq -- "$CI_DB_PASSWORD" "$log"; then
             echo 'Unexpected canary or database credential in pytest output.'
             exit 1
           fi

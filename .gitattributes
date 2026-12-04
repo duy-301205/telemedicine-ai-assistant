@@ -5,3 +5,6 @@ frontend/**/*.json text eol=lf
 frontend/**/*.ts text eol=lf
 frontend/**/*.tsx text eol=lf
 frontend/.prettierrc text eol=lf
+
+# The approved raw-byte OpenAPI digest includes CRLF.
+specs/002-authentication-user-management/contracts/authentication.openapi.json text eol=crlf
