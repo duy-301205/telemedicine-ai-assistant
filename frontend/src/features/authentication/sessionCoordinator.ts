@@ -86,11 +86,17 @@ export function createSessionCoordinator(
   let fallbackQueue: Promise<unknown> = Promise.resolve();
   let memoryUnconfirmedLogout = false;
 
-  const channel =
-    typeof globalThis.BroadcastChannel === 'function' ? new BroadcastChannel(channelName) : null;
+  let channel: BroadcastChannel | null = null;
 
-  if (channel) {
-    channel.onmessage = (messageEvent: MessageEvent<unknown>) => {
+  const ensureChannel = (): BroadcastChannel | null => {
+    if (channel) {
+      return channel;
+    }
+    if (typeof globalThis.BroadcastChannel !== 'function') {
+      return null;
+    }
+    const nextChannel = new BroadcastChannel(channelName);
+    nextChannel.onmessage = (messageEvent: MessageEvent<unknown>) => {
       const payload = messageEvent.data;
       if (!isValidBroadcastEvent(payload) || payload.senderTabId === tabId) {
         return;
@@ -99,7 +105,11 @@ export function createSessionCoordinator(
         listener(payload);
       }
     };
-  }
+    channel = nextChannel;
+    return channel;
+  };
+
+  ensureChannel();
 
   const runWithSessionLock = <T>(operation: () => Promise<T>): Promise<T> => {
     const locks = globalThis.navigator?.locks;
@@ -115,14 +125,16 @@ export function createSessionCoordinator(
   };
 
   const broadcast = (event: SessionBroadcastPayload) => {
-    if (!channel) {
+    const activeChannel = ensureChannel();
+    if (!activeChannel) {
       return;
     }
     const fullEvent = { ...event, senderTabId: tabId } as SessionBroadcastEvent;
-    channel.postMessage(fullEvent);
+    activeChannel.postMessage(fullEvent);
   };
 
   const subscribe = (listener: (event: SessionBroadcastEvent) => void): (() => void) => {
+    ensureChannel();
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
@@ -158,6 +170,7 @@ export function createSessionCoordinator(
     listeners.clear();
     if (channel) {
       channel.close();
+      channel = null;
     }
   };
 

@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -749,5 +750,34 @@ describe('AuthContext & session lifecycle (T035)', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('tạm thời không khả dụng');
     });
     expect(logoutCalled).toBe(2);
+  });
+
+  it('keeps BroadcastChannel active after React StrictMode remount', async () => {
+    const channelName = `test-strict-channel-${Date.now()}`;
+    const coord = createSessionCoordinator({ channelName });
+    const received: unknown[] = [];
+
+    function Probe() {
+      return <span>strict</span>;
+    }
+
+    render(
+      <StrictMode>
+        <AuthProvider coordinator={coord} skipInitialRestore>
+          <Probe />
+        </AuthProvider>
+      </StrictMode>,
+    );
+
+    const external = createSessionCoordinator({ channelName });
+    const unsub = external.subscribe((ev) => received.push(ev));
+    coord.broadcast({ type: 'SESSION_REVOKED', sessionId: SAMPLE_TOKEN_RESPONSE.session_id });
+
+    await waitFor(() => {
+      expect(received).toHaveLength(1);
+    });
+    unsub();
+    external.close();
+    coord.close();
   });
 });
