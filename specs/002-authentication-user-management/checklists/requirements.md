@@ -32,3 +32,5 @@
 ## Ghi chú
 
 Checklist ghi kết quả rà tài liệu. Mục xác minh SC để mở vì cần bằng chứng triển khai và kiểm thử. Đặc tả đã qua Clarify và sẵn sàng chuyển sang Plan.
+
+Đối chiếu 2026-12-05 cập nhật [ma trận T047](../tasks.md#đối-chiếu-nghiệm-thu-t047--2026-12-05). SC-001 có bằng chứng reload/refresh trên stack thật cho ba vai trò và đã được Independent Reviewer xác nhận tại T048. SC-007 có số đo tự động và chấp thuận chức năng; phép đo thủ công chưa thực hiện. Mục xác minh SC vẫn mở. Cleanup timer chờ operator kích hoạt và xác minh trên môi trường triển khai.
