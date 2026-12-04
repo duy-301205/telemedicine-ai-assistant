@@ -14,7 +14,7 @@ function requireAdminCredentials() {
 
 async function uiLogin(page: Page, email: string, password: string) {
   await page.goto('/login');
-  await enterEmail(email);
+  await page.getByLabel('Email').fill(email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
 }
