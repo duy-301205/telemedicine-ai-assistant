@@ -19,6 +19,18 @@ async function uiLogin(page: Page, email: string, password: string) {
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
 }
 
+async function uiLogout(page: Page) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (candidate) =>
+        candidate.url().endsWith('/api/auth/logout') && candidate.request().method() === 'POST',
+    ),
+    page.getByRole('button', { name: 'Đăng xuất' }).click(),
+  ]);
+  expect(response.status()).toBe(204);
+  await expect(page).toHaveURL(/\/login$/);
+}
+
 test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)', () => {
   test.beforeEach(() => {
     requireAdminCredentials();
@@ -147,8 +159,7 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await expect(page.locator('td', { hasText: 'PASSWORD_RESET' }).first()).toBeVisible();
 
     // Logout ADMIN
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
-    await expect(page).toHaveURL(/\/login$/);
+    await uiLogout(page);
 
     // 10. Onboard DOCTOR, test RBAC & deep links, and measure SC-007 (< 60s)
     await uiLogin(page, doctorEmail, SYNTHETIC_TEMP_PASSWORD);
@@ -177,8 +188,7 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await expect(page).toHaveURL(/\/access-denied$/);
 
     await page.goto('/');
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
-    await expect(page).toHaveURL(/\/login$/);
+    await uiLogout(page);
 
     // 11. Onboard STAFF, test RBAC & deep links, and measure SC-007 (< 60s)
     await uiLogin(page, staffEmail, SYNTHETIC_TEMP_PASSWORD);
@@ -202,8 +212,7 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     await page.goto('/admin/users');
     await expect(page).toHaveURL(/\/access-denied$/);
     await page.goto('/');
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
-    await expect(page).toHaveURL(/\/login$/);
+    await uiLogout(page);
 
     // 12. Second ADMIN self-reset clears local session and redirects to /login
     await uiLogin(page, secondAdminEmail, SYNTHETIC_TEMP_PASSWORD);
