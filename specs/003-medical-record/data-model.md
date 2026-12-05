@@ -17,6 +17,8 @@ Assignment và membership áp dụng [ma trận quyền](plan.md#resource-author
 
 Thiết kế revision kế tiếp dùng down_revision `0002_auth_user_management`. Upgrade tạo bảng ca → thành viên và tài liệu → kết quả. Không backfill dữ liệu Foundation. Kiểm upgrade từ DB sạch và từ head Authentication, xác nhận Alembic chỉ có một head. Downgrade đảo thứ tự và chỉ thử trên DB cô lập. Migration không đụng file. Nếu đã ghi audit action 003, downgrade phải dừng trước khi thu hẹp CHECK audit. Bảo toàn audit và dùng quy trình snapshot được duyệt nếu cần rollback có dữ liệu. Rollback demo có dữ liệu cần người dùng duyệt snapshot và khôi phục DB/volume cùng nhau.
 
+Revision 0003 cũng từ chối downgrade khi còn ca bệnh. Guard kiểm audit và ca trước khi bỏ bảng hoặc thu hẹp CHECK. Model 003 có metadata riêng, tham chiếu trực tiếp bảng User hiện có và dùng cùng engine PostgreSQL. Revision mở rộng CHECK audit. Việc phát sinh sự kiện nghiệp vụ và đồng bộ enum phía đọc thuộc T007.
+
 ## Nhất quán giữa file và database
 
 1. Xác thực và kiểm quyền upload trên ca trước khi đọc body. Giới hạn byte, kiểm PDF và ghi staging có tên riêng bằng thao tác tạo độc quyền. Dùng root cục bộ đã cấp quyền, staging cùng filesystem, không đi theo symlink/reparse point. Từ chối cấu hình root sai. Kiểm tra tên gốc để hiển thị an toàn.

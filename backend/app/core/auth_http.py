@@ -16,6 +16,7 @@ from app.core.auth_config import AuthConfigurationError, load_auth_config
 
 _MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
 _SESSION_PATHS = {"/api/auth/refresh", "/api/auth/logout"}
+_PROTECTED_PREFIXES = ("/api/auth", "/api/admin", "/api/medical-record")
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 _ERRORS = {
     "VALIDATION_ERROR": (422, "Invalid request."),
@@ -28,6 +29,7 @@ _ERRORS = {
     "USER_NOT_FOUND": (404, "Account not found."),
     "SESSION_CONTEXT_CHANGED": (409, "Session context changed."),
     "EMAIL_ALREADY_EXISTS": (409, "Email already exists."),
+    "CASE_TARGET_INELIGIBLE": (409, "Account is not eligible for this operation."),
     "LAST_ACTIVE_ADMIN": (409, "An active administrator is required."),
     "CURRENT_PASSWORD_INVALID": (400, "Current password is invalid."),
     "PASSWORD_WEAK": (422, "Password does not meet policy."),
@@ -47,8 +49,9 @@ _STATUS_CODES = {
 
 
 def _auth_path(path: str) -> bool:
-    return path in {"/api/auth", "/api/admin"} or path.startswith(
-        ("/api/auth/", "/api/admin/")
+    return any(
+        path == prefix or path.startswith(f"{prefix}/")
+        for prefix in _PROTECTED_PREFIXES
     )
 
 
