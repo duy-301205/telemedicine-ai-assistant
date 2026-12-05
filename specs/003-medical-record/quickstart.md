@@ -11,6 +11,17 @@ Hướng dẫn dự kiến áp dụng khi 003 đã triển khai. Dùng quy trìn
 5. API smoke: đăng nhập theo Authentication 002. Với mọi thao tác ghi, gửi Origin đúng cấu hình và `X-CSRF-Protection: 1`. Với bearer hợp lệ, tạo ca, gửi byte PDF với Content-Type và tên file theo contract, đọc PDF và so byte, đọc `not_started` rồi POST xử lý. Kiểm 201 khi lưu, 409 khi gửi lần hai, 401 khi thiếu bearer trên request hợp lệ, 403 khi thiếu CSRF và cùng 404 khi sai cặp ca–tài liệu hoặc ca ngoài quyền. Kiểm 200 toàn bộ PDF khi gửi Range và `Cache-Control: no-store` trên các nhánh lỗi/thành công. Giữ token ngoài lịch sử và log.
 6. Dùng hai DOCTOR, một STAFF và một ADMIN tổng hợp. STAFF lấy bác sĩ thứ nhất qua GET assignees rồi chọn làm bác sĩ phụ trách. Bác sĩ thứ hai chưa thấy ca và nhận 404 khi gọi trực tiếp. Bác sĩ phụ trách cấp quyền qua PUT membership và kiểm GET danh sách thành viên. Bác sĩ thứ hai đọc được metadata, PDF và trích xuất, nhưng thao tác cấp quyền bị 404. Bác sĩ phụ trách DELETE membership, gọi lại DELETE vẫn 204, và yêu cầu tiếp theo của bác sĩ thứ hai không trả dữ liệu. Kiểm tương tự với tài khoản bị khóa, ADMIN và ca ngoài quyền. Dùng GET member-candidates trước khi cấp quyền. Kiểm dữ liệu tối thiểu, cursor, lọc ADMIN/tài khoản khóa và đích mất điều kiện giữa lookup và thao tác ghi. Kiểm phiên cũ sau khóa/đổi role, khôi phục bằng phiên mới và việc mở khóa sau khi thành viên đã bị thu hồi.
 
+### T028 — User Acceptance
+
+Khởi động PostgreSQL, Backend và Frontend theo các bước trên. Dùng ADMIN tổng hợp để tạo tài khoản DOCTOR và STAFF rồi đăng nhập riêng từng role.
+
+1. Tạo ca bằng DOCTOR. Tạo ca khác bằng STAFF và chọn DOCTOR đang hoạt động làm bác sĩ phụ trách. Tải lại để đối chiếu danh sách, mã ca và metadata (FR-001, SC-001).
+2. Bác sĩ phụ trách cấp rồi thu hồi quyền cho thành viên. Kiểm request mới bị từ chối sau thu hồi và ADMIN bị từ chối khi mở URL trực tiếp (FR-004, SC-003).
+3. Upload [PDF hai trang](../../backend/app/modules/extraction/fixtures/synthetic_case_primary.pdf) và [PDF xoay/CropBox](../../backend/app/modules/extraction/fixtures/synthetic_case_rotated_crop.pdf) vào hai ca riêng. Xem lại PDF và thử upload lần hai (FR-002, FR-003, FR-005, SC-002).
+4. Mở chi tiết để chạy Mock Extraction. Kiểm nhãn và năm nhóm, rồi chọn citation để đối chiếu vùng nguồn, đổi zoom, resize và chuyển ca (FR-006–FR-008, SC-004).
+5. Upload một PDF tổng hợp hợp lệ ngoài manifest. Kiểm PDF vẫn xem được và kết quả báo không hỗ trợ. Khi có lỗi tạm thời, thử lại (FR-009, FR-010, SC-005, SC-006).
+6. Xác nhận chỉ có dữ liệu tổng hợp và kết quả ghi nhãn Mock AI (FR-011, SC-007). Ghi revision và kết quả quan sát tại T028. Ma trận bên dưới truy vết kiểm thử tự động. Người dùng xác nhận nghiệm thu riêng.
+
 ## Ma trận nghiệm thu
 
 | FR / SC | pytest | Vitest | Playwright / review |

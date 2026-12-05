@@ -1,3 +1,4 @@
+import os
 import stat
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,6 +43,8 @@ def test_local_storage_refuses_links(tmp_path, monkeypatch):
     try:
         destination.symlink_to(original)
     except OSError:
+        if os.name == "posix":
+            raise
         # Exercise the Windows reparse branch without requiring symlink privilege.
         lstat = Path.lstat
 
@@ -54,6 +57,8 @@ def test_local_storage_refuses_links(tmp_path, monkeypatch):
             return lstat(path)
 
         monkeypatch.setattr(Path, "lstat", reparse_stat)
+    else:
+        assert destination.is_symlink()
     with pytest.raises(HTTPException) as denied:
         storage.read(key, len(b"private"))
     assert denied.value.detail == "STORAGE_UNAVAILABLE"
