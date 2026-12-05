@@ -7,6 +7,7 @@ from fastapi.exception_handlers import (
     request_validation_exception_handler,
 )
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
@@ -16,6 +17,8 @@ from app.core.auth_config import AuthConfigurationError, load_auth_config
 
 _MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
 _SESSION_PATHS = {"/api/auth/refresh", "/api/auth/logout"}
+_MEDICAL_PREFIX = "/api/medical-record"
+_PROTECTED_PREFIXES = ("/api/auth", "/api/admin", _MEDICAL_PREFIX)
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 _ERRORS = {
     "VALIDATION_ERROR": (422, "Invalid request."),
@@ -28,12 +31,24 @@ _ERRORS = {
     "USER_NOT_FOUND": (404, "Account not found."),
     "SESSION_CONTEXT_CHANGED": (409, "Session context changed."),
     "EMAIL_ALREADY_EXISTS": (409, "Email already exists."),
+    "CASE_TARGET_INELIGIBLE": (409, "Account is not eligible for this operation."),
+    "DOCUMENT_ALREADY_EXISTS": (409, "This case already has a document."),
+    "INVALID_FILENAME": (400, "Invalid filename."),
+    "PDF_TOO_LARGE": (413, "The PDF is too large."),
+    "UNSUPPORTED_MEDIA_TYPE": (415, "Expected an uncompressed PDF."),
+    "INVALID_PDF": (422, "Invalid PDF."),
+    "ENCRYPTED_PDF": (422, "Encrypted PDFs are not accepted."),
+    "INVALID_PAGE_COUNT": (422, "The PDF must have one or two pages."),
+    "STORAGE_UNAVAILABLE": (503, "Document storage is unavailable."),
+    "EXTRACTION_UNAVAILABLE": (503, "Extraction service is unavailable."),
+    "INVALID_EXTRACTION": (500, "Extraction result is invalid."),
     "LAST_ACTIVE_ADMIN": (409, "An active administrator is required."),
     "CURRENT_PASSWORD_INVALID": (400, "Current password is invalid."),
     "PASSWORD_WEAK": (422, "Password does not meet policy."),
     "LOGIN_BODY_TOO_LARGE": (413, "Request body is too large."),
     "LOGIN_RATE_LIMITED": (429, "Try again later."),
     "SERVICE_UNAVAILABLE": (503, "Service is unavailable."),
+    "INTERNAL_ERROR": (500, "Internal server error."),
     "NOT_FOUND": (404, "Resource not found."),
     "METHOD_NOT_ALLOWED": (405, "Method not allowed."),
 }
@@ -47,8 +62,9 @@ _STATUS_CODES = {
 
 
 def _auth_path(path: str) -> bool:
-    return path in {"/api/auth", "/api/admin"} or path.startswith(
-        ("/api/auth/", "/api/admin/")
+    return any(
+        path == prefix or path.startswith(f"{prefix}/")
+        for prefix in _PROTECTED_PREFIXES
     )
 
 
@@ -124,14 +140,20 @@ class AuthHTTPMiddleware:
             if started:
                 raise
             await _safe_http_error(error)(scope, receive, no_store)
-        except AuthConfigurationError:
+        except (AuthConfigurationError, SQLAlchemyError):
             if started:
                 raise
             await auth_error("SERVICE_UNAVAILABLE")(scope, receive, no_store)
         except Exception:
             if started:
                 raise RuntimeError("Auth response interrupted") from None
-            await auth_error("SERVICE_UNAVAILABLE")(scope, receive, no_store)
+            path = scope["path"]
+            code = (
+                "INTERNAL_ERROR"
+                if path == _MEDICAL_PREFIX or path.startswith(f"{_MEDICAL_PREFIX}/")
+                else "SERVICE_UNAVAILABLE"
+            )
+            await auth_error(code)(scope, receive, no_store)
 
 
 def _safe_http_error(error: HTTPException) -> JSONResponse:

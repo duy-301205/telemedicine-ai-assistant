@@ -29,6 +29,9 @@ ACTIONS = frozenset(
         "USER_LOCKED",
         "USER_UNLOCKED",
         "ACCESS_DENIED",
+        "CASE_CREATED",
+        "CASE_ACCESS_GRANTED",
+        "CASE_ACCESS_REVOKED",
     }
 )
 OUTCOMES = frozenset({"SUCCESS", "FAILURE", "DENIED"})

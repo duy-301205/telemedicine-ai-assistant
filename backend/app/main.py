@@ -12,6 +12,9 @@ from app.core.config import load_database_url
 from app.db.probe import create_database_engine
 from app.modules.audit.router import router as audit_router
 from app.modules.authentication.router import router as auth_router
+from app.modules.cases.router import router as cases_router
+from app.modules.documents.router import router as documents_router
+from app.modules.extraction.router import router as extraction_router
 from app.modules.readiness.router import router
 from app.modules.users.router import router as users_router
 
@@ -59,6 +62,9 @@ def create_app(*, enable_auth: bool = False) -> FastAPI:
         application.include_router(auth_router)
         application.include_router(users_router)
         application.include_router(audit_router)
+        application.include_router(cases_router)
+        application.include_router(documents_router)
+        application.include_router(extraction_router)
         install_auth_openapi(application)
     return application
 

@@ -10,7 +10,7 @@ CONTRACT = (
     Path(__file__).resolve().parents[2]
     / "specs/002-authentication-user-management/contracts/authentication.openapi.json"
 )
-APPROVED_SHA = "1c08c46bcb49e6b2f19de67d1c96e086955628a30cd646118da6049e0ec107b1"
+APPROVED_SHA = "fdcc84b60f3063004caf07d769fa4153760470cf9f2c1370ff77c3f8cdc468b4"
 
 
 def _normal(value, document):

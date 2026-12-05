@@ -1,0 +1,39 @@
+{
+  "version": "1.0",
+  "content_sha256": "845f6a9063bc186e7befe8e231ed5a476c2217a2ace7fdd5f2ed8318fd0f1682",
+  "groups": {
+    "symptoms": [
+      {
+        "value": "Sot nhe 38.0 C",
+        "citation": {
+          "page": 1,
+          "rect": {
+            "left": 0.8,
+            "top": 0.0731,
+            "right": 0.825,
+            "bottom": 0.4808
+          },
+          "source_text": "Trieu chung: Sot nhe 38.0 C"
+        }
+      }
+    ],
+    "medical_history": [],
+    "medications": [],
+    "allergies": [
+      {
+        "value": "Penicillin - phat ban",
+        "citation": {
+          "page": 1,
+          "rect": {
+            "left": 0.8833,
+            "top": 0.0731,
+            "right": 0.9083,
+            "bottom": 0.5192
+          },
+          "source_text": "Di ung: Penicillin - phat ban"
+        }
+      }
+    ],
+    "test_times": []
+  }
+}

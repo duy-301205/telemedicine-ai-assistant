@@ -1,0 +1,294 @@
+import { expect, test, type Page } from '@playwright/test';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, '../..');
+const PRIMARY_PDF = path.join(
+  REPO_ROOT,
+  'backend/app/modules/extraction/fixtures/synthetic_case_primary.pdf',
+);
+const ROTATED_PDF = path.join(
+  REPO_ROOT,
+  'backend/app/modules/extraction/fixtures/synthetic_case_rotated_crop.pdf',
+);
+
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL ?? '';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD ?? '';
+const TEMP_PASSWORD = process.env.E2E_SYNTHETIC_TEMP_PASSWORD ?? 'Temp-MedRec-Pass-99!';
+const USER_PASSWORD = process.env.E2E_SYNTHETIC_NEW_PASSWORD ?? 'Final-MedRec-Pass-99!';
+
+function requireAdminCredentials() {
+  test.skip(
+    !ADMIN_EMAIL || !ADMIN_PASSWORD,
+    'Set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD for real-stack medical record E2E',
+  );
+}
+
+/** Build a minimal valid 1-page PDF not present in the Mock AI fixture manifest. */
+function buildNonFixturePdf(): Buffer {
+  const streamContent = 'BT\n/F1 12 Tf\n72 720 Tm (Synthetic Non-Fixture PDF) Tj\nET\n';
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    `5 0 obj\n<< /Length ${Buffer.byteLength(streamContent, 'ascii')} >>\nstream\n${streamContent}endstream\nendobj\n`,
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'ascii'));
+    pdf += obj;
+  }
+  const xrefPos = Buffer.byteLength(pdf, 'ascii');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  return Buffer.from(pdf, 'ascii');
+}
+
+async function uiLogin(page: Page, email: string, password: string) {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(email);
+  await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(password);
+  await page.getByRole('button', { name: 'Đăng nhập' }).click();
+}
+
+async function uiLogout(page: Page) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (candidate) =>
+        candidate.url().endsWith('/api/auth/logout') && candidate.request().method() === 'POST',
+    ),
+    page.getByRole('button', { name: 'Đăng xuất' }).click(),
+  ]);
+  expect(response.status()).toBe(204);
+  await expect(page).toHaveURL(/\/login$/);
+}
+
+async function createAndOnboardUser(
+  page: Page,
+  email: string,
+  displayName: string,
+  role: 'DOCTOR' | 'STAFF',
+) {
+  await page.goto('/admin/users/new');
+  const emailField = page.getByRole('textbox', { name: 'Email', exact: true });
+  await emailField.fill(email);
+  await page.getByLabel('Tên hiển thị').fill(displayName);
+  await page.getByLabel('Vai trò').selectOption(role);
+  await page.getByLabel('Mật khẩu tạm thời (8–128 ký tự)', { exact: true }).fill(TEMP_PASSWORD);
+  await page.getByRole('button', { name: 'Tạo tài khoản', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/[0-9a-f-]+$/);
+}
+
+async function completeFirstLoginPasswordChange(page: Page, email: string) {
+  await uiLogin(page, email, TEMP_PASSWORD);
+  await expect(page).toHaveURL(/\/account\/change-required$/);
+  await page.getByLabel('Mật khẩu hiện tại', { exact: true }).fill(TEMP_PASSWORD);
+  await page.getByLabel('Mật khẩu mới (8–128 ký tự)', { exact: true }).fill(USER_PASSWORD);
+  await page.getByLabel('Xác nhận mật khẩu mới', { exact: true }).fill(USER_PASSWORD);
+  await page.getByRole('button', { name: 'Cập nhật mật khẩu' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+}
+
+test.describe('Feature 003 medical record E2E (Real Stack)', () => {
+  test.beforeEach(() => {
+    requireAdminCredentials();
+  });
+
+  test('executes full medical record case lifecycle, private PDF upload, Mock AI citations, rotation/crop, and authorization revocation', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const suffix = Date.now();
+    const doctorAEmail = `doc.a.${suffix}@example.com`;
+    const doctorBEmail = `doc.b.${suffix}@example.com`;
+    const staffEmail = `staff.${suffix}@example.com`;
+
+    // 1. ADMIN creates synthetic accounts and is denied clinical routes.
+    await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('link', { name: 'Hồ sơ bệnh án' })).toHaveCount(0);
+
+    await page.goto('/medical-record/cases');
+    await expect(page).toHaveURL(/\/access-denied$/);
+
+    await createAndOnboardUser(page, doctorAEmail, `BS. Alpha ${suffix}`, 'DOCTOR');
+    await createAndOnboardUser(page, doctorBEmail, `BS. Beta ${suffix}`, 'DOCTOR');
+    await createAndOnboardUser(page, staffEmail, `NV. Gamma ${suffix}`, 'STAFF');
+    await uiLogout(page);
+
+    // Activate all three clinical accounts via mandatory password change.
+    await completeFirstLoginPasswordChange(page, doctorAEmail);
+    await completeFirstLoginPasswordChange(page, doctorBEmail);
+    await completeFirstLoginPasswordChange(page, staffEmail);
+
+    // 2. DOCTOR A creates Case 1, uploads primary PDF, verifies 5 groups, citations, zoom, resize, and grants DOCTOR B.
+    await uiLogin(page, doctorAEmail, USER_PASSWORD);
+    await expect(page).toHaveURL(/\/$/);
+    await page.getByRole('link', { name: 'Hồ sơ bệnh án' }).first().click();
+    await expect(page).toHaveURL(/\/medical-record\/cases$/);
+
+    await page.getByRole('button', { name: 'Tạo ca bệnh mới' }).click();
+    await expect(page).toHaveURL(/\/medical-record\/cases\/[0-9a-f-]+$/);
+    const case1Url = page.url();
+    const case1Id = case1Url.split('/').pop()!;
+
+    // Reload and confirm case persistence in list and detail.
+    await page.getByRole('link', { name: 'Danh sách ca' }).click();
+    await expect(page).toHaveURL(/\/medical-record\/cases$/);
+    await page.reload();
+    await expect(page.getByRole('link', { name: case1Id })).toBeVisible();
+    await page.getByRole('link', { name: case1Id }).click();
+    await expect(page).toHaveURL(case1Url);
+
+    // Upload primary 2-page PDF.
+    await page.locator('#medical-pdf-input').setInputFiles(PRIMARY_PDF);
+    await page.getByRole('button', { name: 'Tải lên PDF' }).click();
+
+    await expect(page.getByText('Đã có hồ sơ PDF')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('canvas.tm-pdf-canvas')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Mock AI', { exact: true })).toBeVisible();
+
+    // Verify 5 groups in exact order and missing group semantics.
+    const groupHeadings = await page.getByRole('heading', { level: 3 }).allTextContents();
+    expect(groupHeadings).toEqual([
+      'Triệu chứng',
+      'Tiền sử',
+      'Thuốc',
+      'Dị ứng',
+      'Thời điểm xét nghiệm',
+    ]);
+    await expect(page.getByText('Chưa có dữ liệu')).toBeVisible();
+
+    // Verify private storage: public root never serves application/pdf and unauthenticated API returns 401.
+    const publicPdfCheck = await page.request.get('/nonexistent-private.pdf');
+    expect(publicPdfCheck.headers()['content-type'] ?? '').not.toContain('application/pdf');
+    const unauthApiCheck = await page.request.get(`/api/medical-record/cases/${case1Id}`);
+    expect(unauthApiCheck.status()).toBe(401);
+
+    // Click Page 1 citation and verify bounding box inside canvas.
+    await page.getByRole('button', { name: 'Trang 1 — Xem nguồn' }).first().click();
+    const highlight = page.getByTestId('pdf-citation-highlight');
+    await expect(highlight).toBeVisible();
+    const box1 = await highlight.boundingBox();
+    const canvas1 = await page.locator('canvas.tm-pdf-canvas').boundingBox();
+    expect(box1).not.toBeNull();
+    expect(canvas1).not.toBeNull();
+    expect(box1!.width).toBeGreaterThan(50);
+    expect(box1!.height).toBeGreaterThan(8);
+    expect(box1!.x).toBeGreaterThanOrEqual(canvas1!.x - 1);
+    expect(box1!.x + box1!.width).toBeLessThanOrEqual(canvas1!.x + canvas1!.width + 2);
+
+    // Click Page 2 citation -> switches to page 2 -> zoom in -> resize -> scales proportionally.
+    await page.getByRole('button', { name: 'Trang 2 — Xem nguồn' }).first().click();
+    await expect(page.getByText('Trang 2 / 2')).toBeVisible();
+    await expect(highlight).toBeVisible();
+    const box2Before = await highlight.boundingBox();
+    expect(box2Before).not.toBeNull();
+
+    await page.getByRole('button', { name: 'Phóng to' }).click();
+    await expect(page.getByText('130%')).toBeVisible();
+    await page.setViewportSize({ width: 900, height: 850 });
+    await expect(highlight).toBeVisible();
+    const box2After = await highlight.boundingBox();
+    expect(box2After).not.toBeNull();
+    expect(box2After!.width).toBeGreaterThan(box2Before!.width * 1.1);
+    await page.setViewportSize({ width: 1280, height: 900 });
+
+    // Grant membership to DOCTOR B.
+    const candidateSelect = page.locator('#case-member-candidate-select');
+    const betaOption = candidateSelect.locator('option', { hasText: `BS. Beta ${suffix}` });
+    const betaId = await betaOption.getAttribute('value');
+    expect(betaId).toBeTruthy();
+    await candidateSelect.selectOption(betaId!);
+    await page.getByRole('button', { name: 'Cấp quyền' }).click();
+    await expect(page.getByText(betaId!)).toBeVisible();
+    await uiLogout(page);
+
+    // 3. DOCTOR B accesses granted Case 1 (read-only membership, cannot manage access).
+    await uiLogin(page, doctorBEmail, USER_PASSWORD);
+    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    await page.goto(case1Url);
+    await expect(page.locator('canvas.tm-pdf-canvas')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Thành viên được cấp quyền')).toHaveCount(0);
+    await uiLogout(page);
+
+    // 4. DOCTOR A revokes DOCTOR B, and DOCTOR B is denied on subsequent request.
+    await uiLogin(page, doctorAEmail, USER_PASSWORD);
+    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    await page.goto(case1Url);
+    await expect(page.getByText(betaId!)).toBeVisible();
+    await page.getByRole('button', { name: 'Thu hồi' }).click();
+    await expect(page.getByText('Chưa có thành viên bổ sung')).toBeVisible();
+    await uiLogout(page);
+
+    await uiLogin(page, doctorBEmail, USER_PASSWORD);
+    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    await page.goto(case1Url);
+    await expect(
+      page.getByText('Không tìm thấy ca hoặc bạn không có quyền truy cập.'),
+    ).toBeVisible();
+    await expect(page.locator('canvas.tm-pdf-canvas')).toHaveCount(0);
+    await uiLogout(page);
+
+    // 5. STAFF creates Case 2 with Rotate=90/CropBox fixture and Case 3 with non-fixture PDF.
+    await uiLogin(page, staffEmail, USER_PASSWORD);
+    await page.getByRole('link', { name: 'Hồ sơ bệnh án' }).first().click();
+    await expect(page).toHaveURL(/\/medical-record\/cases$/);
+
+    const assigneeSelect = page.locator('#responsible-doctor-select');
+    const alphaOption = assigneeSelect.locator('option', { hasText: `BS. Alpha ${suffix}` });
+    const alphaId = await alphaOption.getAttribute('value');
+    expect(alphaId).toBeTruthy();
+    await assigneeSelect.selectOption(alphaId!);
+    await page.getByRole('button', { name: 'Tạo ca bệnh mới' }).click();
+    await expect(page).toHaveURL(/\/medical-record\/cases\/[0-9a-f-]+$/);
+    const case2Url = page.url();
+
+    await page.locator('#medical-pdf-input').setInputFiles(ROTATED_PDF);
+    await page.getByRole('button', { name: 'Tải lên PDF' }).click();
+    await expect(page.locator('canvas.tm-pdf-canvas')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Penicillin - phat ban', { exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Click allergies citation on Rotate=90 + CropBox page -> vertical highlight (height > width).
+    await page.getByRole('button', { name: 'Trang 1 — Xem nguồn' }).last().click();
+    await expect(highlight).toBeVisible();
+    const rotBox = await highlight.boundingBox();
+    const rotCanvas = await page.locator('canvas.tm-pdf-canvas').boundingBox();
+    expect(rotBox).not.toBeNull();
+    expect(rotCanvas).not.toBeNull();
+    expect(rotBox!.height).toBeGreaterThan(rotBox!.width);
+    expect(rotBox!.x).toBeGreaterThanOrEqual(rotCanvas!.x - 1);
+    expect(rotBox!.x + rotBox!.width).toBeLessThanOrEqual(rotCanvas!.x + rotCanvas!.width + 2);
+
+    // Switch to new Case 3 -> no stale highlight or canvas, upload non-fixture PDF -> no_fixture.
+    await page.getByRole('link', { name: 'Danh sách ca' }).click();
+    await expect(page).toHaveURL(/\/medical-record\/cases$/);
+    await assigneeSelect.selectOption(alphaId!);
+    await page.getByRole('button', { name: 'Tạo ca bệnh mới' }).click();
+    await expect(page).toHaveURL(
+      (u) => /\/medical-record\/cases\/[0-9a-f-]+$/.test(u.href) && u.href !== case2Url,
+    );
+    await expect(highlight).toHaveCount(0);
+
+    await page.locator('#medical-pdf-input').setInputFiles({
+      name: 'unknown_synthetic.pdf',
+      mimeType: 'application/pdf',
+      buffer: buildNonFixturePdf(),
+    });
+    await page.getByRole('button', { name: 'Tải lên PDF' }).click();
+    await expect(page.locator('canvas.tm-pdf-canvas')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Không có dữ liệu Mock AI cho hồ sơ này')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText('Chưa có dữ liệu')).toHaveCount(5);
+    await expect(page.getByRole('button', { name: /Xem nguồn/ })).toHaveCount(0);
+  });
+});

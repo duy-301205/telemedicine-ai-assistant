@@ -19,7 +19,7 @@ export default defineConfig({
     },
     {
       name: 'chromium',
-      testMatch: ['**/authentication.spec.ts', '**/admin.spec.ts'],
+      testMatch: ['**/authentication.spec.ts', '**/admin.spec.ts', '**/medical-record.spec.ts'],
       dependencies: ['admin-onboarding'],
       use: { ...devices['Desktop Chrome'] },
     },

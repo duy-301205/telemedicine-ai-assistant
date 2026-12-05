@@ -1,0 +1,73 @@
+{
+  "page_out_of_range": {
+    "symptoms": [
+      {
+        "value": "Ho",
+        "citation": {
+          "page": 3,
+          "rect": {"left": 0.1, "top": 0.1, "right": 0.5, "bottom": 0.2},
+          "source_text": "Trieu chung: Ho khan keo dai 5 ngay"
+        }
+      }
+    ],
+    "medical_history": [],
+    "medications": [],
+    "allergies": [],
+    "test_times": []
+  },
+  "rect_inverted": {
+    "symptoms": [
+      {
+        "value": "Ho",
+        "citation": {
+          "page": 1,
+          "rect": {"left": 0.6, "top": 0.1, "right": 0.5, "bottom": 0.2},
+          "source_text": "Trieu chung: Ho khan keo dai 5 ngay"
+        }
+      }
+    ],
+    "medical_history": [],
+    "medications": [],
+    "allergies": [],
+    "test_times": []
+  },
+  "source_text_mismatch": {
+    "symptoms": [
+      {
+        "value": "Ho",
+        "citation": {
+          "page": 1,
+          "rect": {"left": 0.1, "top": 0.1, "right": 0.5, "bottom": 0.2},
+          "source_text": "Text that does not exist in this synthetic PDF"
+        }
+      }
+    ],
+    "medical_history": [],
+    "medications": [],
+    "allergies": [],
+    "test_times": []
+  },
+  "wrong_document_id": {
+    "symptoms": [
+      {
+        "value": "Ho",
+        "citation": {
+          "document_id": "00000000-0000-0000-0000-000000000001",
+          "page": 1,
+          "rect": {"left": 0.1, "top": 0.1, "right": 0.5, "bottom": 0.2},
+          "source_text": "Trieu chung: Ho khan keo dai 5 ngay"
+        }
+      }
+    ],
+    "medical_history": [],
+    "medications": [],
+    "allergies": [],
+    "test_times": []
+  },
+  "missing_group_key": {
+    "symptoms": [],
+    "medical_history": [],
+    "medications": [],
+    "allergies": []
+  }
+}

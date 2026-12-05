@@ -58,7 +58,10 @@ export type AuditAction =
   | 'ROLE_CHANGED'
   | 'USER_LOCKED'
   | 'USER_UNLOCKED'
-  | 'ACCESS_DENIED';
+  | 'ACCESS_DENIED'
+  | 'CASE_CREATED'
+  | 'CASE_ACCESS_GRANTED'
+  | 'CASE_ACCESS_REVOKED';
 
 export type AuditOutcome = 'SUCCESS' | 'FAILURE' | 'DENIED';
 

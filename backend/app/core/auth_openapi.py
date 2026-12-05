@@ -15,6 +15,28 @@ _CONFLICTS = {
     "createUser": "EMAIL_ALREADY_EXISTS",
     "updateUser": "LAST_ACTIVE_ADMIN",
     "lockUser": "LAST_ACTIVE_ADMIN",
+    "createCase": "CASE_TARGET_INELIGIBLE",
+    "grantCaseAccess": "CASE_TARGET_INELIGIBLE",
+    "revokeCaseAccess": "CASE_TARGET_INELIGIBLE",
+}
+_CASE_OPERATIONS = {
+    "listCases",
+    "createCase",
+    "getCase",
+    "listCaseMembers",
+    "grantCaseAccess",
+    "revokeCaseAccess",
+    "listCaseAssignees",
+    "listCaseMemberCandidates",
+}
+_DOCUMENT_OPERATIONS = {"uploadDocument", "readDocumentContent"}
+_EXTRACTION_OPERATIONS = {"getExtraction", "processExtraction"}
+_UPLOAD_ERRORS = {
+    "400": ("VALIDATION_ERROR", "INVALID_FILENAME"),
+    "409": ("DOCUMENT_ALREADY_EXISTS",),
+    "413": ("PDF_TOO_LARGE",),
+    "415": ("UNSUPPORTED_MEDIA_TYPE",),
+    "422": ("INVALID_PDF", "ENCRYPTED_PDF", "INVALID_PAGE_COUNT"),
 }
 _HEADERS = {
     "NoStore": {"required": True, "schema": {"type": "string", "const": "no-store"}},
@@ -47,6 +69,18 @@ def _parameter(name: str, *, required: bool = False, **schema):
 
 
 def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
+    if operation == "uploadDocument" and status in _UPLOAD_ERRORS:
+        return _UPLOAD_ERRORS[status]
+    if operation in _DOCUMENT_OPERATIONS and status == "503":
+        return ("SERVICE_UNAVAILABLE", "STORAGE_UNAVAILABLE")
+    if operation == "processExtraction" and status == "500":
+        return ("INTERNAL_ERROR", "INVALID_EXTRACTION")
+    if operation == "processExtraction" and status == "503":
+        return (
+            "SERVICE_UNAVAILABLE",
+            "STORAGE_UNAVAILABLE",
+            "EXTRACTION_UNAVAILABLE",
+        )
     if status == "401":
         return (
             {
@@ -67,12 +101,18 @@ def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
             if operation in _PASSWORD_WRITES
             else ("VALIDATION_ERROR",)
         )
+    if (
+        operation in (_CASE_OPERATIONS | _DOCUMENT_OPERATIONS | _EXTRACTION_OPERATIONS)
+        and status == "404"
+    ):
+        return ("NOT_FOUND",)
     return (
         {
             "400": "CURRENT_PASSWORD_INVALID",
             "404": "USER_NOT_FOUND",
             "413": "LOGIN_BODY_TOO_LARGE",
             "429": "LOGIN_RATE_LIMITED",
+            "500": "INTERNAL_ERROR",
             "503": "SERVICE_UNAVAILABLE",
         }[status],
     )
@@ -132,10 +172,16 @@ def install_auth_openapi(app: FastAPI) -> None:
         document = generate()
         document["components"].setdefault("headers", {}).update(_HEADERS)
         for path, operations in document["paths"].items():
-            if path.startswith(("/api/auth/", "/api/admin/")):
-                for method in ("get", "post", "patch"):
-                    if method in operations:
-                        _describe_operation(method, operations[method])
+            for method in ("get", "post", "patch", "put", "delete"):
+                operation = operations.get(method)
+                if operation and (
+                    path.startswith(("/api/auth/", "/api/admin/"))
+                    or operation["operationId"]
+                    in (
+                        _CASE_OPERATIONS | _DOCUMENT_OPERATIONS | _EXTRACTION_OPERATIONS
+                    )
+                ):
+                    _describe_operation(method, operation)
         return document
 
     app.openapi = openapi

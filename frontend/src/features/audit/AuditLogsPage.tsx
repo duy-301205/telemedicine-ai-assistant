@@ -73,6 +73,9 @@ const AUDIT_ACTIONS: readonly AuditAction[] = [
   'USER_LOCKED',
   'USER_UNLOCKED',
   'ACCESS_DENIED',
+  'CASE_CREATED',
+  'CASE_ACCESS_GRANTED',
+  'CASE_ACCESS_REVOKED',
 ];
 
 export function AuditLogsPage() {
