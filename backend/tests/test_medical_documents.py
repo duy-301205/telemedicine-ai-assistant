@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException
 
 from app.db.medical_record_models import MedicalDocument
 from app.modules.documents import service
-from app.modules.documents.storage import MAX_PDF_BYTES, PrivateStorage
+from app.modules.documents.storage import MAX_PDF_BYTES
 from tests.auth_fixtures import expect, simultaneous
 from tests.test_case_authorization import (
     auth_clock,
@@ -124,7 +124,12 @@ def test_invalid_pdfs_and_headers_rejected_without_leaking_storage(scenario, roo
         (good, {"X-Original-Filename": "a%5Cb.pdf"}, 400, "INVALID_FILENAME"),
         (good, {"X-Original-Filename": "bad%ZZ.pdf"}, 400, "INVALID_FILENAME"),
         (good, {"X-Original-Filename": "a" * 256}, 400, "INVALID_FILENAME"),
-        (good, {"Content-Type": "application/octet-stream"}, 415, "UNSUPPORTED_MEDIA_TYPE"),
+        (
+            good,
+            {"Content-Type": "application/octet-stream"},
+            415,
+            "UNSUPPORTED_MEDIA_TYPE",
+        ),
         (good, {"Content-Encoding": "deflate"}, 415, "UNSUPPORTED_MEDIA_TYPE"),
     ]
     for body, headers, status, code in cases:
@@ -136,6 +141,7 @@ def test_invalid_pdfs_and_headers_rejected_without_leaking_storage(scenario, roo
 
     # Non-numeric Content-Length is also rejected by upload_headers directly.
     from starlette.datastructures import Headers
+
     from app.modules.documents.validation import upload_headers
 
     with pytest.raises(HTTPException) as bad_len:
@@ -148,7 +154,9 @@ def test_invalid_pdfs_and_headers_rejected_without_leaking_storage(scenario, roo
                 }
             )
         )
-    assert bad_len.value.status_code == 400 and bad_len.value.detail == "VALIDATION_ERROR"
+    assert (
+        bad_len.value.status_code == 400 and bad_len.value.detail == "VALIDATION_ERROR"
+    )
 
 
 def test_same_filename_isolated_across_cases_and_409_preserves_original(scenario, root):
@@ -173,12 +181,8 @@ def test_same_filename_isolated_across_cases_and_409_preserves_original(scenario
         409,
         "DOCUMENT_ALREADY_EXISTS",
     )
-    assert (
-        expect(send("owner", "GET", res_a.headers["Location"]), 200).content == pdf_a
-    )
-    assert (
-        expect(send("owner", "GET", res_b.headers["Location"]), 200).content == pdf_b
-    )
+    assert expect(send("owner", "GET", res_a.headers["Location"]), 200).content == pdf_a
+    assert expect(send("owner", "GET", res_b.headers["Location"]), 200).content == pdf_b
     assert expect(send("owner", "GET", case_a), 200).json()["document"] == meta_a
 
 
@@ -270,8 +274,14 @@ def test_cross_case_admin_and_revoke_during_upload_commit(scenario, root):
     url_a = f"{case_a}/documents/{doc_a['id']}/content"
 
     # Cross-case document ID, unknown IDs, ADMIN, and non-member DOCTOR/STAFF.
-    expect(send("owner", "GET", f"{case_b}/documents/{doc_a['id']}/content"), 404, "NOT_FOUND")
-    expect(send("owner", "GET", f"{case_a}/documents/{uuid4()}/content"), 404, "NOT_FOUND")
+    expect(
+        send("owner", "GET", f"{case_b}/documents/{doc_a['id']}/content"),
+        404,
+        "NOT_FOUND",
+    )
+    expect(
+        send("owner", "GET", f"{case_a}/documents/{uuid4()}/content"), 404, "NOT_FOUND"
+    )
     expect(send("admin", "GET", url_a), 404, "NOT_FOUND")
     expect(_upload(send, case_b, content_a, actor="admin"), 404, "NOT_FOUND")
     expect(send("doctor", "GET", url_a), 404, "NOT_FOUND")
