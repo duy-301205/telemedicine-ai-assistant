@@ -118,7 +118,14 @@
 - F-003 CLOSED. E2E thành công với private storage được tạo tại RUNNER_TEMP, quyền 700, kiểm hard link trước Bootstrap/Backend và cleanup sau khi dừng Backend. F-001, F-002 và F-004 đã được Reviewer đóng; phạm vi sửa sau review là CI, test và tài liệu. Lượt CI đầu 47535277713 dừng Backend tại Ruff do import thừa, import order và formatting trong test tài liệu. Đã sửa không đổi assertion, dùng số liệu chỉ từ lượt CI cuối.
 - T025–T027 hoàn thành. T028 là quyết định nghiệm thu của người dùng theo [Quickstart](quickstart.md#t028--user-acceptance). Bằng chứng là Web/Mock, chưa đo KPI MT1 hoặc đánh giá lâm sàng.
 
-- [ ] T028 **Người dùng** — Nghiệm thu và checkpoint PR với bằng chứng chuẩn bị bởi Codex tại `specs/003-medical-record/quickstart.md`, `specs/003-medical-record/tasks.md`. **Phụ thuộc** — T027. **Nghiệm thu/kiểm tra** — Đối chiếu từng SC và revision CI, ghi phê duyệt riêng với quyết định merge, ghi SHA merge sau khi có xác nhận. Bằng chứng Web/Mock không dùng làm kết quả đo MT1.
+- [X] T028 **Người dùng** — Nghiệm thu và checkpoint PR với bằng chứng chuẩn bị bởi Codex tại `specs/003-medical-record/quickstart.md`, `specs/003-medical-record/tasks.md`. **Phụ thuộc** — T027. **Nghiệm thu/kiểm tra** — Đối chiếu từng SC và revision CI, ghi phê duyệt riêng với quyết định merge, ghi SHA merge sau khi có xác nhận. Bằng chứng Web/Mock không dùng làm kết quả đo MT1.
+
+### Xác nhận T028 — 2026-12-06
+
+- Người dùng xác nhận nghiệm thu Feature 003 trên revision 986d5fa. Revision đầy đủ là 986d5fa5badb6eaf846ba6cfe6c9f6ebcba397c1, tree f381e5ecb511dd72f8879bea318e2bd90dea4d7b.
+- [Required CI 47543077286](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/47543077286) thành công ở Backend, Frontend và Playwright E2E trên head này.
+- [PR #20](https://github.com/duy-301205/telemedicine-ai-assistant/pull/20) đã merge tại afbf7d051ef18b3d291a13be3438f22043b86a23. [PR #21](https://github.com/duy-301205/telemedicine-ai-assistant/pull/21) đã merge revision UI cuối tại e081b45fe4069a709d1d5e3d17f6fd1e5520b15e trên main, cùng Git tree với revision nghiệm thu.
+- Feature 003 COMPLETE với phạm vi Web + Mock AI. KPI MT1 chưa được đo.
 
 ### Bằng chứng UI/UX Refinement trước T028 — 2026-12-05
 
