@@ -13,6 +13,7 @@ dependencies = [
     "sqlalchemy~=2.0.0",
     "uvicorn~=0.40.0",
     "pypdf==7.2.0",
+    "Pillow==13.0.0",
 ]
 
 [project.scripts]

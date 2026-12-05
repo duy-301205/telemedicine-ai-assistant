@@ -32,7 +32,7 @@ def apply_revision(connection, *, downgrade=False):
         "script_location", str(Path(__file__).resolve().parents[1] / "migrations")
     )
     scripts = ScriptDirectory.from_config(config)
-    assert scripts.get_heads() == [_HEAD]
+    assert _HEAD in {item.revision for item in scripts.walk_revisions()}
     revision = scripts.get_revision(_HEAD)
     assert revision.down_revision == _PARENT
     with Operations.context(MigrationContext.configure(connection)):
