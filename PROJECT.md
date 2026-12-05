@@ -34,7 +34,7 @@ Hiện chưa có dữ liệu VinDr-CXR và bộ hồ sơ bệnh án mô phỏng 
 | **001 Foundation — DONE** | Đã nghiệm thu 17/17 task, review độc lập GO và merge vào main. [Bàn giao Foundation](specs/001-foundation/tasks.md#phase-6--hoàn-tất-nghiệm-thu) |
 | **002 Authentication & User Management — Đã nghiệm thu và merge PR #16** | Hoàn tất 49/49 task trong phạm vi prototype nghiên cứu. SC-007 được chấp thuận với số đo tự động, phép đo thủ công chưa thực hiện. Cleanup timer chờ kích hoạt khi triển khai. [Hồ sơ nghiệm thu](specs/002-authentication-user-management/tasks.md#đối-chiếu-nghiệm-thu-t047--2026-12-05). |
 | **003 Medical Record Management — Web + Mock AI** | **COMPLETE.** T028 được người dùng nghiệm thu trên 986d5fa. Required CI 47543077286 thành công. PR #20 và #21 đã merge. KPI MT1 chưa được đo. [Tasks](specs/003-medical-record/tasks.md) |
-| **004 X-ray Analysis — Web + Mock AI** | **Planning.** Đã chốt một ảnh hiện hành mỗi ca, cho thay trước phân tích. [Spec](specs/004-xray-management/spec.md) · [Plan](specs/004-xray-management/plan.md) |
+| **004 X-ray Analysis — Web + Mock AI** | **Tasks & Analyze hoàn tất.** Sẵn sàng triển khai theo task được giao. Frontend chờ Backend Completion Gate. [Spec](specs/004-xray-management/spec.md) · [Plan](specs/004-xray-management/plan.md) · [Tasks](specs/004-xray-management/tasks.md) |
 | **005 Report Generation** | Tổng hợp báo cáo sơ bộ và checklist từ bằng chứng hồ sơ và ảnh. |
 | **006 Telemedicine Consultation** | Bác sĩ chỉnh sửa, xác nhận, mở Zoom qua join link và lưu các phiên bản theo MT3. |
 
