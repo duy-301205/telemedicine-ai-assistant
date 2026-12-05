@@ -1206,6 +1206,17 @@ textarea {
   color: var(--color-text-muted);
 }
 
+.tm-inline-form {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.tm-inline-form .tm-field {
+  margin-bottom: 0;
+}
+
 @media (max-width: 600px) {
   .tm-dl {
     grid-template-columns: 1fr;
