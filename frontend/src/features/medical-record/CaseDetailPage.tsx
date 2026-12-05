@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   Badge,
@@ -37,6 +37,11 @@ export function CaseDetailPage() {
     caseId,
     page: 1,
   });
+  const activeCaseIdRef = useRef<string | undefined>(caseId);
+
+  useEffect(() => {
+    activeCaseIdRef.current = caseId;
+  }, [caseId]);
 
   const currentPage = pageState.caseId === caseId ? pageState.page : 1;
   const visibleCase =
@@ -46,12 +51,20 @@ export function CaseDetailPage() {
       ? activeCitation
       : null;
 
-  const clearClinicalState = useCallback(() => {
+  const clearClinicalState = useCallback((sourceCaseId?: string) => {
+    const activeCaseId = activeCaseIdRef.current;
+    if (sourceCaseId && sourceCaseId !== activeCaseId) {
+      return;
+    }
     setCaseDetail(null);
     setActiveCitation(null);
-    setPageState({ caseId, page: 1 });
+    setPageState({ caseId: activeCaseId, page: 1 });
     setAccessLost(true);
-  }, [caseId]);
+  }, []);
+
+  const handleCaseLostAccess = useCallback(() => {
+    clearClinicalState(caseId);
+  }, [caseId, clearClinicalState]);
 
   const handlePageChange = useCallback(
     (page: number) => {
@@ -71,24 +84,38 @@ export function CaseDetailPage() {
   );
 
   const fetchCaseDetail = useCallback(
-    async (signal?: AbortSignal) => {
-      if (!caseId) {
+    async (signal?: AbortSignal, expectedCaseId: string | undefined = caseId) => {
+      if (!expectedCaseId) {
         setError('Mã ca bệnh không hợp lệ.');
         setLoading(false);
+        return;
+      }
+      if (signal?.aborted || expectedCaseId !== activeCaseIdRef.current) {
         return;
       }
       setLoading(true);
       setError(null);
       setAccessLost(false);
       setActiveCitation(null);
-      setPageState({ caseId, page: 1 });
+      setPageState({ caseId: expectedCaseId, page: 1 });
       try {
-        const detail = await authorizedRequest((token) => getCase(token, caseId, { signal }));
-        if (!signal?.aborted) {
-          setCaseDetail(detail);
+        const detail = await authorizedRequest((token) =>
+          getCase(token, expectedCaseId, { signal }),
+        );
+        if (
+          signal?.aborted ||
+          expectedCaseId !== activeCaseIdRef.current ||
+          detail.id !== expectedCaseId
+        ) {
+          return;
         }
+        setCaseDetail(detail);
       } catch (err: unknown) {
-        if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        if (
+          signal?.aborted ||
+          expectedCaseId !== activeCaseIdRef.current ||
+          (err instanceof Error && err.name === 'AbortError')
+        ) {
           return;
         }
         if (err instanceof ApiClientError && (err.status === 404 || err.status === 403)) {
@@ -100,7 +127,7 @@ export function CaseDetailPage() {
         }
         setError(formatMedicalRecordError(err));
       } finally {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && expectedCaseId === activeCaseIdRef.current) {
           setLoading(false);
         }
       }
@@ -116,21 +143,25 @@ export function CaseDetailPage() {
     const controller = new AbortController();
     void Promise.resolve().then(() => {
       if (!controller.signal.aborted) {
-        return fetchCaseDetail(controller.signal);
+        return fetchCaseDetail(controller.signal, caseId);
       }
       return undefined;
     });
     return () => controller.abort();
   }, [authStatus, caseId, fetchCaseDetail]);
 
-  const handleUploaded = useCallback(
-    (doc: DocumentMetadata) => {
-      setActiveCitation(null);
-      setPageState({ caseId, page: 1 });
-      setCaseDetail((prev) => (prev ? { ...prev, document: doc } : prev));
-    },
-    [caseId],
-  );
+  const handleRefreshCase = useCallback(() => {
+    return fetchCaseDetail(undefined, caseId);
+  }, [caseId, fetchCaseDetail]);
+
+  const handleUploaded = useCallback((doc: DocumentMetadata) => {
+    if (doc.case_id !== activeCaseIdRef.current) {
+      return;
+    }
+    setActiveCitation(null);
+    setPageState({ caseId: doc.case_id, page: 1 });
+    setCaseDetail((prev) => (prev && prev.id === doc.case_id ? { ...prev, document: doc } : prev));
+  }, []);
 
   if (accessLost) {
     return (
@@ -197,15 +228,20 @@ export function CaseDetailPage() {
       </Card>
 
       {visibleCase.can_manage_access && (
-        <CaseMembers caseId={visibleCase.id} onCaseLostAccess={clearClinicalState} />
+        <CaseMembers
+          key={`members-${visibleCase.id}`}
+          caseId={visibleCase.id}
+          onCaseLostAccess={handleCaseLostAccess}
+        />
       )}
 
       {!visibleCase.document ? (
         <DocumentUpload
+          key={`upload-${visibleCase.id}`}
           caseId={visibleCase.id}
           onUploaded={handleUploaded}
-          onRefreshCase={() => fetchCaseDetail()}
-          onCaseLostAccess={clearClinicalState}
+          onRefreshCase={handleRefreshCase}
+          onCaseLostAccess={handleCaseLostAccess}
         />
       ) : (
         <div className="tm-medical-workspace">
@@ -216,7 +252,7 @@ export function CaseDetailPage() {
             currentPage={currentPage}
             onPageChange={handlePageChange}
             activeCitation={visibleCitation}
-            onCaseLostAccess={clearClinicalState}
+            onCaseLostAccess={handleCaseLostAccess}
           />
           <StructuredRecordPanel
             key={`panel-${visibleCase.document.id}`}
@@ -224,7 +260,7 @@ export function CaseDetailPage() {
             documentId={visibleCase.document.id}
             activeCitation={visibleCitation}
             onSelectCitation={handleSelectCitation}
-            onCaseLostAccess={clearClinicalState}
+            onCaseLostAccess={handleCaseLostAccess}
           />
         </div>
       )}

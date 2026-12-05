@@ -275,4 +275,95 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     expect(screen.queryByTestId('pdf-citation-highlight')).not.toBeInTheDocument();
     expect(screen.queryByText(/Không thể hiển thị trang PDF này/)).not.toBeInTheDocument();
   });
+
+  it('ignores stale upload callback from Case A after navigating to Case B (F-004)', async () => {
+    const caseAId = '55555555-5555-4555-8555-555555555555';
+    const docAId = '66666666-6666-4666-8666-666666666666';
+    const caseBId = '77777777-7777-4777-8777-777777777777';
+
+    let resolveUpload!: (res: Response) => void;
+    const uploadDeferred = new Promise<Response>((resolve) => {
+      resolveUpload = resolve;
+    });
+
+    const fetchFn = createAuthFetch((url, init) => {
+      if (url === `/api/medical-record/cases/${caseAId}`) {
+        return jsonResponse({
+          id: caseAId,
+          created_at: '2026-12-05T09:00:00Z',
+          can_manage_access: false,
+          document: null,
+        });
+      }
+      if (url === `/api/medical-record/cases/${caseAId}/documents` && init?.method === 'POST') {
+        return uploadDeferred;
+      }
+      if (url === `/api/medical-record/cases/${caseBId}`) {
+        return jsonResponse({
+          id: caseBId,
+          created_at: '2026-12-05T10:00:00Z',
+          can_manage_access: false,
+          document: null,
+        });
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${caseAId}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Link to={`/medical-record/cases/${caseBId}`}>Chuyển sang ca B</Link>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const input = await screen.findByLabelText('Chọn tệp PDF hồ sơ');
+    const pdfFile = new File(['%PDF-1.7\n%synthetic'], 'case_a.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(input, { target: { files: [pdfFile] } });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Tải lên PDF' })).not.toBeDisabled();
+    });
+
+    // Start upload for Case A and keep it pending.
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lên PDF' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Đang tải lên...' })).toBeDisabled();
+    });
+
+    // Navigate directly to Case B and wait for Case B detail to load.
+    fireEvent.click(screen.getByRole('link', { name: 'Chuyển sang ca B' }));
+    expect(await screen.findByText(`Ca bệnh ${caseBId}`)).toBeInTheDocument();
+    expect(screen.getByText('Chưa có PDF')).toBeInTheDocument();
+
+    // Now resolve Case A's pending upload.
+    resolveUpload(
+      jsonResponse(
+        {
+          id: docAId,
+          case_id: caseAId,
+          original_filename: 'case_a.pdf',
+          size_bytes: 2048,
+          page_count: 1,
+          uploaded_at: '2026-12-05T09:05:00Z',
+        },
+        201,
+      ),
+    );
+
+    // Wait a tick and verify Case B remains clean without Case A's document, viewer, extraction, or error.
+    await waitFor(() => {
+      expect(screen.getByText(`Ca bệnh ${caseBId}`)).toBeInTheDocument();
+    });
+    expect(screen.getByText('Chưa có PDF')).toBeInTheDocument();
+    expect(screen.queryByText('Đã có hồ sơ PDF')).not.toBeInTheDocument();
+    expect(screen.queryByText(/case_a\.pdf/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('pdf-citation-highlight')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mock AI')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
 });

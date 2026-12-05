@@ -126,4 +126,50 @@ describe('Medical Record DocumentUpload (T016)', () => {
       screen.getByText('Ca bệnh này đã có hồ sơ PDF. Hệ thống chỉ lưu một PDF cho mỗi ca.'),
     ).toBeInTheDocument();
   });
+
+  it('does not invoke callbacks if unmounted while upload is pending', async () => {
+    const onUploaded = vi.fn();
+    const onRefreshCase = vi.fn().mockResolvedValue(undefined);
+    const onCaseLostAccess = vi.fn();
+
+    let resolveUpload!: (res: Response) => void;
+    const uploadDeferred = new Promise<Response>((resolve) => {
+      resolveUpload = resolve;
+    });
+
+    const fetchFn = createAuthFetch(() => uploadDeferred);
+
+    const { unmount } = render(
+      <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+        <DocumentUpload
+          caseId={FIXTURE_CASE_ID}
+          onUploaded={onUploaded}
+          onRefreshCase={onRefreshCase}
+          onCaseLostAccess={onCaseLostAccess}
+        />
+      </AuthProvider>,
+    );
+
+    const input = await screen.findByLabelText('Chọn tệp PDF hồ sơ');
+    const goodFile = new File(['%PDF-1.7\n%synthetic'], 'valid.pdf', {
+      type: 'application/pdf',
+    });
+    fireEvent.change(input, { target: { files: [goodFile] } });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Tải lên PDF' })).not.toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tải lên PDF' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Đang tải lên...' })).toBeDisabled();
+    });
+
+    unmount();
+    resolveUpload(jsonResponse(FIXTURE_DOCUMENT, 201));
+    await Promise.resolve();
+
+    expect(onUploaded).not.toHaveBeenCalled();
+    expect(onRefreshCase).not.toHaveBeenCalled();
+    expect(onCaseLostAccess).not.toHaveBeenCalled();
+  });
 });

@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Alert, Button, Card, CardBody, CardHeader } from '../../components/ui';
 import { ApiClientError } from '../authentication/apiClient';
 import { useAuth } from '../authentication/useAuth';
@@ -53,6 +53,19 @@ export function DocumentUpload({
 }: DocumentUploadProps) {
   const { authorizedRequest } = useAuth();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const activeCaseIdRef = useRef<string>(caseId);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    activeCaseIdRef.current = caseId;
+  }, [caseId]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -88,18 +101,29 @@ export function DocumentUpload({
       return;
     }
 
+    const targetCaseId = caseId;
     setUploading(true);
     setSubmitError(null);
     try {
       const metadata = await authorizedRequest((token) =>
-        uploadDocument(token, caseId, selectedFile, selectedFile.name),
+        uploadDocument(token, targetCaseId, selectedFile, selectedFile.name),
       );
+      if (
+        !mountedRef.current ||
+        activeCaseIdRef.current !== targetCaseId ||
+        metadata.case_id !== targetCaseId
+      ) {
+        return;
+      }
       setSelectedFile(null);
       if (inputRef.current) {
         inputRef.current.value = '';
       }
       onUploaded(metadata);
     } catch (error: unknown) {
+      if (!mountedRef.current || activeCaseIdRef.current !== targetCaseId) {
+        return;
+      }
       if (error instanceof ApiClientError && (error.status === 404 || error.status === 403)) {
         onCaseLostAccess?.();
         return;
@@ -112,10 +136,15 @@ export function DocumentUpload({
           error.status === 503)
       ) {
         await onRefreshCase();
+        if (!mountedRef.current || activeCaseIdRef.current !== targetCaseId) {
+          return;
+        }
       }
       setSubmitError(formatMedicalRecordError(error));
     } finally {
-      setUploading(false);
+      if (mountedRef.current && activeCaseIdRef.current === targetCaseId) {
+        setUploading(false);
+      }
     }
   };
 
