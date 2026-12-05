@@ -88,7 +88,11 @@
 
 ## Phase 6 — Integration, review và nghiệm thu
 
-- [ ] T024 **Antigravity** — Chạy E2E trên stack thật tại `frontend/e2e/medical-record.spec.ts`. **Phụ thuộc** — T008, T015–T017, T022–T023 và revision tích hợp chung. **Nghiệm thu/kiểm tra** — Login đến citation, quyền và thu hồi, no_fixture, lỗi/phục hồi và hiển thị viewer. Chạy Playwright theo tag medical record và ghi SHA/tree.
+- [X] T024 **Antigravity** — Chạy E2E trên stack thật tại `frontend/e2e/medical-record.spec.ts`. **Phụ thuộc** — T008, T015–T017, T022–T023 và revision tích hợp chung. **Nghiệm thu/kiểm tra** — Login đến citation, quyền và thu hồi, no_fixture, lỗi/phục hồi và hiển thị viewer. Chạy Playwright theo tag medical record và ghi SHA/tree.
+
+### Bằng chứng Batch 6 (T024 E2E) — 2026-12-05
+
+- **T024** — `frontend/e2e/medical-record.spec.ts` (đăng ký trong `chromium` project tại `frontend/playwright.config.ts`). Chạy `npx playwright test --no-deps --grep "medical record" --trace off` trên PostgreSQL 17.9 + FastAPI + Vite + Chromium thật: **1 passed (38.4s)**. Phủ `ADMIN` denial, tạo ca `DOCTOR`/`STAFF`, upload & private storage check, `synthetic_case_primary.pdf` (5 nhóm, trang 1/2, zoom 130%, resize 900px), cấp/thu hồi membership & `404` sau thu hồi, `synthetic_case_rotated_crop.pdf` (`Rotate=90` + `CropBox`), chuyển ca không giữ highlight cũ, và PDF ngoài fixture (`no_fixture`). Sẵn sàng cho T025 Independent Review.
 - [ ] T025 **Independent Reviewer** — Rà độc lập contract, truy cập, lifecycle, storage, trích dẫn và bằng chứng tại `specs/003-medical-record/quickstart.md`. **Phụ thuộc** — T024. **Nghiệm thu/kiểm tra** — Rà security và FR/SC, giữ verdict và finding theo SHA. Reviewer kiểm lại nhóm sửa có ảnh hưởng.
 - [ ] T026 **Codex và Antigravity** — Sửa finding theo phạm vi tác giả tại `backend/app/modules/`, `frontend/src/features/medical-record/`. **Phụ thuộc** — T025. **Nghiệm thu/kiểm tra** — Mỗi agent sửa phần mình, chạy failed tests và affected regression, bàn giao cho Reviewer xác minh độc lập. Ghi không có remediation nếu review không có finding cần sửa.
 - [ ] T027 **Codex** — Hoàn thiện required CI và chạy full regression cuối tại `.github/workflows/foundation.yml`. **Phụ thuộc** — T026, verdict review phù hợp và quyền chạy CI từ người dùng khi cần. **Nghiệm thu/kiểm tra** — Backend, Frontend, Playwright, lint/typecheck/build, audit/no-secret checks. Ghi run và SHA/tree duy nhất của revision nghiệm thu.
