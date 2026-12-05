@@ -2,13 +2,13 @@
 
 ## R1 — PDF Viewer
 
-**Quyết định** — Dùng pdfjs-dist trực tiếp với React canvas và lớp đánh dấu HTML; ứng viên kiểm tra là 6.5.438. Metadata gói công bố Apache-2.0, ESM, kiểu TypeScript, không có React peer dependency và hỗ trợ Node 24 đang pin trong repo. Vite 8 có URL import để bundle worker từ cùng bản pdfjs-dist, phục vụ cùng origin. [Metadata npm](https://registry.npmjs.org/pdfjs-dist/6.5.438) · [PDF.js examples](https://mozilla.github.io/pdf.js/examples/) · [Vite URL imports](https://vite.dev/guide/assets.html#explicit-url-imports)
+**Quyết định** — Dùng pdfjs-dist trực tiếp với React canvas và lớp đánh dấu HTML. Metadata ứng viên 6.5.438 công bố Apache-2.0 và Node `>=22.13.0 || >=24`, phù hợp Node 22.17.1 đang pin. Bundle worker cùng phiên bản qua Vite, phục vụ cùng origin. PDF.js nhận byte qua `getDocument({ data })` sau khi client đã xác thực lấy đủ file. [Metadata npm](https://registry.npmjs.org/pdfjs-dist/6.5.438) · [PDF.js API](https://mozilla.github.io/pdf.js/api/draft/module-pdfjsLib.html) · [Vite URL imports](https://vite.dev/guide/assets.html#explicit-url-imports)
 
 **Lý do** — Canvas cho phép đặt vùng nguồn chính xác và nhận byte tải từ endpoint đã xác thực. Dùng thư viện để render trang, không đưa trình xem tiêu chuẩn có action/script, form hay attachment vào UI. Dùng worker cục bộ và tài nguyên font/CMap/WASM cục bộ nếu corpus PDF yêu cầu. Kích thước CSS quyết định vị trí đánh dấu; DPR chỉ đổi kích thước bitmap.
 
 **Phương án đã xét** — Viewer mặc định qua iframe thiếu giao diện điều khiển vùng nguồn. React-PDF (MIT) cho sẵn component nhưng vẫn cần overlay và thêm một lớp phụ thuộc. [React-PDF](https://github.com/wojtekmaj/react-pdf#license)
 
-**Xác minh khi triển khai** — Khoá patch đã duyệt sau khi rà advisory và license, chạy npm ci/build với Node 24 và Chromium. Xác nhận worker cùng phiên bản và không gọi CDN. Smoke PDF text, PDF ảnh, PDF CropBox/rotation và các kích thước viewport. Plan chưa cài thư viện hay chạy build thử.
+**Xác minh khi triển khai** — Khoá patch đã duyệt sau khi rà advisory và license. Chạy npm ci/build với Node 22.17.1 và Chromium. Xác nhận worker cùng phiên bản và tài nguyên được phục vụ cục bộ. Smoke PDF text, PDF ảnh, PDF CropBox/rotation và các kích thước viewport.
 
 ## R2 — Kiểm tra và tải PDF
 
@@ -33,3 +33,13 @@
 **Lý do** — PDF trùng tên, sửa byte hoặc tài liệu lạ không nhận trích dẫn. Không có job đang chạy dở trong DB. Một interface tài liệu → kết quả có nguồn và trạng thái cho phép gắn adapter thực về sau. Dùng tỉ lệ vùng trên kích thước trang CSS nên đổi kích thước vẫn giữ vị trí.
 
 **Phương án đã xét** — Fallback theo tên, trích đoạn suy diễn và trích dẫn mặc định không bảo đảm nguồn. Job queue và polling thêm trạng thái vận hành cho thao tác mock cục bộ.
+
+## R5 — Phân quyền theo ca
+
+**Quyết định đã duyệt** — Kết hợp guard Authentication 002 với một bác sĩ phụ trách và một loại membership cho mỗi ca. Dùng khóa hàng ca để phân xử ghi đồng thời với thu hồi quyền. Với yêu cầu có ID tài nguyên, trả cùng 404 cho trường hợp ngoài quyền và không tồn tại. Chi tiết D1–D6 ở [Plan](plan.md#resource-authorization-d1d6).
+
+**Lý do** — Mô hình có nguồn quyền rõ ràng cho ca do STAFF tạo, cho phép thu hồi mà không cấp quyền lâm sàng cho ADMIN. Cùng chính sách áp dụng qua danh sách, metadata, nội dung PDF và kết quả.
+
+**Phương án đã xét** — Chỉ cấp quyền cho người tạo khiến ca do STAFF tạo thiếu bác sĩ phụ trách hoặc cần thêm bước chuyển giao. Quyền theo nhóm/phòng ban hoặc ACL theo từng field vượt nhu cầu prototype.
+
+Danh sách User Management 002 dành cho ADMIN và trả trường dư cho bộ chọn. Hai danh sách theo thao tác dùng chung truy vấn User, kiểm quyền riêng và chỉ trả UUID, display name và role.
