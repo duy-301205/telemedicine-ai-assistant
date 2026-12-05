@@ -23,6 +23,8 @@ import {
   SessionExpiredPage,
 } from './features/authentication/ProtectedRoutes';
 import { useAuth } from './features/authentication/useAuth';
+import { CaseDetailPage } from './features/medical-record/CaseDetailPage';
+import { CaseListPage } from './features/medical-record/CaseListPage';
 import { ReadinessPanel } from './features/readiness/ReadinessPanel';
 import { CreateUserPage } from './features/users/CreateUserPage';
 import { UserDetailPage } from './features/users/UserDetailPage';
@@ -60,6 +62,18 @@ function DashboardPage() {
                 Cập nhật mật khẩu cá nhân và thu hồi các phiên đăng nhập cũ.
               </p>
             </Link>
+
+            {(user?.role === 'DOCTOR' || user?.role === 'STAFF') && (
+              <Link to="/medical-record/cases" className="tm-action-card">
+                <span style={{ color: 'var(--color-primary)' }}>
+                  <IconClipboard />
+                </span>
+                <span className="tm-action-card__title">Hồ sơ bệnh án PDF</span>
+                <p className="tm-action-card__desc">
+                  Tạo ca bệnh, tải lên hồ sơ PDF và đối chiếu kết quả Mock AI theo nguồn.
+                </p>
+              </Link>
+            )}
 
             {user?.role === 'ADMIN' && (
               <>
@@ -120,6 +134,11 @@ export function AppRoutes() {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/me" element={<ProfilePage />} />
           <Route path="/me/password" element={<ChangePasswordPage />} />
+
+          <Route element={<RequireRole allowedRoles={['DOCTOR', 'STAFF']} />}>
+            <Route path="/medical-record/cases" element={<CaseListPage />} />
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Route>
 
           <Route element={<RequireRole allowedRoles={['ADMIN']} />}>
             <Route path="/admin/users" element={<UsersListPage />} />

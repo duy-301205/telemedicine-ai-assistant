@@ -851,3 +851,112 @@ textarea {
     display: none;
   }
 }
+
+/* Feature 003 — Medical Record Workspace */
+.tm-medical-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .tm-medical-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tm-pdf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-bg-subtle);
+}
+
+.tm-pdf-toolbar__group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tm-pdf-stage {
+  overflow: auto;
+  max-height: 76vh;
+  padding: var(--space-4);
+  background-color: #f1f5f9;
+  display: flex;
+  align-items: flex-start;
+}
+
+.tm-pdf-page-frame {
+  position: relative;
+  display: inline-block;
+  margin: 0 auto;
+  background-color: #ffffff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.12);
+}
+
+.tm-pdf-canvas {
+  display: block;
+}
+
+.tm-citation-highlight {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid #d97706;
+  background-color: rgba(245, 158, 11, 0.24);
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.75);
+  z-index: 2;
+}
+
+.tm-extraction-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.tm-extraction-group {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--color-bg-surface);
+}
+
+.tm-extraction-group__title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.tm-extraction-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.tm-extraction-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-subtle);
+}
+
+.tm-extraction-item--active {
+  outline: 2px solid var(--color-primary);
+  background-color: #ecfeff;
+}
+
+.tm-citation-btn {
+  align-self: flex-start;
+}

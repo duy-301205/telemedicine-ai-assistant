@@ -38,6 +38,12 @@ function getBreadcrumbLabel(pathname: string): string {
   if (pathname === '/admin/audit') {
     return 'Nhật ký kiểm toán';
   }
+  if (pathname === '/medical-record/cases') {
+    return 'Hồ sơ bệnh án';
+  }
+  if (pathname.startsWith('/medical-record/cases/')) {
+    return 'Chi tiết ca bệnh';
+  }
   return 'Hệ thống';
 }
 
@@ -107,6 +113,20 @@ export function ApplicationLayout() {
             <IconKey />
             <span>Đổi mật khẩu</span>
           </NavLink>
+
+          {(user?.role === 'DOCTOR' || user?.role === 'STAFF') && (
+            <>
+              <span className="tm-sidebar__section">Lâm sàng</span>
+              <NavLink
+                to="/medical-record/cases"
+                className={navLinkClass}
+                onClick={closeMobileMenu}
+              >
+                <IconClipboard />
+                <span>Hồ sơ bệnh án</span>
+              </NavLink>
+            </>
+          )}
 
           {user?.role === 'ADMIN' && (
             <>
