@@ -13,7 +13,7 @@ Mở rộng Modular Monolith Foundation bằng ba ranh giới: ca bệnh quản 
 ## Technical Context
 
 - **Language/Version** — Python 3.12, TypeScript 5.9 và React 19.2. Giữ Node 22.17.1, npm 10.9.2 và Vite theo baseline.
-- **Primary Dependencies** — FastAPI, SQLAlchemy, psycopg và Alembic hiện có. Đề xuất thêm pypdf để kiểm cấu trúc PDF và pdfjs-dist để render. Xem [research](research.md) về giấy phép và xác minh tương thích.
+- **Primary Dependencies** — FastAPI, SQLAlchemy, psycopg và Alembic hiện có. Dùng pypdf 7.2.0 để kiểm cấu trúc PDF. Đề xuất pdfjs-dist để render. Xem [research](research.md) về giấy phép và xác minh tương thích.
 - **Storage** — PostgreSQL 17 cho ca, metadata và kết quả. Root lưu PDF riêng tư trên filesystem của server, volume bền vững nếu chạy container.
 - **Testing** — pytest với PostgreSQL thật và storage tạm, Vitest cho trạng thái và tương tác React, Playwright Chromium trên stack thật.
 - **Target Platform** — Windows local theo Foundation, Ubuntu CI, Chromium. Demo truy cập qua loopback hoặc nội bộ với HTTPS cùng origin.
@@ -76,7 +76,7 @@ frontend/
 ### Điều kiện vận hành và dependency
 
 - Dùng một root lưu trữ bền vững do người vận hành cấp và mô hình một instance. Người dùng duyệt đường dẫn/volume thực tế và quyền truy cập trước khi cấu hình demo.
-- Đề xuất pypdf và pdfjs-dist. Cần duyệt thêm dependency và khoá bản sau các kiểm tra trong [research](research.md). Tương thích tĩnh đã được đối chiếu, build và browser smoke còn chờ triển khai.
+- pypdf 7.2.0 đã duyệt và pin. Với pdfjs-dist, duyệt dependency và khoá bản sau các kiểm tra trong [research](research.md). Tương thích tĩnh đã được đối chiếu, build và browser smoke còn chờ triển khai.
 
 ### Resource Authorization D1–D6
 

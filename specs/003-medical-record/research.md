@@ -12,7 +12,7 @@
 
 ## R2 — Kiểm tra và tải PDF
 
-**Quyết định** — pypdf BSD-3-Clause trên Python 3.12, khoá bản hỗ trợ runtime sau khi rà metadata, advisory và lock. Dùng luồng byte thô application/pdf để kiểm giới hạn ngay khi đọc request. Tên file qua header mã hóa UTF-8 percent; không tham gia định vị file. [PdfReader](https://pypdf.readthedocs.io/en/stable/modules/PdfReader.html) · [Giấy phép](https://github.com/py-pdf/pypdf/blob/main/LICENSE)
+**Quyết định** — pypdf 7.2.0 (BSD-3-Clause, Python >=3.10) đã pin bằng uv cho Python 3.12 sau khi rà metadata và advisory của upstream. [PyPI](https://pypi.org/project/pypdf/7.2.0/) · [Advisory](https://github.com/py-pdf/pypdf/security/advisories). Dùng luồng byte thô application/pdf để kiểm giới hạn ngay khi đọc request. Tên file qua header mã hóa UTF-8 percent; không tham gia định vị file. [PdfReader](https://pypdf.readthedocs.io/en/stable/modules/PdfReader.html) · [Giấy phép](https://github.com/py-pdf/pypdf/blob/main/LICENSE)
 
 **Lý do** — Không cần multipart parser cho một file. Kiểm header PDF và parser strict, từ chối mọi tài liệu mã hoá, buộc đọc cây trang và đối tượng/nội dung trang cần thiết để phát hiện cấu trúc hỏng thay vì chỉ đọc đuôi file hoặc page count. Kiểm tra view box hữu hạn, kích thước dương và rotation hợp lệ. Biên 10 MiB tính theo byte thực nhận, kể cả không có Content-Length. pypdf không thay một trình render đầy đủ. Lỗi render còn lại được xử lý ở viewer, và bộ mẫu PDF hỏng/không đọc được là cổng xác minh của parser.
 

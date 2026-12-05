@@ -29,6 +29,14 @@ _CASE_OPERATIONS = {
     "listCaseAssignees",
     "listCaseMemberCandidates",
 }
+_DOCUMENT_OPERATIONS = {"uploadDocument", "readDocumentContent"}
+_UPLOAD_ERRORS = {
+    "400": ("VALIDATION_ERROR", "INVALID_FILENAME"),
+    "409": ("DOCUMENT_ALREADY_EXISTS",),
+    "413": ("PDF_TOO_LARGE",),
+    "415": ("UNSUPPORTED_MEDIA_TYPE",),
+    "422": ("INVALID_PDF", "ENCRYPTED_PDF", "INVALID_PAGE_COUNT"),
+}
 _HEADERS = {
     "NoStore": {"required": True, "schema": {"type": "string", "const": "no-store"}},
     "BearerChallenge": {
@@ -60,6 +68,10 @@ def _parameter(name: str, *, required: bool = False, **schema):
 
 
 def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
+    if operation == "uploadDocument" and status in _UPLOAD_ERRORS:
+        return _UPLOAD_ERRORS[status]
+    if operation in _DOCUMENT_OPERATIONS and status == "503":
+        return ("SERVICE_UNAVAILABLE", "STORAGE_UNAVAILABLE")
     if status == "401":
         return (
             {
@@ -80,7 +92,7 @@ def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
             if operation in _PASSWORD_WRITES
             else ("VALIDATION_ERROR",)
         )
-    if operation in _CASE_OPERATIONS and status == "404":
+    if operation in (_CASE_OPERATIONS | _DOCUMENT_OPERATIONS) and status == "404":
         return ("NOT_FOUND",)
     return (
         {
@@ -152,7 +164,8 @@ def install_auth_openapi(app: FastAPI) -> None:
                 operation = operations.get(method)
                 if operation and (
                     path.startswith(("/api/auth/", "/api/admin/"))
-                    or operation["operationId"] in _CASE_OPERATIONS
+                    or operation["operationId"]
+                    in (_CASE_OPERATIONS | _DOCUMENT_OPERATIONS)
                 ):
                     _describe_operation(method, operation)
         return document
