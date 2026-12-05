@@ -198,9 +198,9 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     await expect(page.getByText('130%')).toBeVisible();
     await page.setViewportSize({ width: 900, height: 850 });
     await expect(highlight).toBeVisible();
-    const box2After = await highlight.boundingBox();
-    expect(box2After).not.toBeNull();
-    expect(box2After!.width).toBeGreaterThan(box2Before!.width * 1.1);
+    await expect
+      .poll(async () => (await highlight.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(box2Before!.width * 1.1);
     await page.setViewportSize({ width: 1280, height: 900 });
 
     // Grant membership to DOCTOR B.
