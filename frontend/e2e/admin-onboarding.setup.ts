@@ -48,9 +48,11 @@ test('onboards bootstrapped ADMIN via mandatory password change and blocks prote
 
   await expect(page).toHaveURL(/\/login$/);
 
-  // Re-login with new password succeeds and reaches Dashboard
+  // Re-login with new password succeeds, reaches Dashboard, and navigates to System Health
   await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId('current-user-badge')).toContainText('ADMIN');
+  await page.getByRole('link', { name: 'Trạng thái hệ thống' }).first().click();
+  await expect(page).toHaveURL(/\/admin\/system-health$/);
   await expect(page.getByTestId('readiness-status')).toBeVisible();
 });
