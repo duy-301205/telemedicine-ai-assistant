@@ -1,0 +1,1511 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Telemedicine AI — X-ray Management",
+    "version": "0.4.0",
+    "description": "Áp dụng D1–D6 và guard phiên 002 trong cùng origin. Kiểm Origin và CSRF cho thao tác ghi trước guard bearer và đọc body. Kiểm quyền ca trước khi truy cập ảnh, tái kiểm trong giao dịch ghi. ID sai ca, không tồn tại, ngoài quyền hoặc đã bị thay dùng cùng mã và thông báo 404 theo 003. Mọi phản hồi có Cache-Control: no-store."
+  },
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/medical-record/cases/{caseId}/xray": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        }
+      ],
+      "get": {
+        "operationId": "getCurrentXrayImage",
+        "summary": "Đọc metadata ảnh hiện hành",
+        "description": "Ca đủ quyền chưa có ảnh trả image=null.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ảnh hiện hành hoặc ca chưa có ảnh.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentImageResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenRead"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-traceability": {
+          "requirements": [
+            "FR-001",
+            "FR-004"
+          ],
+          "scenarios": [
+            "A1.1",
+            "A1.4",
+            "A3.1"
+          ],
+          "successCriteria": [
+            "SC-001",
+            "SC-002"
+          ]
+        }
+      },
+      "post": {
+        "operationId": "uploadXrayImage",
+        "summary": "Tải ảnh đầu tiên vào ca",
+        "description": "Body byte nguồn, không multipart hoặc Content-Encoding khác identity. Kiểm byte thực và từ chối sớm theo kích thước hợp lệ khai báo. Chỉ nhận PNG/JPEG tĩnh theo nội dung thực, tối đa 10.485.760 byte, mỗi cạnh tối đa 8.192 px và tổng tối đa 16.777.216 pixel. Lượt nộp trùng hoặc đồng thời vào ca đã có ảnh nhận 409.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/PaConfirmed"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Ảnh và metadata đã công bố.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidUpload"
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/ImageExists"
+          },
+          "413": {
+            "$ref": "#/components/responses/BodyLimit"
+          },
+          "415": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidImage"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-traceability": {
+          "requirements": [
+            "FR-001",
+            "FR-002",
+            "FR-003",
+            "FR-004",
+            "FR-005",
+            "FR-006",
+            "FR-007",
+            "NFR-001",
+            "NFR-002"
+          ],
+          "scenarios": [
+            "A1.1",
+            "A1.2",
+            "A1.3",
+            "A1.4",
+            "A1.5"
+          ],
+          "successCriteria": [
+            "SC-001",
+            "SC-002"
+          ]
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/xray/{imageId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/ImageId"
+        }
+      ],
+      "put": {
+        "operationId": "replaceCurrentXrayImage",
+        "summary": "Thay ảnh hiện hành trước khi phân tích",
+        "description": "imageId là identity hiện hành dự kiến. Dùng cùng validation với upload. Tái kiểm ID và quyền dưới khóa giao dịch. Khi đã thay, ID cũ trả 404. Khi đã chấp nhận phân tích, trả 409 REPLACE_NOT_ALLOWED. Byte nguồn trùng hiện hành nhận 409 XRAY_DUPLICATE. Thành công cấp ID mới. Khi commit không xác định, đọc metadata lại trước khi thử tiếp.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/PaConfirmed"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ảnh và metadata đã công bố.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidUpload"
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/ReplaceConflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/BodyLimit"
+          },
+          "415": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "422": {
+            "$ref": "#/components/responses/InvalidImage"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-traceability": {
+          "requirements": [
+            "FR-001",
+            "FR-002",
+            "FR-003",
+            "FR-004",
+            "FR-005",
+            "FR-006",
+            "FR-007",
+            "NFR-001",
+            "NFR-002"
+          ],
+          "scenarios": [
+            "A1.2",
+            "A1.3",
+            "A1.4",
+            "A1.5",
+            "A1.6",
+            "A3.3"
+          ],
+          "successCriteria": [
+            "SC-001",
+            "SC-002",
+            "SC-004"
+          ]
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/xray/{imageId}/content": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/ImageId"
+        }
+      ],
+      "get": {
+        "operationId": "readXrayImageContent",
+        "summary": "Đọc byte ảnh qua xác thực",
+        "description": "Trả byte hiển thị đã áp dụng hướng nguồn và bỏ metadata nhạy cảm sau khi kiểm ảnh hiện hành, quyền và toàn vẹn.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ảnh hiển thị.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/NoSniff"
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenRead"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-traceability": {
+          "requirements": [
+            "FR-001",
+            "FR-005",
+            "FR-007",
+            "FR-012",
+            "NFR-001"
+          ],
+          "scenarios": [
+            "A1.1",
+            "A1.4",
+            "A1.5",
+            "A3.1",
+            "A3.3"
+          ],
+          "successCriteria": [
+            "SC-001",
+            "SC-002",
+            "SC-004"
+          ]
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/xray/{imageId}/analysis": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/ImageId"
+        }
+      ],
+      "get": {
+        "operationId": "readXrayAnalysis",
+        "summary": "Đọc trạng thái hoặc kết quả đang lưu",
+        "description": "Chỉ đọc, không chạy provider.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trạng thái hiện hành của ảnh.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Analysis"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenRead"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-traceability": {
+          "requirements": [
+            "FR-001",
+            "FR-008",
+            "FR-009",
+            "FR-010",
+            "FR-011",
+            "FR-012"
+          ],
+          "scenarios": [
+            "A2.1",
+            "A2.2",
+            "A2.3",
+            "A2.4",
+            "A3.2",
+            "A3.3"
+          ],
+          "successCriteria": [
+            "SC-002",
+            "SC-003",
+            "SC-004"
+          ]
+        }
+      },
+      "post": {
+        "operationId": "processXrayAnalysis",
+        "summary": "Chạy hoặc thử lại Mock",
+        "description": "Run khởi chạy từ not_started. Retry khởi chạy từ failed có thể thử lại. Lượt đã chấp nhận khoá ảnh và gọi provider đồng bộ. Lượt đồng thời trả in_progress. Đã succeeded/no_fixture thì dùng lại với cả hai intent. Run trên failed hoặc retry sai trạng thái nhận 409. Lỗi xử lý đã lưu nhận 200 failed. Lỗi hạ tầng hoặc commit chưa rõ nhận 503, đọc GET trước khi thử lại.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UserActivity"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalysisRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Trạng thái hiện hành của ảnh.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Analysis"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/AnalysisConflict"
+          },
+          "415": {
+            "$ref": "#/components/responses/Unsupported"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-traceability": {
+          "requirements": [
+            "FR-001",
+            "FR-007",
+            "FR-008",
+            "FR-009",
+            "FR-010",
+            "FR-011"
+          ],
+          "scenarios": [
+            "A1.6",
+            "A2.1",
+            "A2.2",
+            "A2.3",
+            "A2.4"
+          ],
+          "successCriteria": [
+            "SC-002",
+            "SC-003"
+          ]
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "parameters": {
+      "CaseId": {
+        "name": "caseId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ImageId": {
+        "name": "imageId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Origin": {
+        "name": "Origin",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "So khớp origin cấu hình gồm scheme, host và port."
+      },
+      "Csrf": {
+        "name": "X-CSRF-Protection",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "1"
+          ]
+        }
+      },
+      "UserActivity": {
+        "name": "X-User-Activity",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "1"
+          ]
+        },
+        "description": "Chỉ gửi cho thao tác trực tiếp theo Feature 002, bỏ khi polling hoặc tác vụ nền."
+      },
+      "PaConfirmed": {
+        "name": "X-Xray-PA",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "true"
+          ]
+        },
+        "description": "Người tải xác nhận ảnh ngực thẳng PA."
+      }
+    },
+    "headers": {
+      "NoStore": {
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "no-store"
+          ]
+        }
+      },
+      "NoSniff": {
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "nosniff"
+          ]
+        }
+      },
+      "Location": {
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uri-reference"
+        },
+        "description": "Đường dẫn tương đối đến thao tác đọc byte ảnh mới, cần bearer."
+      }
+    },
+    "responses": {
+      "Authentication": {
+        "description": "Phiên thiếu, sai, hết hạn hoặc bị thu hồi.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "WWW-Authenticate": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Bearer"
+              ]
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "AUTHENTICATION_REQUIRED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ForbiddenRead": {
+        "description": "Điều kiện chung của phiên không đạt.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "ACCESS_DENIED",
+                    "PASSWORD_CHANGE_REQUIRED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ForbiddenWrite": {
+        "description": "Điều kiện phiên hoặc Origin/CSRF không đạt.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "ACCESS_DENIED",
+                    "PASSWORD_CHANGE_REQUIRED",
+                    "CSRF_REJECTED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Cùng thông báo cho không tồn tại và ngoài quyền theo 003. Bao gồm sai liên kết và ảnh đã bị thay.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_FOUND"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Validation": {
+        "description": "ID hoặc cấu trúc yêu cầu không hợp lệ.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "VALIDATION_ERROR"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Lỗi hệ thống chung.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "INTERNAL_ERROR"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "Hạ tầng hoặc storage tạm thời không khả dụng. Đọc lại trạng thái nếu chưa xác định commit.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "SERVICE_UNAVAILABLE",
+                    "STORAGE_UNAVAILABLE"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "InvalidUpload": {
+        "description": "Yêu cầu tải ảnh hoặc khai báo PA không hợp lệ.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "INVALID_XRAY_UPLOAD_REQUEST",
+                    "XRAY_PA_CONFIRMATION_REQUIRED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ImageExists": {
+        "description": "Ca đã có ảnh, upload không tự thay.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "XRAY_IMAGE_EXISTS"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ReplaceConflict": {
+        "description": "Phân tích đã bắt đầu hoặc byte nguồn thay thế trùng ảnh hiện hành.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "REPLACE_NOT_ALLOWED",
+                    "XRAY_DUPLICATE"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "BodyLimit": {
+        "description": "Byte khai báo hoặc thực đọc vượt giới hạn.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "XRAY_BODY_TOO_LARGE"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Unsupported": {
+        "description": "Kiểu body, HTTP encoding hoặc định dạng ảnh ngoài phạm vi.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "UNSUPPORTED_MEDIA_TYPE",
+                    "UNSUPPORTED_XRAY_FORMAT"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "InvalidImage": {
+        "description": "ID, cấu trúc ảnh, số khung hoặc giới hạn độ phân giải không hợp lệ.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "VALIDATION_ERROR",
+                    "INVALID_XRAY_IMAGE",
+                    "XRAY_PIXEL_LIMIT"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "AnalysisConflict": {
+        "description": "Intent sai trạng thái hoặc phân loại lỗi.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "ANALYSIS_RETRY_REQUIRED",
+                    "ANALYSIS_RETRY_NOT_ALLOWED"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ImageMetadata": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "imageId",
+          "mediaType",
+          "sizeBytes",
+          "width",
+          "height",
+          "paConfirmed",
+          "uploadedAt",
+          "uploadedBy",
+          "sourceOrientation"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": [
+              "image/png"
+            ]
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 83886080,
+            "description": "Số byte PNG hiển thị đã chuẩn hoá."
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192,
+            "description": "Chiều rộng hiển thị."
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192,
+            "description": "Chiều cao hiển thị. width × height tối đa 16.777.216."
+          },
+          "paConfirmed": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Khai báo của người tải."
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploadedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceOrientation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8,
+            "description": "Hướng EXIF nguồn, mặc định 1. Byte trả về đã áp dụng hướng."
+          }
+        }
+      },
+      "CurrentImageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "image"
+        ],
+        "properties": {
+          "image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImageMetadata"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "ImageResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "image"
+        ],
+        "properties": {
+          "image": {
+            "$ref": "#/components/schemas/ImageMetadata"
+          }
+        }
+      },
+      "AnalysisRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "intent"
+        ],
+        "properties": {
+          "intent": {
+            "type": "string",
+            "enum": [
+              "run",
+              "retry"
+            ]
+          }
+        }
+      },
+      "Analysis": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NotStarted"
+          },
+          {
+            "$ref": "#/components/schemas/InProgress"
+          },
+          {
+            "$ref": "#/components/schemas/Succeeded"
+          },
+          {
+            "$ref": "#/components/schemas/NoFixture"
+          },
+          {
+            "$ref": "#/components/schemas/Failed"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "status",
+          "mapping": {
+            "not_started": "#/components/schemas/NotStarted",
+            "in_progress": "#/components/schemas/InProgress",
+            "succeeded": "#/components/schemas/Succeeded",
+            "no_fixture": "#/components/schemas/NoFixture",
+            "failed": "#/components/schemas/Failed"
+          }
+        }
+      },
+      "NotStarted": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "imageId",
+          "status"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "not_started"
+            ]
+          }
+        }
+      },
+      "InProgress": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "imageId",
+          "status",
+          "provider"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "in_progress"
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          }
+        }
+      },
+      "Succeeded": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "imageId",
+          "status",
+          "provider",
+          "processedAt",
+          "predictions"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded"
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "processedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "predictions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Prediction"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "description": "Chính xác một dự đoán cho mỗi nhãn và điểm hữu hạn. Backend kiểm mỗi nhãn chỉ xuất hiện một lần."
+          }
+        }
+      },
+      "NoFixture": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "imageId",
+          "status",
+          "provider",
+          "processedAt"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "no_fixture"
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "processedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "description": "Ảnh hợp lệ ngoài catalog, vẫn xem được."
+      },
+      "Failed": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "imageId",
+          "status",
+          "provider",
+          "processedAt",
+          "error"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "failed"
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "processedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "retryable"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "INVALID_FIXTURE",
+                  "PROCESSING_UNAVAILABLE",
+                  "PROCESSING_INTERRUPTED"
+                ]
+              },
+              "retryable": {
+                "type": "boolean",
+                "description": "Gián đoạn hoặc lỗi tạm thời cho retry. Fixture lỗi cần khắc phục và xác nhận đủ điều kiện trước retry."
+              }
+            }
+          }
+        }
+      },
+      "Provider": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "id",
+          "version"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "mock"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "Prediction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "score",
+          "rois"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "enum": [
+              "Cardiomegaly",
+              "Pleural Effusion",
+              "Lung Opacity"
+            ]
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Điểm Mock độc lập trong [0,1]."
+          },
+          "rois": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Roi"
+            }
+          }
+        }
+      },
+      "Roi": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "width": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "exclusiveMinimum": true
+          },
+          "height": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "exclusiveMinimum": true
+          }
+        },
+        "description": "Gốc trên trái theo ảnh đã áp dụng hướng. x sang phải, y xuống dưới. x + width ≤ 1 và y + height ≤ 1. ID vùng duy nhất trong kết quả. ROI Mock dùng đối chiếu minh họa."
+      }
+    }
+  }
+}
