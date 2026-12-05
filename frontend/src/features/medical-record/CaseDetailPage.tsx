@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   Badge,
@@ -8,7 +8,13 @@ import {
   CardHeader,
   EmptyState,
   ErrorState,
+  IconClipboard,
+  IconInfo,
+  IconUsers,
   LoadingState,
+  PageHeader,
+  Tabs,
+  type TabItem,
 } from '../../components/ui';
 import { ApiClientError } from '../authentication/apiClient';
 import { useAuth } from '../authentication/useAuth';
@@ -24,6 +30,12 @@ import { DocumentUpload } from './DocumentUpload';
 import { PdfViewer } from './PdfViewer';
 import { StructuredRecordPanel } from './StructuredRecordPanel';
 
+type CaseWorkspaceTab = 'record' | 'overview' | 'members';
+
+function formatShortCaseId(id: string): string {
+  return id.length <= 14 ? id : `${id.slice(0, 8)}…${id.slice(-4)}`;
+}
+
 export function CaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
   const { status: authStatus, authorizedRequest } = useAuth();
@@ -36,6 +48,13 @@ export function CaseDetailPage() {
   const [pageState, setPageState] = useState<{ caseId: string | undefined; page: number }>({
     caseId,
     page: 1,
+  });
+  const [tabState, setTabState] = useState<{
+    caseId: string | undefined;
+    tab: CaseWorkspaceTab;
+  }>({
+    caseId,
+    tab: 'record',
   });
   const activeCaseIdRef = useRef<string | undefined>(caseId);
 
@@ -51,6 +70,29 @@ export function CaseDetailPage() {
       ? activeCitation
       : null;
 
+  const availableTabs = useMemo<readonly TabItem<CaseWorkspaceTab>[]>(() => {
+    const base: TabItem<CaseWorkspaceTab>[] = [
+      { id: 'record', label: 'Hồ sơ bệnh án', icon: <IconClipboard /> },
+      { id: 'overview', label: 'Tổng quan ca', icon: <IconInfo /> },
+    ];
+    if (visibleCase?.can_manage_access) {
+      base.push({ id: 'members', label: 'Thành viên & Quyền', icon: <IconUsers /> });
+    }
+    return base;
+  }, [visibleCase?.can_manage_access]);
+
+  const requestedTab: CaseWorkspaceTab = tabState.caseId === caseId ? tabState.tab : 'record';
+  const activeTab: CaseWorkspaceTab = availableTabs.some((t) => t.id === requestedTab)
+    ? requestedTab
+    : 'record';
+
+  const handleTabChange = useCallback(
+    (nextTab: CaseWorkspaceTab) => {
+      setTabState({ caseId, tab: nextTab });
+    },
+    [caseId],
+  );
+
   const clearClinicalState = useCallback((sourceCaseId?: string) => {
     const activeCaseId = activeCaseIdRef.current;
     if (sourceCaseId && sourceCaseId !== activeCaseId) {
@@ -59,6 +101,7 @@ export function CaseDetailPage() {
     setCaseDetail(null);
     setActiveCitation(null);
     setPageState({ caseId: activeCaseId, page: 1 });
+    setTabState({ caseId: activeCaseId, tab: 'record' });
     setAccessLost(true);
   }, []);
 
@@ -202,64 +245,127 @@ export function CaseDetailPage() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      <Card>
-        <CardHeader
-          title={`Ca bệnh ${visibleCase.id}`}
-          subtitle={`Tạo lúc ${new Date(visibleCase.created_at).toLocaleString('vi-VN')}`}
-          actions={
-            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-              <Badge variant={visibleCase.document ? 'success' : 'neutral'}>
-                {visibleCase.document ? 'Đã có hồ sơ PDF' : 'Chưa có PDF'}
-              </Badge>
-              <Link to="/medical-record/cases">
-                <Button variant="secondary" size="sm">
-                  Danh sách ca
-                </Button>
-              </Link>
-            </div>
-          }
-        />
-        {!visibleCase.document && (
-          <CardBody>
-            <EmptyState message="Chưa có hồ sơ PDF. Tải lên 1 tệp PDF (1–2 trang, tối đa 10 MiB) ở khung bên dưới để xem tài liệu và chạy Mock AI." />
-          </CardBody>
-        )}
-      </Card>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      <PageHeader
+        title={`Ca bệnh ${formatShortCaseId(visibleCase.id)}`}
+        subtitle={`Mã ca: ${visibleCase.id} · Tạo lúc ${new Date(visibleCase.created_at).toLocaleString('vi-VN')}`}
+        badges={
+          <>
+            <Badge variant={visibleCase.can_manage_access ? 'primary' : 'neutral'}>
+              {visibleCase.can_manage_access ? 'Bác sĩ phụ trách' : 'Thành viên được cấp quyền'}
+            </Badge>
+            <Badge variant={visibleCase.document ? 'success' : 'neutral'}>
+              {visibleCase.document ? 'Đã có hồ sơ PDF' : 'Chưa có PDF'}
+            </Badge>
+          </>
+        }
+        actions={
+          <Link to="/medical-record/cases">
+            <Button variant="secondary" size="sm">
+              Danh sách ca
+            </Button>
+          </Link>
+        }
+      />
 
-      {visibleCase.can_manage_access && (
-        <CaseMembers
-          key={`members-${visibleCase.id}`}
-          caseId={visibleCase.id}
-          onCaseLostAccess={handleCaseLostAccess}
-        />
+      <Tabs
+        tabs={availableTabs}
+        activeTab={activeTab}
+        onChange={handleTabChange}
+        ariaLabel="Khu vực làm việc ca bệnh"
+      />
+
+      {activeTab === 'record' && (
+        <div role="tabpanel" id="tabpanel-record" aria-labelledby="tab-record">
+          {!visibleCase.document ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <Card>
+                <CardBody>
+                  <EmptyState message="Chưa có hồ sơ PDF. Tải lên 1 tệp PDF (1–2 trang, tối đa 10 MiB) ở khung bên dưới để xem tài liệu và chạy Mock AI." />
+                </CardBody>
+              </Card>
+              <DocumentUpload
+                key={`upload-${visibleCase.id}`}
+                caseId={visibleCase.id}
+                onUploaded={handleUploaded}
+                onRefreshCase={handleRefreshCase}
+                onCaseLostAccess={handleCaseLostAccess}
+              />
+            </div>
+          ) : (
+            <div className="tm-medical-workspace">
+              <PdfViewer
+                key={`viewer-${visibleCase.document.id}`}
+                caseId={visibleCase.id}
+                document={visibleCase.document}
+                currentPage={currentPage}
+                onPageChange={handlePageChange}
+                activeCitation={visibleCitation}
+                onCaseLostAccess={handleCaseLostAccess}
+              />
+              <StructuredRecordPanel
+                key={`panel-${visibleCase.document.id}`}
+                caseId={visibleCase.id}
+                documentId={visibleCase.document.id}
+                activeCitation={visibleCitation}
+                onSelectCitation={handleSelectCitation}
+                onCaseLostAccess={handleCaseLostAccess}
+              />
+            </div>
+          )}
+        </div>
       )}
 
-      {!visibleCase.document ? (
-        <DocumentUpload
-          key={`upload-${visibleCase.id}`}
-          caseId={visibleCase.id}
-          onUploaded={handleUploaded}
-          onRefreshCase={handleRefreshCase}
-          onCaseLostAccess={handleCaseLostAccess}
-        />
-      ) : (
-        <div className="tm-medical-workspace">
-          <PdfViewer
-            key={`viewer-${visibleCase.document.id}`}
+      {activeTab === 'overview' && (
+        <div role="tabpanel" id="tabpanel-overview" aria-labelledby="tab-overview">
+          <div className="tm-container-narrow">
+            <Card>
+              <CardHeader
+                title="Thông tin ca bệnh"
+                subtitle="Metadata ca bệnh và tài liệu tổng hợp theo hợp đồng API hiện hành."
+              />
+              <CardBody>
+                <dl className="tm-dl">
+                  <dt>Mã ca bệnh</dt>
+                  <dd className="tm-mono">{visibleCase.id}</dd>
+
+                  <dt>Thời điểm tạo</dt>
+                  <dd>{new Date(visibleCase.created_at).toLocaleString('vi-VN')}</dd>
+
+                  <dt>Quyền truy cập hiện hành</dt>
+                  <dd>
+                    <Badge variant={visibleCase.can_manage_access ? 'primary' : 'neutral'}>
+                      {visibleCase.can_manage_access
+                        ? 'Bác sĩ phụ trách (Quản lý thành viên)'
+                        : 'Thành viên được cấp quyền'}
+                    </Badge>
+                  </dd>
+
+                  <dt>Hồ sơ PDF</dt>
+                  <dd>
+                    {visibleCase.document ? (
+                      <span>
+                        <strong>{visibleCase.document.original_filename}</strong> (
+                        {visibleCase.document.page_count} trang ·{' '}
+                        {(visibleCase.document.size_bytes / 1024).toFixed(1)} KiB · Tải lên lúc{' '}
+                        {new Date(visibleCase.document.uploaded_at).toLocaleString('vi-VN')})
+                      </span>
+                    ) : (
+                      'Chưa có hồ sơ PDF'
+                    )}
+                  </dd>
+                </dl>
+              </CardBody>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'members' && visibleCase.can_manage_access && (
+        <div role="tabpanel" id="tabpanel-members" aria-labelledby="tab-members">
+          <CaseMembers
+            key={`members-${visibleCase.id}`}
             caseId={visibleCase.id}
-            document={visibleCase.document}
-            currentPage={currentPage}
-            onPageChange={handlePageChange}
-            activeCitation={visibleCitation}
-            onCaseLostAccess={handleCaseLostAccess}
-          />
-          <StructuredRecordPanel
-            key={`panel-${visibleCase.document.id}`}
-            caseId={visibleCase.id}
-            documentId={visibleCase.document.id}
-            activeCitation={visibleCitation}
-            onSelectCitation={handleSelectCitation}
             onCaseLostAccess={handleCaseLostAccess}
           />
         </div>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Badge, Button, Card, CardBody, CardHeader } from '../../components/ui';
 import {
   checkReadiness,
   READINESS_ENDPOINT,
@@ -7,11 +8,14 @@ import {
 } from './readinessClient';
 
 type PanelState =
-  { kind: 'idle' } | { kind: 'checking' } | { kind: 'resolved'; result: ReadinessCheckResult };
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'resolved'; result: ReadinessCheckResult; checkedAt: string };
 
 export interface ReadinessPanelProps {
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  compact?: boolean;
 }
 
 const UNREACHABLE_REASON_TEXT: Record<UnreachableReason, string> = {
@@ -24,18 +28,14 @@ function getStatusView(panelState: PanelState): {
   stateKey: string;
   label: string;
   detail: string;
-  badgeColor: string;
-  borderColor: string;
-  backgroundColor: string;
+  badgeVariant: 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 } {
   if (panelState.kind === 'idle') {
     return {
       stateKey: 'idle',
       label: 'Chưa kiểm tra',
       detail: `Nhấn "Kiểm tra kết nối" để gọi ${READINESS_ENDPOINT}.`,
-      badgeColor: '#475569',
-      borderColor: '#cbd5e1',
-      backgroundColor: '#f8fafc',
+      badgeVariant: 'neutral',
     };
   }
 
@@ -44,9 +44,7 @@ function getStatusView(panelState: PanelState): {
       stateKey: 'checking',
       label: 'Đang kiểm tra kết nối...',
       detail: 'Đang gửi yêu cầu kiểm tra tới backend và PostgreSQL.',
-      badgeColor: '#1d4ed8',
-      borderColor: '#93c5fd',
-      backgroundColor: '#eff6ff',
+      badgeVariant: 'info',
     };
   }
 
@@ -56,9 +54,7 @@ function getStatusView(panelState: PanelState): {
       stateKey: 'ready',
       label: 'Hệ thống sẵn sàng',
       detail: 'HTTP 200 — Backend và cơ sở dữ liệu PostgreSQL hoạt động bình thường.',
-      badgeColor: '#15803d',
-      borderColor: '#86efac',
-      backgroundColor: '#f0fdf4',
+      badgeVariant: 'success',
     };
   }
 
@@ -67,9 +63,7 @@ function getStatusView(panelState: PanelState): {
       stateKey: 'not_ready',
       label: 'Database chưa sẵn sàng',
       detail: `HTTP 503 (${result.code}) — Backend đang chạy nhưng không truy vấn được PostgreSQL.`,
-      badgeColor: '#b45309',
-      borderColor: '#fcd34d',
-      backgroundColor: '#fffbeb',
+      badgeVariant: 'warning',
     };
   }
 
@@ -78,19 +72,21 @@ function getStatusView(panelState: PanelState): {
     stateKey: 'service_unreachable',
     label: 'Dịch vụ không truy cập được',
     detail: `${UNREACHABLE_REASON_TEXT[result.reason]}${statusSuffix}`,
-    badgeColor: '#b91c1c',
-    borderColor: '#fca5a5',
-    backgroundColor: '#fef2f2',
+    badgeVariant: 'danger',
   };
 }
 
-export function ReadinessPanel({ fetchFn, timeoutMs }: ReadinessPanelProps) {
+export function ReadinessPanel({ fetchFn, timeoutMs, compact = false }: ReadinessPanelProps) {
   const [panelState, setPanelState] = useState<PanelState>({ kind: 'idle' });
 
   const handleCheck = async () => {
     setPanelState({ kind: 'checking' });
     const result = await checkReadiness({ fetchFn, timeoutMs });
-    setPanelState({ kind: 'resolved', result });
+    setPanelState({
+      kind: 'resolved',
+      result,
+      checkedAt: new Date().toLocaleTimeString('vi-VN'),
+    });
   };
 
   const view = getStatusView(panelState);
@@ -102,93 +98,43 @@ export function ReadinessPanel({ fetchFn, timeoutMs }: ReadinessPanelProps) {
       : 'Kiểm tra lại';
 
   return (
-    <section
-      aria-labelledby="readiness-heading"
-      data-state={view.stateKey}
-      style={{
-        maxWidth: '36rem',
-        margin: '3rem auto',
-        padding: '1.5rem',
-        borderRadius: '0.75rem',
-        border: `1px solid ${view.borderColor}`,
-        backgroundColor: view.backgroundColor,
-        fontFamily: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
-        color: '#0f172a',
-      }}
-    >
-      <header style={{ marginBottom: '1rem' }}>
-        <p
-          style={{
-            margin: 0,
-            fontSize: '0.75rem',
-            fontWeight: 600,
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
-            color: '#475569',
-          }}
-        >
-          Telemedicine AI Prototype · 001 Foundation
-        </p>
-        <h1
-          id="readiness-heading"
-          style={{ margin: '0.25rem 0 0', fontSize: '1.375rem', fontWeight: 700 }}
-        >
-          Kiểm tra kết nối nền tảng
-        </h1>
-      </header>
+    <section aria-labelledby="readiness-heading" data-state={view.stateKey}>
+      <Card className={compact ? 'tm-readiness-card--compact' : undefined}>
+        <CardHeader
+          title="Kiểm tra kết nối hệ thống"
+          subtitle={`Kiểm tra endpoint ${READINESS_ENDPOINT} giữa Frontend, Backend và PostgreSQL.`}
+          actions={<Badge variant={view.badgeVariant}>{view.label}</Badge>}
+        />
+        <CardBody>
+          <h2 id="readiness-heading" className="tm-sr-only">
+            Kiểm tra kết nối hệ thống
+          </h2>
+          <div role="status" aria-live="polite" className="tm-readiness-status-box">
+            <p data-testid="readiness-status" className="tm-readiness-status-box__title">
+              {view.label}
+            </p>
+            <p data-testid="readiness-detail" className="tm-readiness-status-box__detail">
+              {view.detail}
+            </p>
+            {panelState.kind === 'resolved' && (
+              <p className="tm-readiness-status-box__meta">
+                Thời điểm kiểm tra (client): {panelState.checkedAt}
+              </p>
+            )}
+          </div>
 
-      <div
-        role="status"
-        aria-live="polite"
-        style={{
-          padding: '1rem',
-          borderRadius: '0.5rem',
-          backgroundColor: '#ffffff',
-          border: '1px solid #e2e8f0',
-          marginBottom: '1rem',
-        }}
-      >
-        <p
-          data-testid="readiness-status"
-          style={{
-            margin: 0,
-            fontSize: '1.05rem',
-            fontWeight: 700,
-            color: view.badgeColor,
-          }}
-        >
-          {view.label}
-        </p>
-        <p
-          data-testid="readiness-detail"
-          style={{
-            margin: '0.5rem 0 0',
-            fontSize: '0.9rem',
-            color: '#334155',
-            lineHeight: 1.5,
-          }}
-        >
-          {view.detail}
-        </p>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => void handleCheck()}
-        disabled={isChecking}
-        style={{
-          padding: '0.625rem 1.25rem',
-          borderRadius: '0.5rem',
-          border: 'none',
-          backgroundColor: isChecking ? '#94a3b8' : '#0f172a',
-          color: '#ffffff',
-          fontSize: '0.95rem',
-          fontWeight: 600,
-          cursor: isChecking ? 'not-allowed' : 'pointer',
-        }}
-      >
-        {buttonLabel}
-      </button>
+          <div style={{ marginTop: '1rem' }}>
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => void handleCheck()}
+              disabled={isChecking}
+            >
+              {buttonLabel}
+            </Button>
+          </div>
+        </CardBody>
+      </Card>
     </section>
   );
 }

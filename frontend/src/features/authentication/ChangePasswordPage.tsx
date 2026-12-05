@@ -14,6 +14,7 @@ import { useAuth } from './useAuth';
 
 export interface ChangePasswordPageProps {
   mandatory?: boolean;
+  embedded?: boolean;
 }
 
 function formatChangePasswordError(error: unknown): string {
@@ -45,7 +46,10 @@ function formatChangePasswordError(error: unknown): string {
   return 'Đã xảy ra lỗi khi đổi mật khẩu.';
 }
 
-export function ChangePasswordPage({ mandatory = false }: ChangePasswordPageProps) {
+export function ChangePasswordPage({
+  mandatory = false,
+  embedded = false,
+}: ChangePasswordPageProps) {
   const { authorizedRequest, clearLocalSession, logoutUser } = useAuth();
   const navigate = useNavigate();
 
@@ -99,14 +103,14 @@ export function ChangePasswordPage({ mandatory = false }: ChangePasswordPageProp
   };
 
   const content = (
-    <div style={{ width: '100%', maxWidth: '34rem' }}>
+    <div style={embedded ? undefined : { width: '100%', maxWidth: '34rem' }}>
       <Card>
         <CardHeader
           title={mandatory ? 'Bắt buộc đổi mật khẩu' : 'Đổi mật khẩu'}
           subtitle={
             mandatory
               ? 'Tài khoản đang sử dụng mật khẩu tạm thời. Vui lòng đổi mật khẩu để tiếp tục.'
-              : 'Sau khi đổi mật khẩu thành công, toàn bộ phiên đăng nhập sẽ bị thu hồi.'
+              : 'Sau khi đổi mật khẩu thành công, toàn bộ phiên đăng nhập hiện tại và cũ sẽ bị thu hồi.'
           }
         />
         <CardBody>

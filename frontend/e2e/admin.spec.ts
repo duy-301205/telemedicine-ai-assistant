@@ -20,12 +20,13 @@ async function uiLogin(page: Page, email: string, password: string) {
 }
 
 async function uiLogout(page: Page) {
+  await page.getByTestId('current-user-badge').click();
   const [response] = await Promise.all([
     page.waitForResponse(
       (candidate) =>
         candidate.url().endsWith('/api/auth/logout') && candidate.request().method() === 'POST',
     ),
-    page.getByRole('button', { name: 'Đăng xuất' }).click(),
+    page.getByRole('menuitem', { name: 'Đăng xuất' }).click(),
   ]);
   expect(response.status()).toBe(204);
   await expect(page).toHaveURL(/\/login$/);
@@ -49,7 +50,8 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     const adminLoginStart = Date.now();
     await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
+    await page.getByTestId('current-user-badge').click();
+    await page.getByRole('menuitem', { name: 'Hồ sơ cá nhân' }).click();
     await expect(page.getByTestId('profile-email')).toHaveText(ADMIN_EMAIL);
     const adminProfileElapsedMs = Date.now() - adminLoginStart;
     expect(adminProfileElapsedMs).toBeLessThan(60_000);
@@ -175,7 +177,8 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     const doctorStart = Date.now();
     await uiLogin(page, doctorEmail, SYNTHETIC_NEW_PASSWORD);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
+    await page.getByTestId('current-user-badge').click();
+    await page.getByRole('menuitem', { name: 'Hồ sơ cá nhân' }).click();
     await expect(page.getByTestId('profile-role')).toHaveText('DOCTOR');
     const doctorProfileElapsedMs = Date.now() - doctorStart;
     expect(doctorProfileElapsedMs).toBeLessThan(60_000);
@@ -204,7 +207,8 @@ test.describe('Feature 002 Admin, RBAC, User Management & Audit E2E (Real Stack)
     const staffStart = Date.now();
     await uiLogin(page, staffEmail, SYNTHETIC_NEW_PASSWORD);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
+    await page.getByTestId('current-user-badge').click();
+    await page.getByRole('menuitem', { name: 'Hồ sơ cá nhân' }).click();
     await expect(page.getByTestId('profile-role')).toHaveText('STAFF');
     const staffProfileElapsedMs = Date.now() - staffStart;
     expect(staffProfileElapsedMs).toBeLessThan(60_000);

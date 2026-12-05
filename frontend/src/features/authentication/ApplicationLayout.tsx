@@ -1,30 +1,72 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import {
-  Badge,
   Button,
   IconActivity,
   IconChevronRight,
   IconClipboard,
   IconClose,
   IconDashboard,
-  IconKey,
-  IconLogOut,
   IconMenu,
-  IconUser,
+  IconPanelLeftClose,
+  IconPanelLeftOpen,
+  IconServer,
   IconUsers,
 } from '../../components/ui';
+import type { Role } from './apiClient';
+import { AccountDropdown } from './AccountDropdown';
 import { useAuth } from './useAuth';
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  end?: boolean;
+}
+
+interface NavSection {
+  title: string;
+  items: NavItem[];
+}
+
+function getNavSections(role: Role | undefined): NavSection[] {
+  const sections: NavSection[] = [
+    {
+      title: 'Không gian làm việc',
+      items: [{ to: '/', label: 'Tổng quan', icon: <IconDashboard />, end: true }],
+    },
+  ];
+
+  if (role === 'DOCTOR') {
+    sections.push({
+      title: 'Lâm sàng',
+      items: [{ to: '/medical-record/cases', label: 'Quản lý ca bệnh', icon: <IconClipboard /> }],
+    });
+  } else if (role === 'STAFF') {
+    sections.push({
+      title: 'Tiếp nhận',
+      items: [{ to: '/medical-record/cases', label: 'Quản lý ca bệnh', icon: <IconClipboard /> }],
+    });
+  } else if (role === 'ADMIN') {
+    sections.push({
+      title: 'Quản trị hệ thống',
+      items: [
+        { to: '/admin/users', label: 'Quản lý tài khoản', icon: <IconUsers /> },
+        { to: '/admin/audit', label: 'Nhật ký kiểm toán', icon: <IconClipboard /> },
+        { to: '/admin/system-health', label: 'Trạng thái hệ thống', icon: <IconServer /> },
+      ],
+    });
+  }
+
+  return sections;
+}
 
 function getBreadcrumbLabel(pathname: string): string {
   if (pathname === '/') {
     return 'Tổng quan';
   }
-  if (pathname === '/me') {
-    return 'Hồ sơ cá nhân';
-  }
-  if (pathname === '/me/password') {
-    return 'Đổi mật khẩu';
+  if (pathname === '/me' || pathname === '/me/password') {
+    return 'Cài đặt tài khoản';
   }
   if (pathname === '/admin/users') {
     return 'Quản lý tài khoản';
@@ -38,8 +80,11 @@ function getBreadcrumbLabel(pathname: string): string {
   if (pathname === '/admin/audit') {
     return 'Nhật ký kiểm toán';
   }
+  if (pathname === '/admin/system-health') {
+    return 'Trạng thái hệ thống';
+  }
   if (pathname === '/medical-record/cases') {
-    return 'Hồ sơ bệnh án';
+    return 'Quản lý ca bệnh';
   }
   if (pathname.startsWith('/medical-record/cases/')) {
     return 'Chi tiết ca bệnh';
@@ -48,44 +93,37 @@ function getBreadcrumbLabel(pathname: string): string {
 }
 
 export function ApplicationLayout() {
-  const { user, logoutUser } = useAuth();
+  const { user } = useAuth();
   const location = useLocation();
-  const [loggingOut, setLoggingOut] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  const handleLogout = async () => {
-    if (loggingOut) {
-      return;
-    }
-    setLoggingOut(true);
-    try {
-      await logoutUser();
-    } finally {
-      setLoggingOut(false);
-    }
-  };
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     isActive ? 'tm-nav-link tm-nav-link--active' : 'tm-nav-link';
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
   const currentBreadcrumb = getBreadcrumbLabel(location.pathname);
+  const navSections = getNavSections(user?.role);
 
   return (
-    <div className="tm-shell">
+    <div className={`tm-shell ${sidebarCollapsed ? 'tm-shell--collapsed' : ''}`}>
       {mobileMenuOpen && (
         <div className="tm-sidebar-backdrop" aria-hidden="true" onClick={closeMobileMenu} />
       )}
 
-      <aside className={`tm-sidebar ${mobileMenuOpen ? 'tm-sidebar--open' : ''}`}>
+      <aside
+        className={`tm-sidebar ${mobileMenuOpen ? 'tm-sidebar--open' : ''} ${sidebarCollapsed ? 'tm-sidebar--collapsed' : ''}`}
+      >
         <div className="tm-sidebar__brand">
           <span className="tm-sidebar__logo">
             <IconActivity />
           </span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <p className="tm-sidebar__title">Telemedicine AI</p>
-            <p className="tm-sidebar__subtitle">Clinical Prototype</p>
-          </div>
+          {!sidebarCollapsed && (
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <p className="tm-sidebar__title">Telemedicine AI</p>
+              <p className="tm-sidebar__subtitle">Clinical Workspace</p>
+            </div>
+          )}
           {mobileMenuOpen && (
             <button
               type="button"
@@ -100,54 +138,38 @@ export function ApplicationLayout() {
         </div>
 
         <nav aria-label="Điều hướng chính" className="tm-sidebar__nav">
-          <span className="tm-sidebar__section">Không gian làm việc</span>
-          <NavLink to="/" end className={navLinkClass} onClick={closeMobileMenu}>
-            <IconDashboard />
-            <span>Tổng quan</span>
-          </NavLink>
-          <NavLink to="/me" className={navLinkClass} onClick={closeMobileMenu}>
-            <IconUser />
-            <span>Hồ sơ cá nhân</span>
-          </NavLink>
-          <NavLink to="/me/password" className={navLinkClass} onClick={closeMobileMenu}>
-            <IconKey />
-            <span>Đổi mật khẩu</span>
-          </NavLink>
-
-          {(user?.role === 'DOCTOR' || user?.role === 'STAFF') && (
-            <>
-              <span className="tm-sidebar__section">Lâm sàng</span>
-              <NavLink
-                to="/medical-record/cases"
-                className={navLinkClass}
-                onClick={closeMobileMenu}
-              >
-                <IconClipboard />
-                <span>Hồ sơ bệnh án</span>
-              </NavLink>
-            </>
-          )}
-
-          {user?.role === 'ADMIN' && (
-            <>
-              <span className="tm-sidebar__section">Quản trị hệ thống</span>
-              <NavLink to="/admin/users" className={navLinkClass} onClick={closeMobileMenu}>
-                <IconUsers />
-                <span>Quản lý tài khoản</span>
-              </NavLink>
-              <NavLink to="/admin/audit" className={navLinkClass} onClick={closeMobileMenu}>
-                <IconClipboard />
-                <span>Nhật ký kiểm toán</span>
-              </NavLink>
-            </>
-          )}
+          {navSections.map((section) => (
+            <div key={section.title} className="tm-sidebar__group">
+              {!sidebarCollapsed && <span className="tm-sidebar__section">{section.title}</span>}
+              {section.items.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  className={navLinkClass}
+                  title={sidebarCollapsed ? item.label : undefined}
+                  aria-label={sidebarCollapsed ? item.label : undefined}
+                  onClick={closeMobileMenu}
+                >
+                  {item.icon}
+                  {!sidebarCollapsed && <span>{item.label}</span>}
+                </NavLink>
+              ))}
+            </div>
+          ))}
         </nav>
 
         <div className="tm-sidebar__footer">
-          <div>Feature 002 · Auth &amp; RBAC</div>
-          <div style={{ color: '#64748b', marginTop: '0.2rem' }}>
-            AI chỉ hỗ trợ bác sĩ chuẩn bị hội chẩn
-          </div>
+          {sidebarCollapsed ? (
+            <span title="Telemedicine AI · Research Prototype">AI</span>
+          ) : (
+            <>
+              <div>Telemedicine AI · Research Prototype</div>
+              <div style={{ color: '#64748b', marginTop: '0.2rem' }}>
+                AI chỉ hỗ trợ bác sĩ chuẩn bị hội chẩn
+              </div>
+            </>
+          )}
         </div>
       </aside>
 
@@ -164,7 +186,20 @@ export function ApplicationLayout() {
               <IconMenu />
             </Button>
 
-            <div className="tm-breadcrumb" aria-label="Đường dẫn trang">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="tm-desktop-collapse-btn"
+              aria-label={
+                sidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'
+              }
+              title={sidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'}
+              onClick={() => setSidebarCollapsed((prev) => !prev)}
+            >
+              {sidebarCollapsed ? <IconPanelLeftOpen /> : <IconPanelLeftClose />}
+            </Button>
+
+            <nav className="tm-breadcrumb" aria-label="Đường dẫn trang">
               <Link to="/">Telemedicine AI</Link>
               <IconChevronRight />
               {location.pathname.startsWith('/admin/users/') && (
@@ -173,21 +208,18 @@ export function ApplicationLayout() {
                   <IconChevronRight />
                 </>
               )}
+              {location.pathname.startsWith('/medical-record/cases/') && (
+                <>
+                  <Link to="/medical-record/cases">Quản lý ca bệnh</Link>
+                  <IconChevronRight />
+                </>
+              )}
               <span className="tm-breadcrumb__current">{currentBreadcrumb}</span>
-            </div>
+            </nav>
           </div>
 
           <div className="tm-topbar__right">
-            {user && (
-              <Badge variant="primary" data-testid="current-user-badge">
-                <span className="tm-user-badge-text">{user.display_name}</span>
-                <span>({user.role})</span>
-              </Badge>
-            )}
-            <Button variant="secondary" size="sm" onClick={handleLogout} disabled={loggingOut}>
-              <IconLogOut />
-              <span>{loggingOut ? 'Đang đăng xuất...' : 'Đăng xuất'}</span>
-            </Button>
+            <AccountDropdown />
           </div>
         </header>
 

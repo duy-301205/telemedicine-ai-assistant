@@ -120,6 +120,13 @@
 
 - [ ] T028 **Người dùng** — Nghiệm thu và checkpoint PR với bằng chứng chuẩn bị bởi Codex tại `specs/003-medical-record/quickstart.md`, `specs/003-medical-record/tasks.md`. **Phụ thuộc** — T027. **Nghiệm thu/kiểm tra** — Đối chiếu từng SC và revision CI, ghi phê duyệt riêng với quyết định merge, ghi SHA merge sau khi có xác nhận. Bằng chứng Web/Mock không dùng làm kết quả đo MT1.
 
+### Bằng chứng UI/UX Refinement trước T028 — 2026-12-05
+
+- **Phạm vi được duyệt**: Tối ưu Application Layout, Sidebar theo vai trò (`ADMIN`, `DOCTOR`, `STAFF`), Header + Account Dropdown, Account Settings (2 tab Thông tin cá nhân / Bảo mật), Role-based Dashboard, System Health (`/admin/system-health`), `CaseListPage` + `CreateCaseDialog`, và `CaseDetailPage` Case-centric Workspace (3 tab `Hồ sơ bệnh án` / `Tổng quan ca` / `Thành viên & Quyền`). Không thay đổi Backend, Database, Migration, OpenAPI (`2000b0000ef381dce82ee0ee2ff48249420c0373`), D1–D6, Private Storage hoặc Mock Provider.
+- **Bảo toàn lịch sử**: Bằng chứng CI run `47535523662` (Backend 603 PASS, Frontend 70 PASS, E2E 11 PASS) và Independent Review F-001–F-004 CLOSED là baseline tham chiếu trước refinement, **không** dùng làm bằng chứng CI cho mã nguồn UI mới.
+- **Kiểm thử UI mới**: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build`, `npm run test` (**9 files / 73 tests PASS**), `e2e/readiness.spec.ts` (2 PASS / 1 skip backend-down), và kiểm tra visual + responsive (1920/1440/1280/768/390px) trên stack cô lập (FastAPI + PostgreSQL 17.9 + Vite preview + Chromium).
+- **Điều kiện trước khi đóng T028**: Chạy Required CI mới trên revision UI cuối cùng (bao gồm full Playwright E2E đã cập nhật) và giữ T028 ở trạng thái chờ người dùng nghiệm thu.
+
 ## Dependencies & Execution Order
 
 | Batch | Task | Phụ thuộc thực thi |
