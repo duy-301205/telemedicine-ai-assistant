@@ -82,7 +82,7 @@
 
 - **T009–T010, T016–T017, T023** — Triển khai trên `codex/update`, khóa `pdfjs-dist@6.5.438` cùng worker cục bộ Vite (`?url`), đồng bộ `AuditAction` 003 và routes `/medical-record/cases` + `/medical-record/cases/:caseId`.
 - **Xác minh**:
-  - `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build` (bundle `pdf.worker.min` cục bộ): **PASS**.
+  - `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run build` (bundle `pdf.worker.min` cục bộ): **PASS** *(Đính chính tại T025/T026: Independent Review T025 phát hiện `npm run format:check` trả exit code 1 trên baseline `frontend/src/styles/tokens.css` tại `6ad31ca847e542b83be4405ee8d8326e0fd954b8`; đã xử lý tại T026 và xác nhận `npm run format:check` PASS toàn thư mục sau remediation)*.
   - `npm run test` (`vitest run`): **8 files / 67 tests PASS** (gồm `cases.test.tsx`, `upload.test.tsx`, `citation.test.tsx` và regression 001/002).
   - Kiểm chứng real-stack Chromium trên FastAPI (`127.0.0.1:8000`) + PostgreSQL + Vite (`127.0.0.1:5173`): xác nhận đăng nhập, tạo ca, upload & render `synthetic_case_primary.pdf` (trang 1, trang 2, zoom 130%, resize 900px) và `synthetic_case_rotated_crop.pdf` (`Rotate=90` + `CropBox`) với highlight bao đúng văn bản nguồn. Sẵn sàng cho T024 E2E.
 
@@ -93,8 +93,15 @@
 ### Bằng chứng Batch 6 (T024 E2E) — 2026-12-05
 
 - **T024** — `frontend/e2e/medical-record.spec.ts` (đăng ký trong `chromium` project tại `frontend/playwright.config.ts`). Chạy `npx playwright test --no-deps --grep "medical record" --trace off` trên PostgreSQL 17.9 + FastAPI + Vite + Chromium thật: **1 passed (38.4s)**. Phủ `ADMIN` denial, tạo ca `DOCTOR`/`STAFF`, upload & private storage check, `synthetic_case_primary.pdf` (5 nhóm, trang 1/2, zoom 130%, resize 900px), cấp/thu hồi membership & `404` sau thu hồi, `synthetic_case_rotated_crop.pdf` (`Rotate=90` + `CropBox`), chuyển ca không giữ highlight cũ, và PDF ngoài fixture (`no_fixture`). Sẵn sàng cho T025 Independent Review.
-- [ ] T025 **Independent Reviewer** — Rà độc lập contract, truy cập, lifecycle, storage, trích dẫn và bằng chứng tại `specs/003-medical-record/quickstart.md`. **Phụ thuộc** — T024. **Nghiệm thu/kiểm tra** — Rà security và FR/SC, giữ verdict và finding theo SHA. Reviewer kiểm lại nhóm sửa có ảnh hưởng.
+- [ ] T025 **Independent Reviewer** — Rà độc lập contract, truy cập, lifecycle, storage, trích dẫn và bằng chứng tại `specs/003-medical-record/quickstart.md`. **Phụ thuộc** — T024. **Nghiệm thu/kiểm tra** — Rà security và FR/SC, giữ verdict và finding theo SHA. Reviewer kiểm lại nhóm sửa có ảnh hưởng. *(Verdict tại `6ad31ca847e542b83be4405ee8d8326e0fd954b8`: **CONDITIONAL GO — REMEDIATION REQUIRED** với F-001, F-002, F-003; chờ scoped re-verification sau T026).*
 - [ ] T026 **Codex và Antigravity** — Sửa finding theo phạm vi tác giả tại `backend/app/modules/`, `frontend/src/features/medical-record/`. **Phụ thuộc** — T025. **Nghiệm thu/kiểm tra** — Mỗi agent sửa phần mình, chạy failed tests và affected regression, bàn giao cho Reviewer xác minh độc lập. Ghi không có remediation nếu review không có finding cần sửa.
+
+### Bằng chứng Batch 7 (T026 Scoped Remediation — Antigravity) — 2026-12-05
+
+- **F-001 (MEDIUM — Remediated)**: `frontend/src/features/medical-record/CaseDetailPage.tsx` đồng bộ `pageState` theo `caseId`, reset `currentPage = 1` và `activeCitation = null` khi `caseId` thay đổi hoặc tải lại chi tiết, kèm key cô lập cho `PdfViewer` và `StructuredRecordPanel`. Regression test tại `frontend/src/features/medical-record/citation.test.tsx` (3/3 PASS) xác minh chuyển trực tiếp từ ca 2 trang (trang 2) sang ca 1 trang không gọi `getPage(2)` và không phát sinh `renderError`.
+- **F-002 (MEDIUM — Remediated)**: Chạy `npx prettier --write src/styles/tokens.css` (chỉ chuẩn hóa line ending/formatting, không đổi tên/giá trị token). `npm run format:check`, `npm run typecheck`, `npm run lint`, `npm run build` đều **PASS**.
+- **F-003 (HIGH — OPEN)**: `.github/workflows/foundation.yml` job `e2e` chưa cấp `MEDICAL_RECORD_STORAGE_ROOT`; giữ OPEN và bàn giao Codex xử lý tại T027 (tạo thư mục tạm `chmod 700` ngoài webroot, cleanup sau test và xác minh real-stack E2E + POSIX symlink trên Linux CI).
+- **Independent re-verification**: **Pending** đối với diff F-001 và F-002.
 - [ ] T027 **Codex** — Hoàn thiện required CI và chạy full regression cuối tại `.github/workflows/foundation.yml`. **Phụ thuộc** — T026, verdict review phù hợp và quyền chạy CI từ người dùng khi cần. **Nghiệm thu/kiểm tra** — Backend, Frontend, Playwright, lint/typecheck/build, audit/no-secret checks. Ghi run và SHA/tree duy nhất của revision nghiệm thu.
 - [ ] T028 **Người dùng** — Nghiệm thu và checkpoint PR với bằng chứng chuẩn bị bởi Codex tại `specs/003-medical-record/quickstart.md`, `specs/003-medical-record/tasks.md`. **Phụ thuộc** — T027. **Nghiệm thu/kiểm tra** — Đối chiếu từng SC và revision CI, ghi phê duyệt riêng với quyết định merge, ghi SHA merge sau khi có xác nhận. Bằng chứng Web/Mock không dùng làm kết quả đo MT1.
 

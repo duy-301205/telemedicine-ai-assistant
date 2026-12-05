@@ -33,8 +33,12 @@ export function CaseDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [accessLost, setAccessLost] = useState(false);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
+  const [pageState, setPageState] = useState<{ caseId: string | undefined; page: number }>({
+    caseId,
+    page: 1,
+  });
 
+  const currentPage = pageState.caseId === caseId ? pageState.page : 1;
   const visibleCase =
     authStatus === 'authenticated' && caseDetail?.id === caseId ? caseDetail : null;
   const visibleCitation =
@@ -45,16 +49,26 @@ export function CaseDetailPage() {
   const clearClinicalState = useCallback(() => {
     setCaseDetail(null);
     setActiveCitation(null);
-    setCurrentPage(1);
+    setPageState({ caseId, page: 1 });
     setAccessLost(true);
-  }, []);
+  }, [caseId]);
 
-  const handleSelectCitation = useCallback((citation: Citation | null) => {
-    setActiveCitation(citation);
-    if (citation) {
-      setCurrentPage(citation.page);
-    }
-  }, []);
+  const handlePageChange = useCallback(
+    (page: number) => {
+      setPageState({ caseId, page });
+    },
+    [caseId],
+  );
+
+  const handleSelectCitation = useCallback(
+    (citation: Citation | null) => {
+      setActiveCitation(citation);
+      if (citation) {
+        setPageState({ caseId, page: citation.page });
+      }
+    },
+    [caseId],
+  );
 
   const fetchCaseDetail = useCallback(
     async (signal?: AbortSignal) => {
@@ -66,6 +80,8 @@ export function CaseDetailPage() {
       setLoading(true);
       setError(null);
       setAccessLost(false);
+      setActiveCitation(null);
+      setPageState({ caseId, page: 1 });
       try {
         const detail = await authorizedRequest((token) => getCase(token, caseId, { signal }));
         if (!signal?.aborted) {
@@ -107,11 +123,14 @@ export function CaseDetailPage() {
     return () => controller.abort();
   }, [authStatus, caseId, fetchCaseDetail]);
 
-  const handleUploaded = useCallback((doc: DocumentMetadata) => {
-    setActiveCitation(null);
-    setCurrentPage(1);
-    setCaseDetail((prev) => (prev ? { ...prev, document: doc } : prev));
-  }, []);
+  const handleUploaded = useCallback(
+    (doc: DocumentMetadata) => {
+      setActiveCitation(null);
+      setPageState({ caseId, page: 1 });
+      setCaseDetail((prev) => (prev ? { ...prev, document: doc } : prev));
+    },
+    [caseId],
+  );
 
   if (accessLost) {
     return (
@@ -191,14 +210,16 @@ export function CaseDetailPage() {
       ) : (
         <div className="tm-medical-workspace">
           <PdfViewer
+            key={`viewer-${visibleCase.document.id}`}
             caseId={visibleCase.id}
             document={visibleCase.document}
             currentPage={currentPage}
-            onPageChange={setCurrentPage}
+            onPageChange={handlePageChange}
             activeCitation={visibleCitation}
             onCaseLostAccess={clearClinicalState}
           />
           <StructuredRecordPanel
+            key={`panel-${visibleCase.document.id}`}
             caseId={visibleCase.id}
             documentId={visibleCase.document.id}
             activeCitation={visibleCitation}

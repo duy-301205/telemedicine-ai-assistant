@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../authentication/AuthContext';
 import type { TokenResponse, User } from '../authentication/apiClient';
@@ -17,28 +17,41 @@ import {
 const destroySpy = vi.fn().mockResolvedValue(undefined);
 const cleanupSpy = vi.fn().mockResolvedValue(undefined);
 const cancelSpy = vi.fn();
+const caseBGetPageSpy = vi.fn();
 
 vi.mock('pdfjs-dist', () => {
   return {
     GlobalWorkerOptions: { workerSrc: '' },
-    getDocument: vi.fn(() => ({
-      promise: Promise.resolve({
-        numPages: 2,
-        getPage: vi.fn(async (pageNumber: number) => ({
-          pageNumber,
-          getViewport: ({ scale }: { scale: number }) => ({
-            width: 600 * scale,
-            height: 800 * scale,
+    getDocument: vi.fn(({ data }: { data: Uint8Array }) => {
+      const isOnePage = data.length >= 5 && data[4] === 1;
+      const totalPages = isOnePage ? 1 : 2;
+      return {
+        promise: Promise.resolve({
+          numPages: totalPages,
+          getPage: vi.fn(async (pageNumber: number) => {
+            if (isOnePage) {
+              caseBGetPageSpy(pageNumber);
+              if (pageNumber > totalPages) {
+                throw new Error(`Invalid page request: ${pageNumber}`);
+              }
+            }
+            return {
+              pageNumber,
+              getViewport: ({ scale }: { scale: number }) => ({
+                width: 600 * scale,
+                height: 800 * scale,
+              }),
+              render: () => ({
+                promise: Promise.resolve(),
+                cancel: cancelSpy,
+              }),
+            };
           }),
-          render: () => ({
-            promise: Promise.resolve(),
-            cancel: cancelSpy,
-          }),
-        })),
-        cleanup: cleanupSpy,
-      }),
-      destroy: destroySpy,
-    })),
+          cleanup: cleanupSpy,
+        }),
+        destroy: destroySpy,
+      };
+    }),
   };
 });
 
@@ -98,6 +111,7 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     destroySpy.mockClear();
     cleanupSpy.mockClear();
     cancelSpy.mockClear();
+    caseBGetPageSpy.mockClear();
     HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
       setTransform: vi.fn(),
     })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
@@ -191,5 +205,74 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
 
     expect(await screen.findByText('Không có dữ liệu Mock AI cho hồ sơ này')).toBeInTheDocument();
     expect(screen.getAllByText('Chưa có dữ liệu')).toHaveLength(5);
+  });
+
+  it('resets currentPage and activeCitation when navigating directly from a 2-page case to a 1-page case without unmounting', async () => {
+    const caseBId = '33333333-3333-4333-8333-333333333333';
+    const docBId = '44444444-4444-4444-8444-444444444444';
+    const fetchFn = createAuthFetch((url) => {
+      if (
+        url ===
+        `/api/medical-record/cases/${FIXTURE_CASE_ID}/documents/${FIXTURE_DOC_ID}/extraction`
+      ) {
+        return jsonResponse(FIXTURE_EXTRACTION_SUCCESS);
+      }
+      if (url === `/api/medical-record/cases/${caseBId}`) {
+        return jsonResponse({
+          id: caseBId,
+          created_at: '2026-12-05T10:00:00Z',
+          can_manage_access: false,
+          document: {
+            id: docBId,
+            case_id: caseBId,
+            original_filename: 'single_page.pdf',
+            size_bytes: 512,
+            page_count: 1,
+            uploaded_at: '2026-12-05T10:01:00Z',
+          },
+        });
+      }
+      if (url === `/api/medical-record/cases/${caseBId}/documents/${docBId}/content`) {
+        return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x01]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' },
+        });
+      }
+      if (url === `/api/medical-record/cases/${caseBId}/documents/${docBId}/extraction`) {
+        return jsonResponse({
+          ...FIXTURE_EXTRACTION_NO_FIXTURE,
+          document_id: docBId,
+        });
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Link to={`/medical-record/cases/${caseBId}`}>Chuyển sang ca B</Link>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const page2Buttons = await screen.findAllByRole('button', { name: 'Trang 2 — Xem nguồn' });
+    fireEvent.click(page2Buttons[0]);
+    await waitFor(() => {
+      expect(screen.getByText('Trang 2 / 2')).toBeInTheDocument();
+    });
+    expect(await screen.findByTestId('pdf-citation-highlight')).toBeInTheDocument();
+
+    // Navigate directly to Case B (1-page PDF) without unmounting CaseDetailPage.
+    fireEvent.click(screen.getByRole('link', { name: 'Chuyển sang ca B' }));
+
+    expect(await screen.findByText('Trang 1 / 1')).toBeInTheDocument();
+    expect(await screen.findByText('Không có dữ liệu Mock AI cho hồ sơ này')).toBeInTheDocument();
+    expect(caseBGetPageSpy).toHaveBeenCalledWith(1);
+    expect(caseBGetPageSpy).not.toHaveBeenCalledWith(2);
+    expect(screen.queryByTestId('pdf-citation-highlight')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Không thể hiển thị trang PDF này/)).not.toBeInTheDocument();
   });
 });
