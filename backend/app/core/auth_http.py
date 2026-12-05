@@ -189,6 +189,29 @@ def install_auth_http(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, error: HTTPException):
-        if _auth_path(request.scope["path"]):
+        path = request.scope["path"]
+        if _auth_path(path):
+            if re.match(r"^/api/medical-record/cases/[^/]+/xray(?:/|$)", path):
+                if (
+                    error.status_code == 415
+                    and error.detail == "UNSUPPORTED_MEDIA_TYPE"
+                ):
+                    return JSONResponse(
+                        {
+                            "code": "UNSUPPORTED_MEDIA_TYPE",
+                            "message": "Expected an uncompressed binary upload.",
+                        },
+                        status_code=415,
+                        headers={"Cache-Control": "no-store"},
+                    )
+                if error.status_code == 503 and error.detail == "STORAGE_UNAVAILABLE":
+                    return JSONResponse(
+                        {
+                            "code": "STORAGE_UNAVAILABLE",
+                            "message": "X-ray storage is unavailable.",
+                        },
+                        status_code=503,
+                        headers={"Cache-Control": "no-store"},
+                    )
             return _safe_http_error(error)
         return await http_exception_handler(request, error)

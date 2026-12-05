@@ -55,6 +55,10 @@ class StagedPdf:
 class PrivateStorage:
     """An operator-provisioned directory writable only by the service."""
 
+    _suffix = ".pdf"
+    _staging_limit = MAX_PDF_BYTES
+    _log_prefix = "MEDICAL_STORAGE"
+
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root)
         self._check_root()
@@ -82,7 +86,7 @@ class PrivateStorage:
 
     def _path(self, document_id: UUID) -> Path:
         self._check_root()
-        return self.root / f"{document_id.hex}.pdf"
+        return self.root / f"{document_id.hex}{self._suffix}"
 
     @contextmanager
     def stage(self) -> Iterator[StagedPdf]:
@@ -104,7 +108,7 @@ class PrivateStorage:
                 self._check_root()
                 stage.path.unlink(missing_ok=True)
             except (OSError, HTTPException):
-                _LOG.warning("MEDICAL_STORAGE_STAGING_CLEANUP_FAILED")
+                _LOG.warning(f"{self._log_prefix}_STAGING_CLEANUP_FAILED")
 
     def append(self, stage: StagedPdf, chunk: bytes) -> None:
         self._check_root()
@@ -121,7 +125,7 @@ class PrivateStorage:
 
     def staged_bytes(self, stage: StagedPdf) -> bytes:
         self._check_root()
-        return _read(stage.path, MAX_PDF_BYTES + 1)
+        return _read(stage.path, self._staging_limit + 1)
 
     def publish(self, stage: StagedPdf, document_id: UUID) -> None:
         destination = self._path(document_id)
@@ -161,7 +165,7 @@ class PrivateStorage:
         except FileNotFoundError:
             pass
         except (OSError, HTTPException):
-            _LOG.warning("MEDICAL_STORAGE_PUBLISH_CLEANUP_FAILED")
+            _LOG.warning(f"{self._log_prefix}_PUBLISH_CLEANUP_FAILED")
 
     def read(self, document_id: UUID, size_bytes: int) -> bytes:
         content = _read(self._path(document_id), size_bytes + 1)

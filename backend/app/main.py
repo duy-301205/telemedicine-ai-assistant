@@ -4,6 +4,7 @@ import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 
 from app.core.auth_config import load_auth_config
 from app.core.auth_http import install_auth_http
@@ -17,6 +18,8 @@ from app.modules.documents.router import router as documents_router
 from app.modules.extraction.router import router as extraction_router
 from app.modules.readiness.router import router
 from app.modules.users.router import router as users_router
+from app.modules.xray.images import sweep_startup
+from app.modules.xray.router import router as xray_router
 
 
 @asynccontextmanager
@@ -42,6 +45,8 @@ async def lifespan(app: FastAPI):
     engine = create_database_engine(database_url)
     app.state.database_engine = engine
     try:
+        if app.state.auth_enabled and os.environ.get("X_RAY_STORAGE_ROOT"):
+            await run_in_threadpool(sweep_startup, engine)
         yield
     finally:
         app.state.auth_runtime = None
@@ -65,6 +70,7 @@ def create_app(*, enable_auth: bool = False) -> FastAPI:
         application.include_router(cases_router)
         application.include_router(documents_router)
         application.include_router(extraction_router)
+        application.include_router(xray_router)
         install_auth_openapi(application)
     return application
 
