@@ -40,6 +40,8 @@ _ERRORS = {
     "ENCRYPTED_PDF": (422, "Encrypted PDFs are not accepted."),
     "INVALID_PAGE_COUNT": (422, "The PDF must have one or two pages."),
     "STORAGE_UNAVAILABLE": (503, "Document storage is unavailable."),
+    "EXTRACTION_UNAVAILABLE": (503, "Extraction service is unavailable."),
+    "INVALID_EXTRACTION": (500, "Extraction result is invalid."),
     "LAST_ACTIVE_ADMIN": (409, "An active administrator is required."),
     "CURRENT_PASSWORD_INVALID": (400, "Current password is invalid."),
     "PASSWORD_WEAK": (422, "Password does not meet policy."),

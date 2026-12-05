@@ -30,6 +30,7 @@ _CASE_OPERATIONS = {
     "listCaseMemberCandidates",
 }
 _DOCUMENT_OPERATIONS = {"uploadDocument", "readDocumentContent"}
+_EXTRACTION_OPERATIONS = {"getExtraction", "processExtraction"}
 _UPLOAD_ERRORS = {
     "400": ("VALIDATION_ERROR", "INVALID_FILENAME"),
     "409": ("DOCUMENT_ALREADY_EXISTS",),
@@ -72,6 +73,14 @@ def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
         return _UPLOAD_ERRORS[status]
     if operation in _DOCUMENT_OPERATIONS and status == "503":
         return ("SERVICE_UNAVAILABLE", "STORAGE_UNAVAILABLE")
+    if operation == "processExtraction" and status == "500":
+        return ("INTERNAL_ERROR", "INVALID_EXTRACTION")
+    if operation == "processExtraction" and status == "503":
+        return (
+            "SERVICE_UNAVAILABLE",
+            "STORAGE_UNAVAILABLE",
+            "EXTRACTION_UNAVAILABLE",
+        )
     if status == "401":
         return (
             {
@@ -92,7 +101,10 @@ def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
             if operation in _PASSWORD_WRITES
             else ("VALIDATION_ERROR",)
         )
-    if operation in (_CASE_OPERATIONS | _DOCUMENT_OPERATIONS) and status == "404":
+    if (
+        operation in (_CASE_OPERATIONS | _DOCUMENT_OPERATIONS | _EXTRACTION_OPERATIONS)
+        and status == "404"
+    ):
         return ("NOT_FOUND",)
     return (
         {
@@ -165,7 +177,9 @@ def install_auth_openapi(app: FastAPI) -> None:
                 if operation and (
                     path.startswith(("/api/auth/", "/api/admin/"))
                     or operation["operationId"]
-                    in (_CASE_OPERATIONS | _DOCUMENT_OPERATIONS)
+                    in (
+                        _CASE_OPERATIONS | _DOCUMENT_OPERATIONS | _EXTRACTION_OPERATIONS
+                    )
                 ):
                     _describe_operation(method, operation)
         return document

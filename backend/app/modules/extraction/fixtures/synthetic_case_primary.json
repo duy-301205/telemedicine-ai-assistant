@@ -1,0 +1,67 @@
+{
+  "version": "1.0",
+  "content_sha256": "c02c725256c7f930670a6a4bef228478c68054bde27e9982c26b4c6c08a1f5d2",
+  "groups": {
+    "symptoms": [
+      {
+        "value": "Ho khan keo dai 5 ngay",
+        "citation": {
+          "page": 1,
+          "rect": {
+            "left": 0.0967,
+            "top": 0.1325,
+            "right": 0.6,
+            "bottom": 0.155
+          },
+          "source_text": "Trieu chung: Ho khan keo dai 5 ngay"
+        }
+      }
+    ],
+    "medical_history": [
+      {
+        "value": "Tang huyet ap dieu tri on dinh",
+        "citation": {
+          "page": 1,
+          "rect": {
+            "left": 0.0967,
+            "top": 0.2075,
+            "right": 0.6333,
+            "bottom": 0.23
+          },
+          "source_text": "Tien su: Tang huyet ap dieu tri on dinh"
+        }
+      }
+    ],
+    "medications": [
+      {
+        "value": "Paracetamol 500mg khi sot",
+        "citation": {
+          "page": 2,
+          "rect": {
+            "left": 0.0967,
+            "top": 0.0825,
+            "right": 0.5667,
+            "bottom": 0.105
+          },
+          "source_text": "Thuoc: Paracetamol 500mg khi sot"
+        }
+      }
+    ],
+    "allergies": [],
+    "test_times": [
+      {
+        "value": "Cong thuc mau ngay 2026-12-01",
+        "citation": {
+          "page": 2,
+          "rect": {
+            "left": 0.0967,
+            "top": 0.1575,
+            "right": 0.7333,
+            "bottom": 0.18
+          },
+          "source_text": "Thoi diem xet nghiem: Cong thuc mau ngay 2026-12-01"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "version": "1.0",
+  "fixtures": {
+    "c02c725256c7f930670a6a4bef228478c68054bde27e9982c26b4c6c08a1f5d2": "synthetic_case_primary.json",
+    "845f6a9063bc186e7befe8e231ed5a476c2217a2ace7fdd5f2ed8318fd0f1682": "synthetic_case_rotated_crop.json"
+  }
+}
