@@ -70,7 +70,7 @@ frontend/
 - Danh sách có trạng thái rỗng, nút tạo ca, điều hướng chi tiết theo mã và tải thêm. Chi tiết ca chưa có PDF hiển thị upload. Khi có PDF, tải byte có xác thực để render ngay trong trang. Đổi ca, mất quyền hoặc đăng xuất phải hủy request/render cũ và xoá trạng thái cũ.
 - Sau upload hoặc mở lại ca, Web đọc kết quả. Nếu chưa xử lý thì gọi POST trích xuất một lần. Lỗi xử lý hiển thị thử lại trên PDF đã lưu. Trạng thái ngoài fixture kết thúc bình thường với năm nhóm thiếu và thông báo riêng.
 - Trên desktop, PDF và panel nằm cạnh nhau, dùng Design System 002. Panel giữ thứ tự năm nhóm, dùng nút trích dẫn truy cập được bằng bàn phím, chuyển trang và đánh dấu vùng nguồn theo kích thước CSS của trang sau mỗi lần thay đổi độ phóng đại hoặc kích thước hiển thị.
-- Codex và Antigravity xác nhận cùng baseline và contract trước khi làm trên hai nhánh. Frontend có thể bắt đầu bằng typed fixtures theo Tasks. Tích hợp stack thật trên revision chung, review độc lập, CI và nghiệm thu trước checkpoint merge do người dùng duyệt.
+- Codex hoàn thiện Backend Core, sau đó Antigravity tiếp nhận nhóm xác minh PDF và Backend Extraction. Frontend bắt đầu sau Backend Completion Gate trong Tasks. Hai bên dùng cùng contract và tích hợp trên revision chung trước review, CI và nghiệm thu.
 - Kế hoạch pytest, Vitest, Playwright và các lệnh CI nằm trong [quickstart](quickstart.md).
 
 ### Điều kiện vận hành và dependency

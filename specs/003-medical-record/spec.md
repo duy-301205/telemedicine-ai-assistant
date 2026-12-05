@@ -121,5 +121,5 @@ Các SC trên dùng để nghiệm thu Web và luồng Mock AI theo fixture. F1 
 - Mỗi ca có tối đa một PDF, giới hạn 10 MiB. Mã ca đủ để nhận diện ca tổng hợp trong MVP. “Chưa có dữ liệu” mô tả dữ liệu trích xuất còn thiếu và không mang ý nghĩa kết luận lâm sàng âm tính. Chỉnh sửa, xoá, thay PDF và quản lý nhiều tài liệu nằm ngoài phạm vi.
 - Ngoài phạm vi gồm AI thật, OCR, LLM Extraction, huấn luyện model, X-quang, Grad-CAM, tổng hợp báo cáo, bác sĩ xác nhận báo cáo, hội chẩn Zoom/Telemedicine, FHIR, đánh giá KPI MT1–MT3, nghiệp vụ bệnh viện và hạ tầng phân tán cho prototype.
 - Feature này thuộc giai đoạn 1. AI hồ sơ thật thuộc Feature 007 khi có dữ liệu hợp lệ.
-- Codex triển khai Backend trên `codex/update`. Antigravity có thể bắt đầu trên `antigravity/update` khi hai bên xác nhận cùng baseline và contract, dùng typed fixtures cho đến khi tích hợp stack thật. Người dùng duyệt merge.
+- Codex chủ trì Backend và bàn giao nhóm Backend đã phân công cho Antigravity. Frontend bắt đầu sau Backend Completion Gate trong Tasks. Người dùng duyệt merge.
 - Ma trận ADMIN/DOCTOR/STAFF, quy tắc xác định và thu hồi quyền theo ca và phản hồi từ chối áp dụng [D1–D6 đã duyệt](plan.md#resource-authorization-d1d6).

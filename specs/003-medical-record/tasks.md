@@ -2,7 +2,7 @@
 
 **Đầu vào** — [Spec](spec.md), [Plan](plan.md), [Research](research.md), [Data model](data-model.md), [OpenAPI 0.3.0](contracts/medical-record.openapi.json), [Quickstart](quickstart.md). D1–D6 đã duyệt.
 
-**Trạng thái** — Batch 1 đã hoàn thành kiểm chứng cục bộ. T005–T006 đủ prerequisite khi được giao. T009 cần xác nhận handoff trên cùng baseline. Các task khác chờ dependency tương ứng. Mọi checkbox là bằng chứng hoàn thành. [P] chỉ áp dụng sau khi prerequisite của task đã xong và các task đồng thời không sửa chung file.
+**Trạng thái** — Backend Foundation và Case & Access API đã hoàn thành kiểm chứng cục bộ. T011–T014 là batch Codex tiếp theo khi được giao. Frontend chờ Backend Completion Gate. Các task khác chờ dependency tương ứng. Mọi checkbox là bằng chứng hoàn thành. [P] chỉ áp dụng sau khi prerequisite của task đã xong và các task đồng thời không sửa chung file.
 
 ## Phase 1 — Setup
 
@@ -24,11 +24,19 @@
 
 **Kiểm thử độc lập** — Đăng nhập với tài khoản tổng hợp, tạo ca bằng DOCTOR và STAFF, mở lại đúng chi tiết. Kiểm membership, bộ chọn và các request trực tiếp ngoài quyền.
 
-- [ ] T005 [P] [US1] **Codex** — Viết contract tests 8 operation US1 tại `backend/tests/test_medical_case_contract.py`. **Phụ thuộc** — T004. **Nghiệm thu/kiểm tra** — So OpenAPI với runtime sau T007, gồm schema response lỗi, header, cursor, request, status và no-store.
-- [ ] T006 [P] [US1] **Codex** — Xây dựng service tạo/list/detail, lookup, grant/revoke/list tại `backend/app/modules/cases/service.py`. **Phụ thuộc** — T004. **Nghiệm thu/kiểm tra** — Assignment và membership nguyên tử, phân trang sau lọc, hai bộ chọn gọn, kiểm đích lần cuối dưới khóa, revoke hiệu lực sau commit. Kiểm với T008.
-- [ ] T007 [US1] **Codex** — Kết nối case routes tại `backend/app/modules/cases/router.py`, `backend/app/main.py`. Tích hợp audit tại `backend/app/modules/audit/service.py`, `backend/app/db/auth_models.py` và cập nhật revision của T002 cùng enum tại `specs/002-authentication-user-management/contracts/authentication.openapi.json` khi triển khai. **Phụ thuộc** — T005–T006. **Nghiệm thu/kiểm tra** — Audit tạo/cấp/thu hồi ghi cùng transaction, tránh metadata y tế và audit lặp. Tương thích bộ lọc audit 002, chạy pytest targeted US1 và audit.
-- [ ] T008 [US1] **Codex** — Kiểm tích hợp tại `backend/tests/test_medical_cases.py`. **Phụ thuộc** — T007. **Nghiệm thu/kiểm tra** — Tạo DOCTOR/STAFF, lookup lọc đúng và phân trang, đích đổi trạng thái, ID chéo ca, audit rollback, grant/revoke lặp, khóa/mở khóa, đổi role và phiên mới. Chạy pytest ba file US1/foundation liên quan và regression audit 002 bị ảnh hưởng.
-- [ ] T009 [P] [US1] **Antigravity** — Dựng client typed, fixtures và case routes tại `frontend/src/features/medical-record/apiClient.ts`, `frontend/src/features/medical-record/fixtures.ts` và route entry hiện có. **Phụ thuộc** — T001 và xác nhận handoff. **Nghiệm thu/kiểm tra** — Dùng auth 002, hợp đồng lỗi và kiểm typecheck, fixture bám JSON contract.
+- [X] T005 [P] [US1] **Codex** — Viết contract tests 8 operation US1 tại `backend/tests/test_medical_case_contract.py`. **Phụ thuộc** — T004. **Nghiệm thu/kiểm tra** — So OpenAPI với runtime sau T007, gồm schema response lỗi, header, cursor, request, status và no-store.
+- [X] T006 [P] [US1] **Codex** — Xây dựng service tạo/list/detail, lookup, grant/revoke/list tại `backend/app/modules/cases/service.py`. **Phụ thuộc** — T004. **Nghiệm thu/kiểm tra** — Assignment và membership nguyên tử, phân trang sau lọc, hai bộ chọn gọn, kiểm đích lần cuối dưới khóa, revoke hiệu lực sau commit. Kiểm với T008.
+- [X] T007 [US1] **Codex** — Kết nối case routes tại `backend/app/modules/cases/router.py`, `backend/app/main.py`. Tích hợp audit tại `backend/app/modules/audit/service.py`, `backend/app/db/auth_models.py` và cập nhật revision của T002 cùng enum tại `specs/002-authentication-user-management/contracts/authentication.openapi.json` khi triển khai. **Phụ thuộc** — T005–T006. **Nghiệm thu/kiểm tra** — Audit tạo/cấp/thu hồi ghi cùng transaction, tránh metadata y tế và audit lặp. Tương thích bộ lọc audit 002, chạy pytest targeted US1 và audit.
+- [X] T008 [US1] **Codex** — Kiểm tích hợp tại `backend/tests/test_medical_cases.py`. **Phụ thuộc** — T007. **Nghiệm thu/kiểm tra** — Tạo DOCTOR/STAFF, lookup lọc đúng và phân trang, đích đổi trạng thái, ID chéo ca, audit rollback, grant/revoke lặp, khóa/mở khóa, đổi role và phiên mới. Chạy pytest ba file US1/foundation liên quan và regression audit 002 bị ảnh hưởng.
+### Bằng chứng Batch 2 — 2026-12-05
+
+- **T005–T006** — Kiểm contract/runtime cho tám operation Case Management. Phân trang sau lọc quyền, assignment và membership trong transaction, chỉ lộ metadata và các trường bộ chọn theo OpenAPI.
+- **T007** — Case router dùng guard, CSRF và no-store của 002. Ba action audit đã có trong CHECK của migration 0003 và được đồng bộ với service, ORM và enum audit OpenAPI 002. OpenAPI 003 giữ 0.3.0, blob `2000b0000ef381dce82ee0ee2ff48249420c0373`. Antigravity đồng bộ kiểu và bộ lọc audit Frontend sau Backend Completion Gate.
+- **T008** — PostgreSQL 17.9 cô lập, `python -m alembic upgrade head` PASS. Từ `backend/` trong venv, `python -m pytest -p no:cacheprovider -q tests/test_medical_case_contract.py tests/test_medical_cases.py tests/test_case_authorization.py tests/test_auth_http.py tests/test_auth_openapi.py tests/test_auth_audit.py tests/test_audit_service.py tests/test_auth_schema.py`: 75 PASS, gồm 13 case mới và 62 affected regression. Kiểm cả cấp/thu hồi đồng thời và rollback khi audit lỗi. Ruff check và format check PASS trên 10 file Python. Bằng chứng áp dụng cho mã trong commit Batch 2 chứa bản ghi này.
+
+### Frontend US1 — Sau Backend Completion Gate
+
+- [ ] T009 [US1] **Antigravity** — Dựng client typed, fixtures và case routes tại `frontend/src/features/medical-record/apiClient.ts`, `frontend/src/features/medical-record/fixtures.ts` và route entry hiện có. **Phụ thuộc** — Backend Completion Gate và xác nhận handoff. **Nghiệm thu/kiểm tra** — Dùng auth 002, hợp đồng lỗi và kiểm typecheck, fixture bám JSON contract.
 - [ ] T010 [US1] **Antigravity** — Làm list/detail/create, bộ chọn và thành viên tại `frontend/src/features/medical-record/CaseListPage.tsx`, `frontend/src/features/medical-record/CaseDetailPage.tsx`, `frontend/src/features/medical-record/CaseMembers.tsx`. **Phụ thuộc** — T009. **Nghiệm thu/kiểm tra** — Dùng Design System, các trạng thái tải/trống/lỗi/404, can_manage_access, hai bộ chọn và refresh sau thay đổi. Chạy Vitest tại `frontend/src/features/medical-record/cases.test.tsx` và typecheck.
 
 ## Phase 4 — US2 · Tiếp nhận và đọc PDF (P1)
@@ -39,20 +47,20 @@
 - [ ] T012 [P] [US2] **Codex** — Khóa pypdf sau kiểm giấy phép và tương thích. Làm parser, SHA-256, staging/publish và đối soát tại `backend/pyproject.toml`, `backend/uv.lock`, `backend/app/modules/documents/storage.py`, `backend/app/modules/documents/validation.py`. **Phụ thuộc** — T008, quyền thêm dependency và volume thử phù hợp. **Nghiệm thu/kiểm tra** — Biên byte và trang, định dạng thực, đọc sai từ chối, tên chỉ để hiển thị, không ghi đè, log đã lọc. Chạy unit storage/validation.
 - [ ] T013 [US2] **Codex** — Lưu metadata và phục vụ PDF riêng tư tại `backend/app/modules/documents/service.py`. **Phụ thuộc** — T012. **Nghiệm thu/kiểm tra** — Kiểm ca–PDF, serialized upload, rollback/đối soát commit, 409 giữ nguyên PDF, retry không làm lộ hồ sơ dở dang. Kiểm với T015.
 - [ ] T014 [US2] **Codex** — Kết nối upload/read và response metadata tại `backend/app/modules/documents/router.py`, `backend/app/main.py`, `backend/app/modules/cases/router.py`. **Phụ thuộc** — T011, T013. **Nghiệm thu/kiểm tra** — Guard trước body, private PDF bearer, no-store, nosniff, Range bỏ qua. Chạy T011.
-- [ ] T015 [US2] **Codex** — Kiểm tích hợp tại `backend/tests/test_medical_documents.py`. **Phụ thuộc** — T014. **Nghiệm thu/kiểm tra** — PDF lỗi/biên, duplicate/race, lỗi file/DB/commit, truy cập ID chéo, thu hồi giữa upload và commit, PDF riêng tư. Chạy pytest module tài liệu và regression ca bị ảnh hưởng.
-- [ ] T016 [P] [US2] **Antigravity** — Tích hợp upload dạng byte và xử lý phản hồi chưa rõ tại `frontend/src/features/medical-record/apiClient.ts`, `frontend/src/features/medical-record/DocumentUpload.tsx`, `frontend/src/features/medical-record/CaseDetailPage.tsx`. **Phụ thuộc** — T010. **Nghiệm thu/kiểm tra** — Trạng thái upload, thử lại và giữ hồ sơ khi 409, tải chi tiết trước khi gửi lại. Chạy Vitest tại `frontend/src/features/medical-record/upload.test.tsx`.
+- [ ] T015 [US2] **Antigravity** — Kiểm tích hợp tại `backend/tests/test_medical_documents.py`. **Phụ thuộc** — T014. **Nghiệm thu/kiểm tra** — PDF lỗi/biên, duplicate/race, lỗi file/DB/commit, truy cập ID chéo, thu hồi giữa upload và commit, PDF riêng tư. Chạy pytest module tài liệu và regression ca bị ảnh hưởng.
+- [ ] T016 [US2] **Antigravity** — Tích hợp upload dạng byte và xử lý phản hồi chưa rõ tại `frontend/src/features/medical-record/apiClient.ts`, `frontend/src/features/medical-record/DocumentUpload.tsx`, `frontend/src/features/medical-record/CaseDetailPage.tsx`. **Phụ thuộc** — T010. **Nghiệm thu/kiểm tra** — Trạng thái upload, thử lại và giữ hồ sơ khi 409, tải chi tiết trước khi gửi lại. Chạy Vitest tại `frontend/src/features/medical-record/upload.test.tsx`.
 - [ ] T017 [US2] **Antigravity** — Kiểm tương thích và khóa pdfjs-dist, dùng byte đã xác thực để tải, render, chuyển trang và hủy viewer tại `frontend/package.json`, `frontend/package-lock.json`, `frontend/src/features/medical-record/PdfViewer.tsx`. **Phụ thuộc** — T016, quyền thêm dependency. **Nghiệm thu/kiểm tra** — Worker cùng origin, PDF text/ảnh, hết quyền hoặc chuyển ca dọn request và tài nguyên, thử lại render. Chạy build và Vitest viewer.
 
 ## Phase 5 — US3 · Mock Extraction và citation (P2)
 
 **Kiểm thử độc lập** — Nạp ca có PDF tổng hợp khớp/không khớp fixture. Kiểm năm nhóm, nguồn đã đối chiếu và phục hồi sau lỗi Mock.
 
-- [ ] T018 [P] [US3] **Codex** — Viết contract tests extraction tại `backend/tests/test_medical_extraction_contract.py`. **Phụ thuộc** — T015. **Nghiệm thu/kiểm tra** — Hai operation, schema các trạng thái/lỗi, access và no-store. Kiểm runtime sau T021.
-- [ ] T019 [P] [US3] **Codex** — Tạo fixture tổng hợp và provider tại `backend/app/modules/extraction/fixtures/`, `backend/app/modules/extraction/provider.py` và mẫu lỗi riêng tại `backend/tests/fixtures/medical_record/`. **Phụ thuộc** — T015. **Nghiệm thu/kiểm tra** — Đối chiếu hash/byte và vùng nguồn, bao phủ năm nhóm với ít nhất một nhóm thiếu. Kiểm trùng tên/sửa byte và xác nhận nguồn fixture theo Constitution.
-- [ ] T020 [US3] **Codex** — Validate và lưu kết quả, phân xử retry tại `backend/app/modules/extraction/service.py`. Theo [data-model.md](data-model.md#provider-fixture-và-kết-quả) triển khai `medical_extractions.groups`, `ExtractedItem.value`, `ExtractedItem.citation`, `Citation.document_id`, `Citation.page`, `Citation.rect`, `Citation.source_text`, `SourceRect.left`, `SourceRect.top`, `SourceRect.right`, `SourceRect.bottom`. **Phụ thuộc** — T019. **Nghiệm thu/kiểm tra** — Kiểm đúng tài liệu/trang/vùng, phân biệt thiếu dữ liệu/no_fixture/failed, trạng thái terminal được tái sử dụng và retry không cần upload. Kiểm với T022.
-- [ ] T021 [US3] **Codex** — Kết nối GET/POST extraction tại `backend/app/modules/extraction/router.py`, `backend/app/main.py`. **Phụ thuộc** — T018, T020. **Nghiệm thu/kiểm tra** — Guard đúng ca/tài liệu và status theo OpenAPI. Chạy T018.
-- [ ] T022 [US3] **Codex** — Kiểm tích hợp tại `backend/tests/test_medical_extraction.py`. **Phụ thuộc** — T021. **Nghiệm thu/kiểm tra** — Dữ liệu tổng hợp, hash mismatch, no_fixture, lỗi tạm thời, citation sai, revoke trong luồng xử lý và không lộ dữ liệu. Chạy pytest extraction và affected document regression.
-- [ ] T023 [P] [US3] **Antigravity** — Làm panel năm nhóm và tương tác citation tại `frontend/src/features/medical-record/StructuredRecordPanel.tsx`, `frontend/src/features/medical-record/PdfViewer.tsx`, `frontend/src/features/medical-record/CaseDetailPage.tsx`. **Phụ thuộc** — T017. **Nghiệm thu/kiểm tra** — Nhãn Mock, hai cột desktop, layout hẹp, nhảy trang/đánh dấu theo crop/rotation/resize/zoom, đủ trạng thái và retry. Chạy Vitest tại `frontend/src/features/medical-record/citation.test.tsx`, lint/typecheck/build liên quan.
+- [ ] T018 [P] [US3] **Antigravity** — Viết contract tests extraction tại `backend/tests/test_medical_extraction_contract.py`. **Phụ thuộc** — T015. **Nghiệm thu/kiểm tra** — Hai operation, schema các trạng thái/lỗi, access và no-store. Kiểm runtime sau T021.
+- [ ] T019 [P] [US3] **Antigravity** — Tạo fixture tổng hợp và provider tại `backend/app/modules/extraction/fixtures/`, `backend/app/modules/extraction/provider.py` và mẫu lỗi riêng tại `backend/tests/fixtures/medical_record/`. **Phụ thuộc** — T015. **Nghiệm thu/kiểm tra** — Đối chiếu hash/byte và vùng nguồn, bao phủ năm nhóm với ít nhất một nhóm thiếu. Kiểm trùng tên/sửa byte và xác nhận nguồn fixture theo Constitution.
+- [ ] T020 [US3] **Antigravity** — Validate và lưu kết quả, phân xử retry tại `backend/app/modules/extraction/service.py`. Theo [data-model.md](data-model.md#provider-fixture-và-kết-quả) triển khai `medical_extractions.groups`, `ExtractedItem.value`, `ExtractedItem.citation`, `Citation.document_id`, `Citation.page`, `Citation.rect`, `Citation.source_text`, `SourceRect.left`, `SourceRect.top`, `SourceRect.right`, `SourceRect.bottom`. **Phụ thuộc** — T019. **Nghiệm thu/kiểm tra** — Kiểm đúng tài liệu/trang/vùng, phân biệt thiếu dữ liệu/no_fixture/failed, trạng thái terminal được tái sử dụng và retry không cần upload. Kiểm với T022.
+- [ ] T021 [US3] **Antigravity** — Kết nối GET/POST extraction tại `backend/app/modules/extraction/router.py`, `backend/app/main.py`. **Phụ thuộc** — T018, T020. **Nghiệm thu/kiểm tra** — Guard đúng ca/tài liệu và status theo OpenAPI. Chạy T018.
+- [ ] T022 [US3] **Antigravity** — Kiểm tích hợp tại `backend/tests/test_medical_extraction.py`. **Phụ thuộc** — T021. **Nghiệm thu/kiểm tra** — Dữ liệu tổng hợp, hash mismatch, no_fixture, lỗi tạm thời, citation sai, revoke trong luồng xử lý và không lộ dữ liệu. Chạy pytest extraction và affected document regression.
+- [ ] T023 [US3] **Antigravity** — Làm panel năm nhóm và tương tác citation tại `frontend/src/features/medical-record/StructuredRecordPanel.tsx`, `frontend/src/features/medical-record/PdfViewer.tsx`, `frontend/src/features/medical-record/CaseDetailPage.tsx`. **Phụ thuộc** — T017. **Nghiệm thu/kiểm tra** — Nhãn Mock, hai cột desktop, layout hẹp, nhảy trang/đánh dấu theo crop/rotation/resize/zoom, đủ trạng thái và retry. Chạy Vitest tại `frontend/src/features/medical-record/citation.test.tsx`, lint/typecheck/build liên quan.
 
 ## Phase 6 — Integration, review và nghiệm thu
 
@@ -68,16 +76,18 @@
 | --- | --- | --- |
 | 1 · Backend Foundation | T001–T004 | Contract và baseline đã chốt. Sau T001, T002 và T003 có phần triển khai độc lập. |
 | 2 · Case & Access API | T005–T008 | T004. |
-| 3 · PDF & Storage | T011–T015 | T008 và duyệt dependency/volume khi cần. |
-| 4 · Mock & Citation BE | T018–T022 | T015. |
-| 5 · Case & Upload FE | T009–T010, T016 | T001 và xác nhận bàn giao, dùng typed fixtures. |
-| 6 · PDF Viewer & Panel FE | T017, T023 | T016, dependency PDF.js đã duyệt. |
-| 7 · Integration & Acceptance | T024–T028 | Hai nhánh đạt targeted verification và tích hợp cùng revision. |
+| 3 · PDF & Storage Backend | T011–T014 | Codex. T008, duyệt dependency và volume thử khi cần. |
+| 4 · Backend bàn giao | T015, T018–T022 | Antigravity. Nhận revision đã kiểm chứng chứa T001–T014 thuộc Backend. T015 xác minh tích hợp PDF trước nhóm Extraction. |
+| 5 · Case & Upload Frontend | T009–T010, T016 | Sau Backend Completion Gate, Antigravity dùng cùng contract. |
+| 6 · PDF Viewer & Panel Frontend | T017, T023 | T016, dependency PDF.js đã duyệt. |
+| 7 · Integration & Acceptance | T024–T028 | T023 và revision tích hợp chung. |
 
-- **US1** — T005 và T006 có thể song song vì contract tests và service ở file riêng. Antigravity có thể bắt đầu T009 sau T001 trong khi Codex làm foundation.
-- **US2** — T011 và T012 độc lập. T016 dùng typed fixtures trong lúc Backend hoàn thiện upload.
-- **US3** — T018 và T019 độc lập. T023 có thể chạy song song Backend trên contract và fixture đã chốt.
-- Codex làm trên `codex/update`, Antigravity trên `antigravity/update`. Thống nhất tree baseline và OpenAPI trước khi code song song. Codex quản lý contract, backend entry, CI và trạng thái Tasks. Antigravity quản lý frontend entry, package và E2E. Thay đổi contract trong implementation cần hai bên thống nhất. Chạy E2E sau khi phối hợp tích hợp đúng revision đã kiểm. Merge do người dùng duyệt và thực hiện.
+**Backend Completion Gate** — T001–T008, T011–T015 và T018–T022 đã hoàn thành, bằng chứng targeted đạt và Antigravity nhận đúng SHA/tree cùng contract. Sau gate mới bắt đầu T009 và các task Frontend. Gate là checkpoint điều phối.
+
+- **US1** — T005 và T006 song song trên file riêng. T009 chờ gate.
+- **US2** — T011 và T012 độc lập. T015 nhận handoff Backend sau T014.
+- **US3** — T018 và T019 độc lập sau T015. T023 bắt đầu sau T017.
+- Codex giữ trách nhiệm thiết kế Backend, database, authorization, contract, CI và trạng thái Tasks. Antigravity triển khai T015, T018–T022 theo contract đã chốt, sau đó thực hiện Frontend. Hai bên bàn giao theo SHA/tree và tránh sửa chung entrypoint hay contract cùng lúc. Merge do người dùng duyệt và thực hiện.
 
 ## Traceability và chiến lược nghiệm thu
 

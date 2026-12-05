@@ -1,0 +1,256 @@
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import exists, select, tuple_
+from sqlalchemy.dialects.postgresql import insert
+from starlette.exceptions import HTTPException
+
+from app.db.auth_models import User
+from app.db.medical_record_models import MedicalCase, MedicalCaseMember, MedicalDocument
+from app.modules.audit.service import write_audit
+from app.modules.authorization.dependencies import (
+    Permission,
+    RequestAuthorization,
+    Role,
+)
+from app.modules.cases.authorization import (
+    authorized_case_creation,
+    authorized_case_mutation,
+    case_visibility,
+    require_assignee_lookup,
+    require_case,
+    require_case_access_target,
+    require_case_role,
+)
+
+_cases = MedicalCase.__table__
+_members = MedicalCaseMember.__table__
+_documents = MedicalDocument.__table__
+_users = User.__table__
+_summary = (_cases.c.id, _cases.c.created_at)
+
+
+def _case_cursor(cursor: str) -> tuple[datetime, UUID]:
+    try:
+        timestamp, ident = cursor.split("|")
+        created_at = datetime.fromisoformat(timestamp)
+        if created_at.utcoffset() is not None:
+            return created_at.astimezone(UTC), UUID(ident)
+    except (ValueError, OverflowError):
+        pass
+    raise HTTPException(422, detail="VALIDATION_ERROR")
+
+
+def list_cases(auth: RequestAuthorization, limit: int, cursor: str | None):
+    actor = auth.require(Permission.ACCOUNT)
+    require_case_role(actor)
+    query = (
+        select(*_summary)
+        .where(case_visibility(actor))
+        .order_by(_cases.c.created_at.desc(), _cases.c.id.desc())
+        .limit(limit + 1)
+    )
+    if cursor is not None:
+        query = query.where(
+            tuple_(_cases.c.created_at, _cases.c.id) < _case_cursor(cursor)
+        )
+    with auth.service.engine.connect() as connection:
+        rows = connection.execute(query).mappings().all()
+    items = rows[:limit]
+    next_cursor = None
+    if len(rows) > limit:
+        last = items[-1]
+        next_cursor = f"{last['created_at'].isoformat()}|{last['id']}"
+    auth.record_successful_activity(Permission.ACCOUNT)
+    return {"items": items, "next_cursor": next_cursor}
+
+
+def create_case(auth: RequestAuthorization, doctor_id: UUID | None):
+    require_case_role(auth.require(Permission.ACCOUNT))
+    with authorized_case_creation(auth, doctor_id) as (
+        mutation,
+        doctor,
+        initial_member,
+    ):
+        connection, actor = mutation.connection, mutation.actor
+        now = auth.service.clock()
+        case = (
+            connection.execute(
+                _cases.insert()
+                .values(
+                    id=uuid4(),
+                    created_at=now,
+                    created_by_user_id=actor.user_id,
+                    responsible_doctor_id=doctor,
+                )
+                .returning(*_summary)
+            )
+            .mappings()
+            .one()
+        )
+        if initial_member is not None:
+            connection.execute(
+                _members.insert().values(
+                    case_id=case["id"],
+                    user_id=initial_member,
+                    granted_by_user_id=actor.user_id,
+                    granted_at=now,
+                )
+            )
+        write_audit(
+            connection,
+            action="CASE_CREATED",
+            outcome="SUCCESS",
+            actor_user_id=actor.user_id,
+            occurred_at=now,
+        )
+        auth.record_mutation_activity(mutation)
+    return case
+
+
+def get_case(auth: RequestAuthorization, case_id: UUID):
+    actor = auth.require(Permission.ACCOUNT)
+    with auth.service.engine.connect() as connection:
+        # Use one statement so authorization and document metadata share a snapshot.
+        case = (
+            connection.execute(
+                select(
+                    *_summary,
+                    case_visibility(actor, manage_members=True).label(
+                        "can_manage_access"
+                    ),
+                    *[
+                        _documents.c[name].label(f"document_{name}")
+                        for name in (
+                            "id",
+                            "case_id",
+                            "original_filename",
+                            "size_bytes",
+                            "page_count",
+                            "uploaded_at",
+                        )
+                    ],
+                )
+                .select_from(
+                    _cases.outerjoin(_documents, _documents.c.case_id == _cases.c.id)
+                )
+                .where(_cases.c.id == case_id, case_visibility(actor))
+            )
+            .mappings()
+            .one_or_none()
+        )
+    if case is None:
+        raise HTTPException(404, detail="NOT_FOUND")
+    document = None
+    if case["document_id"] is not None:
+        document = {
+            key.removeprefix("document_"): value
+            for key, value in case.items()
+            if key.startswith("document_")
+        }
+    auth.record_successful_activity(Permission.ACCOUNT)
+    return {
+        "id": case["id"],
+        "created_at": case["created_at"],
+        "can_manage_access": case["can_manage_access"],
+        "document": document,
+    }
+
+
+def list_members(auth: RequestAuthorization, case_id: UUID):
+    actor = auth.require(Permission.ACCOUNT)
+    with auth.service.engine.connect().execution_options(
+        isolation_level="REPEATABLE READ"
+    ) as connection:
+        require_case(connection, actor, case_id, manage_members=True)
+        items = (
+            connection.execute(
+                select(_members.c.user_id, _members.c.granted_at)
+                .where(
+                    _members.c.case_id == case_id, _members.c.user_id != actor.user_id
+                )
+                .order_by(_members.c.user_id)
+            )
+            .mappings()
+            .all()
+        )
+    auth.record_successful_activity(Permission.ACCOUNT)
+    return {"items": items}
+
+
+def list_account_options(
+    auth: RequestAuthorization, *, case_id: UUID | None, limit: int, cursor: UUID | None
+):
+    actor = auth.require(Permission.ACCOUNT)
+    if case_id is None:
+        require_assignee_lookup(actor)
+    roles = (Role.DOCTOR,) if case_id is None else (Role.DOCTOR, Role.STAFF)
+    query = (
+        select(_users.c.id, _users.c.display_name, _users.c.role)
+        .where(_users.c.status == "ACTIVE", _users.c.role.in_(roles))
+        .order_by(_users.c.id)
+        .limit(limit + 1)
+    )
+    if cursor is not None:
+        query = query.where(_users.c.id > cursor)
+    with auth.service.engine.connect().execution_options(
+        isolation_level="REPEATABLE READ"
+    ) as connection:
+        if case_id is not None:
+            require_case(connection, actor, case_id, manage_members=True)
+            query = query.where(
+                _users.c.id != actor.user_id,
+                ~exists().where(
+                    _members.c.case_id == case_id, _members.c.user_id == _users.c.id
+                ),
+            )
+        rows = connection.execute(query).mappings().all()
+    auth.record_successful_activity(Permission.ACCOUNT)
+    return {
+        "items": rows[:limit],
+        "next_cursor": rows[limit - 1]["id"] if len(rows) > limit else None,
+    }
+
+
+def change_membership(
+    auth: RequestAuthorization, case_id: UUID, user_id: UUID, *, grant: bool
+) -> None:
+    actor = auth.require(Permission.ACCOUNT)
+    with auth.service.engine.connect() as connection:
+        require_case(connection, actor, case_id, manage_members=True)
+    with authorized_case_mutation(
+        auth, case_id, manage_members=True, target_user_id=user_id
+    ) as (mutation, case):
+        connection, actor = mutation.connection, mutation.actor
+        if user_id == case["responsible_doctor_id"]:
+            raise HTTPException(409, detail="CASE_TARGET_INELIGIBLE")
+        now = auth.service.clock()
+        if grant:
+            require_case_access_target(connection, user_id)
+            statement = (
+                insert(_members)
+                .values(
+                    case_id=case_id,
+                    user_id=user_id,
+                    granted_by_user_id=actor.user_id,
+                    granted_at=now,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[_members.c.case_id, _members.c.user_id]
+                )
+            )
+        else:
+            statement = _members.delete().where(
+                _members.c.case_id == case_id,
+                _members.c.user_id == user_id,
+            )
+        if connection.scalar(statement.returning(_members.c.user_id)) is not None:
+            write_audit(
+                connection,
+                action="CASE_ACCESS_GRANTED" if grant else "CASE_ACCESS_REVOKED",
+                outcome="SUCCESS",
+                actor_user_id=actor.user_id,
+                target_user_id=user_id,
+                occurred_at=now,
+            )
+        auth.record_mutation_activity(mutation)

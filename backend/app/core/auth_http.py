@@ -7,6 +7,7 @@ from fastapi.exception_handlers import (
     request_validation_exception_handler,
 )
 from fastapi.exceptions import RequestValidationError
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
@@ -16,7 +17,8 @@ from app.core.auth_config import AuthConfigurationError, load_auth_config
 
 _MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
 _SESSION_PATHS = {"/api/auth/refresh", "/api/auth/logout"}
-_PROTECTED_PREFIXES = ("/api/auth", "/api/admin", "/api/medical-record")
+_MEDICAL_PREFIX = "/api/medical-record"
+_PROTECTED_PREFIXES = ("/api/auth", "/api/admin", _MEDICAL_PREFIX)
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 _ERRORS = {
     "VALIDATION_ERROR": (422, "Invalid request."),
@@ -36,6 +38,7 @@ _ERRORS = {
     "LOGIN_BODY_TOO_LARGE": (413, "Request body is too large."),
     "LOGIN_RATE_LIMITED": (429, "Try again later."),
     "SERVICE_UNAVAILABLE": (503, "Service is unavailable."),
+    "INTERNAL_ERROR": (500, "Internal server error."),
     "NOT_FOUND": (404, "Resource not found."),
     "METHOD_NOT_ALLOWED": (405, "Method not allowed."),
 }
@@ -127,14 +130,20 @@ class AuthHTTPMiddleware:
             if started:
                 raise
             await _safe_http_error(error)(scope, receive, no_store)
-        except AuthConfigurationError:
+        except (AuthConfigurationError, SQLAlchemyError):
             if started:
                 raise
             await auth_error("SERVICE_UNAVAILABLE")(scope, receive, no_store)
         except Exception:
             if started:
                 raise RuntimeError("Auth response interrupted") from None
-            await auth_error("SERVICE_UNAVAILABLE")(scope, receive, no_store)
+            path = scope["path"]
+            code = (
+                "INTERNAL_ERROR"
+                if path == _MEDICAL_PREFIX or path.startswith(f"{_MEDICAL_PREFIX}/")
+                else "SERVICE_UNAVAILABLE"
+            )
+            await auth_error(code)(scope, receive, no_store)
 
 
 def _safe_http_error(error: HTTPException) -> JSONResponse:
