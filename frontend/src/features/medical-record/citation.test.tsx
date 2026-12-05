@@ -337,7 +337,7 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
 
     // Navigate directly to Case B and wait for Case B detail to load.
     fireEvent.click(screen.getByRole('link', { name: 'Chuyển sang ca B' }));
-    expect(await screen.findByText(`Ca bệnh ${caseBId}`)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(caseBId))).toBeInTheDocument();
     expect(screen.getByText('Chưa có PDF')).toBeInTheDocument();
 
     // Now resolve Case A's pending upload.
@@ -357,7 +357,7 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
 
     // Wait a tick and verify Case B remains clean without Case A's document, viewer, extraction, or error.
     await waitFor(() => {
-      expect(screen.getByText(`Ca bệnh ${caseBId}`)).toBeInTheDocument();
+      expect(screen.getByText(new RegExp(caseBId))).toBeInTheDocument();
     });
     expect(screen.getByText('Chưa có PDF')).toBeInTheDocument();
     expect(screen.queryByText('Đã có hồ sơ PDF')).not.toBeInTheDocument();

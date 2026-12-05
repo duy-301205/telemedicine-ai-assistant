@@ -74,6 +74,18 @@ describe('ProtectedRoutes & ApplicationLayout (T036)', () => {
         if (url === '/api/auth/me') {
           return jsonResponse(makeUser(role, false), 200);
         }
+        if (url.startsWith('/api/users')) {
+          return jsonResponse({ items: [], page: 1, page_size: 5, total: 0 }, 200);
+        }
+        if (url.startsWith('/api/audit')) {
+          return jsonResponse({ items: [], page: 1, page_size: 5, total: 0 }, 200);
+        }
+        if (url === '/api/health/ready') {
+          return jsonResponse({ status: 'ready' }, 200);
+        }
+        if (url.startsWith('/api/medical-record/cases')) {
+          return jsonResponse({ items: [], next_cursor: null }, 200);
+        }
         throw new Error(`Unexpected URL: ${url}`);
       });
 
@@ -90,17 +102,29 @@ describe('ProtectedRoutes & ApplicationLayout (T036)', () => {
       });
 
       const nav = within(screen.getByRole('navigation', { name: 'Điều hướng chính' }));
-      expect(nav.getByRole('link', { name: 'Hồ sơ cá nhân' })).toBeInTheDocument();
-      expect(nav.getByRole('link', { name: 'Đổi mật khẩu' })).toBeInTheDocument();
-      expect(screen.getByTestId('readiness-status')).toBeInTheDocument();
+      expect(nav.getByRole('link', { name: 'Tổng quan' })).toBeInTheDocument();
+      expect(nav.queryByRole('link', { name: 'Hồ sơ cá nhân' })).not.toBeInTheDocument();
+      expect(nav.queryByRole('link', { name: 'Đổi mật khẩu' })).not.toBeInTheDocument();
 
       if (role === 'ADMIN') {
         expect(nav.getByRole('link', { name: 'Quản lý tài khoản' })).toBeInTheDocument();
         expect(nav.getByRole('link', { name: 'Nhật ký kiểm toán' })).toBeInTheDocument();
+        expect(nav.getByRole('link', { name: 'Trạng thái hệ thống' })).toBeInTheDocument();
+        expect(nav.queryByRole('link', { name: 'Quản lý ca bệnh' })).not.toBeInTheDocument();
       } else {
+        expect(nav.getByRole('link', { name: 'Quản lý ca bệnh' })).toBeInTheDocument();
         expect(nav.queryByRole('link', { name: 'Quản lý tài khoản' })).not.toBeInTheDocument();
         expect(nav.queryByRole('link', { name: 'Nhật ký kiểm toán' })).not.toBeInTheDocument();
+        expect(nav.queryByRole('link', { name: 'Trạng thái hệ thống' })).not.toBeInTheDocument();
       }
+
+      // Open Account Dropdown and verify personal/security/logout items + Escape close.
+      fireEvent.click(screen.getByTestId('current-user-badge'));
+      expect(screen.getByRole('menuitem', { name: 'Hồ sơ cá nhân' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Bảo mật tài khoản' })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Đăng xuất' })).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByRole('menuitem', { name: 'Hồ sơ cá nhân' })).not.toBeInTheDocument();
     },
   );
 

@@ -58,12 +58,13 @@ async function uiLogin(page: Page, email: string, password: string) {
 }
 
 async function uiLogout(page: Page) {
+  await page.getByTestId('current-user-badge').click();
   const [response] = await Promise.all([
     page.waitForResponse(
       (candidate) =>
         candidate.url().endsWith('/api/auth/logout') && candidate.request().method() === 'POST',
     ),
-    page.getByRole('button', { name: 'Đăng xuất' }).click(),
+    page.getByRole('menuitem', { name: 'Đăng xuất' }).click(),
   ]);
   expect(response.status()).toBe(204);
   await expect(page).toHaveURL(/\/login$/);
@@ -112,7 +113,7 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     // 1. ADMIN creates synthetic accounts and is denied clinical routes.
     await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole('link', { name: 'Hồ sơ bệnh án' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Quản lý ca bệnh' })).toHaveCount(0);
 
     await page.goto('/medical-record/cases');
     await expect(page).toHaveURL(/\/access-denied$/);
@@ -130,10 +131,12 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     // 2. DOCTOR A creates Case 1, uploads primary PDF, verifies 5 groups, citations, zoom, resize, and grants DOCTOR B.
     await uiLogin(page, doctorAEmail, USER_PASSWORD);
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole('link', { name: 'Hồ sơ bệnh án' }).first().click();
+    await page.getByRole('link', { name: 'Quản lý ca bệnh' }).first().click();
     await expect(page).toHaveURL(/\/medical-record\/cases$/);
 
-    await page.getByRole('button', { name: 'Tạo ca bệnh mới' }).click();
+    await page.getByRole('button', { name: 'Tạo ca bệnh' }).click();
+    const doctorCreateDialog = page.getByRole('dialog', { name: 'Tạo ca bệnh mới' });
+    await doctorCreateDialog.getByRole('button', { name: 'Tạo ca bệnh' }).click();
     await expect(page).toHaveURL(/\/medical-record\/cases\/[0-9a-f-]+$/);
     const case1Url = page.url();
     const case1Id = case1Url.split('/').pop()!;
@@ -195,12 +198,13 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     await expect(page.getByText('130%')).toBeVisible();
     await page.setViewportSize({ width: 900, height: 850 });
     await expect(highlight).toBeVisible();
-    const box2After = await highlight.boundingBox();
-    expect(box2After).not.toBeNull();
-    expect(box2After!.width).toBeGreaterThan(box2Before!.width * 1.1);
+    await expect
+      .poll(async () => (await highlight.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(box2Before!.width * 1.1);
     await page.setViewportSize({ width: 1280, height: 900 });
 
     // Grant membership to DOCTOR B.
+    await page.getByRole('tab', { name: 'Thành viên & Quyền' }).click();
     const candidateSelect = page.locator('#case-member-candidate-select');
     const betaOption = candidateSelect.locator('option', { hasText: `BS. Beta ${suffix}` });
     const betaId = await betaOption.getAttribute('value');
@@ -212,23 +216,24 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
 
     // 3. DOCTOR B accesses granted Case 1 (read-only membership, cannot manage access).
     await uiLogin(page, doctorBEmail, USER_PASSWORD);
-    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    await expect(page.getByTestId('current-user-badge')).toBeVisible();
     await page.goto(case1Url);
     await expect(page.locator('canvas.tm-pdf-canvas')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Thành viên được cấp quyền')).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: 'Thành viên & Quyền' })).toHaveCount(0);
     await uiLogout(page);
 
     // 4. DOCTOR A revokes DOCTOR B, and DOCTOR B is denied on subsequent request.
     await uiLogin(page, doctorAEmail, USER_PASSWORD);
-    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    await expect(page.getByTestId('current-user-badge')).toBeVisible();
     await page.goto(case1Url);
+    await page.getByRole('tab', { name: 'Thành viên & Quyền' }).click();
     await expect(page.getByText(betaId!)).toBeVisible();
     await page.getByRole('button', { name: 'Thu hồi' }).click();
     await expect(page.getByText('Chưa có thành viên bổ sung')).toBeVisible();
     await uiLogout(page);
 
     await uiLogin(page, doctorBEmail, USER_PASSWORD);
-    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    await expect(page.getByTestId('current-user-badge')).toBeVisible();
     await page.goto(case1Url);
     await expect(
       page.getByText('Không tìm thấy ca hoặc bạn không có quyền truy cập.'),
@@ -238,15 +243,17 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
 
     // 5. STAFF creates Case 2 with Rotate=90/CropBox fixture and Case 3 with non-fixture PDF.
     await uiLogin(page, staffEmail, USER_PASSWORD);
-    await page.getByRole('link', { name: 'Hồ sơ bệnh án' }).first().click();
+    await page.getByRole('link', { name: 'Quản lý ca bệnh' }).first().click();
     await expect(page).toHaveURL(/\/medical-record\/cases$/);
 
-    const assigneeSelect = page.locator('#responsible-doctor-select');
-    const alphaOption = assigneeSelect.locator('option', { hasText: `BS. Alpha ${suffix}` });
+    await page.getByRole('button', { name: 'Tạo ca bệnh' }).click();
+    const staffCreateDialog2 = page.getByRole('dialog', { name: 'Tạo ca bệnh mới' });
+    const assigneeSelect2 = staffCreateDialog2.locator('#responsible-doctor-select');
+    const alphaOption = assigneeSelect2.locator('option', { hasText: `BS. Alpha ${suffix}` });
     const alphaId = await alphaOption.getAttribute('value');
     expect(alphaId).toBeTruthy();
-    await assigneeSelect.selectOption(alphaId!);
-    await page.getByRole('button', { name: 'Tạo ca bệnh mới' }).click();
+    await assigneeSelect2.selectOption(alphaId!);
+    await staffCreateDialog2.getByRole('button', { name: 'Tạo ca bệnh' }).click();
     await expect(page).toHaveURL(/\/medical-record\/cases\/[0-9a-f-]+$/);
     const case2Url = page.url();
 
@@ -271,8 +278,10 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     // Switch to new Case 3 -> no stale highlight or canvas, upload non-fixture PDF -> no_fixture.
     await page.getByRole('link', { name: 'Danh sách ca' }).click();
     await expect(page).toHaveURL(/\/medical-record\/cases$/);
-    await assigneeSelect.selectOption(alphaId!);
-    await page.getByRole('button', { name: 'Tạo ca bệnh mới' }).click();
+    await page.getByRole('button', { name: 'Tạo ca bệnh' }).click();
+    const staffCreateDialog3 = page.getByRole('dialog', { name: 'Tạo ca bệnh mới' });
+    await staffCreateDialog3.locator('#responsible-doctor-select').selectOption(alphaId!);
+    await staffCreateDialog3.getByRole('button', { name: 'Tạo ca bệnh' }).click();
     await expect(page).toHaveURL(
       (u) => /\/medical-record\/cases\/[0-9a-f-]+$/.test(u.href) && u.href !== case2Url,
     );

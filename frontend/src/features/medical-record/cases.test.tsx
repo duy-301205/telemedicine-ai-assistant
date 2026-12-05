@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../authentication/AuthContext';
@@ -92,8 +92,10 @@ describe('Medical Record Case Management (T010)', () => {
     );
 
     expect(await screen.findByText(/Chưa có ca bệnh nào/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo ca bệnh mới' }));
-    expect(await screen.findByText(`Ca bệnh ${FIXTURE_CASE_ID}`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo ca bệnh' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Tạo ca bệnh mới' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ca bệnh' }));
+    expect(await screen.findByText(new RegExp(FIXTURE_CASE_ID))).toBeInTheDocument();
     expect(screen.getByText('Chưa có PDF')).toBeInTheDocument();
   });
 
@@ -123,9 +125,14 @@ describe('Medical Record Case Management (T010)', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText(FIXTURE_CASE_ID)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: FIXTURE_CASE_ID })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tải thêm ca bệnh' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo ca bệnh mới' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo ca bệnh' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Tạo ca bệnh mới' });
+    expect(
+      await within(dialog).findByRole('option', { name: /BS\. Nguyễn Văn A/ }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ca bệnh' }));
 
     await waitFor(() => {
       expect(screen.getByText(/không còn đủ điều kiện/i)).toBeInTheDocument();
@@ -173,6 +180,7 @@ describe('Medical Record Case Management (T010)', () => {
       </MemoryRouter>,
     );
 
+    fireEvent.click(await screen.findByRole('tab', { name: 'Thành viên & Quyền' }));
     expect(await screen.findByText(/Chưa có thành viên bổ sung/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cấp quyền' }));
     expect(await screen.findByText(FIXTURE_MEMBERS[0].user_id)).toBeInTheDocument();

@@ -28,7 +28,8 @@ test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
     await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
     await expect(page).toHaveURL(/\/$/);
 
-    await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
+    await page.getByTestId('current-user-badge').click();
+    await page.getByRole('menuitem', { name: 'Hồ sơ cá nhân' }).click();
     await expect(page).toHaveURL(/\/me$/);
     await expect(page.getByTestId('profile-email')).toHaveText(ADMIN_EMAIL);
 
@@ -49,7 +50,8 @@ test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
       (response) =>
         response.url().endsWith('/api/auth/logout') && response.request().method() === 'POST',
     );
-    await page.getByRole('button', { name: 'Đăng xuất' }).click();
+    await page.getByTestId('current-user-badge').click();
+    await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
     expect((await logoutResponse).status()).toBe(204);
     await expect(page).toHaveURL(/\/login$/);
 
@@ -79,7 +81,8 @@ test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
       await expect(deviceB).toHaveURL(/\/$/);
 
       // Logout in tab1 invalidates tab2 via BroadcastChannel, leaving deviceB active
-      await tab1.getByRole('button', { name: 'Đăng xuất' }).click();
+      await tab1.getByTestId('current-user-badge').click();
+      await tab1.getByRole('menuitem', { name: 'Đăng xuất' }).click();
       await expect(tab1).toHaveURL(/\/login$/);
       await expect(tab2).toHaveURL(/\/login$/);
 
@@ -229,7 +232,8 @@ test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
       await expect(page).toHaveURL(/\/$/);
       await expect(page.getByTestId('current-user-badge')).toContainText(role);
 
-      await page.getByRole('link', { name: 'Hồ sơ cá nhân' }).first().click();
+      await page.getByTestId('current-user-badge').click();
+      await page.getByRole('menuitem', { name: 'Hồ sơ cá nhân' }).click();
       await expect(page).toHaveURL(/\/me$/);
       await expect(page.getByTestId('profile-email')).toHaveText(userEmail);
       await expect(page.getByTestId('profile-role')).toHaveText(role);
@@ -257,7 +261,8 @@ test.describe('Feature 002 Authentication E2E (Real Stack)', () => {
       const logoutPromise = page.waitForResponse(
         (res) => res.url().includes('/api/auth/logout') && res.request().method() === 'POST',
       );
-      await page.getByRole('button', { name: 'Đăng xuất' }).click();
+      await page.getByTestId('current-user-badge').click();
+      await page.getByRole('menuitem', { name: 'Đăng xuất' }).click();
       const logoutRes = await logoutPromise;
       expect(logoutRes.status()).toBe(204);
       await expect(page).toHaveURL(/\/login$/);

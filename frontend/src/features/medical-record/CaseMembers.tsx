@@ -155,11 +155,8 @@ export function CaseMembers({ caseId, onCaseLostAccess }: CaseMembersProps) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             {actionError && <Alert variant="danger">{actionError}</Alert>}
 
-            <form
-              onSubmit={(e) => void handleGrant(e)}
-              style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-end', flexWrap: 'wrap' }}
-            >
-              <div style={{ minWidth: '16rem', flex: '1 1 16rem' }}>
+            <form onSubmit={(e) => void handleGrant(e)} className="tm-inline-form">
+              <div style={{ minWidth: '16rem', flex: '1 1 16rem', maxWidth: '32rem' }}>
                 <Select
                   id="case-member-candidate-select"
                   label="Cấp quyền thành viên"
