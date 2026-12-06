@@ -2,6 +2,7 @@ import multiprocessing
 import os
 import sys
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
@@ -18,6 +19,7 @@ from app.modules.documents.router import router as documents_router
 from app.modules.extraction.router import router as extraction_router
 from app.modules.readiness.router import router
 from app.modules.users.router import router as users_router
+from app.modules.xray.analysis import recover_startup
 from app.modules.xray.images import sweep_startup
 from app.modules.xray.router import router as xray_router
 
@@ -45,6 +47,8 @@ async def lifespan(app: FastAPI):
     engine = create_database_engine(database_url)
     app.state.database_engine = engine
     try:
+        if app.state.auth_enabled:
+            await run_in_threadpool(recover_startup, engine, lambda: datetime.now(UTC))
         if app.state.auth_enabled and os.environ.get("X_RAY_STORAGE_ROOT"):
             await run_in_threadpool(sweep_startup, engine)
         yield

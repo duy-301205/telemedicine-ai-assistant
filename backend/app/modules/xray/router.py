@@ -6,14 +6,18 @@ from uuid import UUID
 from anyio import CancelScope
 from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
 from app.modules.authentication.router import RequestAuth, _errors
-from app.modules.xray import images
+from app.modules.authorization.dependencies import Permission
+from app.modules.xray import analysis, images
 from app.modules.xray.config import MAX_CONCURRENT_STAGING, MAX_SOURCE_BYTES
 from app.modules.xray.schemas import (
     IMAGE_CONTENT_HEADERS,
+    Analysis,
+    AnalysisRequest,
     CurrentImageResponse,
     ImageResponse,
 )
@@ -165,3 +169,51 @@ def read_content(caseId: UUID, imageId: UUID, auth: RequestAuth) -> Response:
         images.audit_error(auth, "XRAY_CONTENT_READ", error)
         raise
     return Response(content, media_type="image/png", headers=IMAGE_CONTENT_HEADERS)
+
+
+_ANALYSIS_PATH = _PATH + "/{imageId}/analysis"
+
+
+@router.get(_ANALYSIS_PATH, operation_id="readXrayAnalysis", responses=_READ_ERRORS)
+def read_analysis(caseId: UUID, imageId: UUID, auth: RequestAuth) -> Analysis:
+    return analysis.read_analysis(auth, caseId, imageId)
+
+
+@router.post(
+    _ANALYSIS_PATH,
+    operation_id="processXrayAnalysis",
+    responses=_errors(401, 403, 404, 409, 415, 422, 500, 503),
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/json": {"schema": AnalysisRequest.model_json_schema()},
+            },
+        }
+    },
+)
+async def process_analysis(
+    caseId: UUID, imageId: UUID, request: Request, auth: RequestAuth
+) -> Analysis:
+    action = "XRAY_ANALYZE"
+    try:
+        await run_in_threadpool(auth.require, Permission.ACCOUNT)
+        content_type = (
+            request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        )
+        if content_type != "application/json":
+            raise HTTPException(415, "UNSUPPORTED_MEDIA_TYPE")
+        try:
+            operation = AnalysisRequest.model_validate_json(await request.body())
+        except ValidationError:
+            raise HTTPException(422, "VALIDATION_ERROR") from None
+        if operation.intent == "retry":
+            action = "XRAY_RETRY"
+        return await run_in_threadpool(
+            analysis.process_analysis, auth, caseId, imageId, operation.intent
+        )
+    except analysis.AnalysisStorageUnavailable:
+        raise
+    except Exception as error:
+        await run_in_threadpool(images.audit_error, auth, action, error)
+        raise

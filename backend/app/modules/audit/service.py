@@ -34,7 +34,9 @@ ACTIONS = frozenset(
         "CASE_ACCESS_REVOKED",
     }
 )
-XRAY_ACTIONS = frozenset({"XRAY_UPLOAD", "XRAY_REPLACE", "XRAY_CONTENT_READ"})
+XRAY_ACTIONS = frozenset(
+    {"XRAY_UPLOAD", "XRAY_REPLACE", "XRAY_CONTENT_READ", "XRAY_ANALYZE", "XRAY_RETRY"}
+)
 OUTCOMES = frozenset({"SUCCESS", "FAILURE", "DENIED"})
 REASONS = frozenset(
     {

@@ -82,7 +82,7 @@ def error(response, status, code):
     assert response.headers["cache-control"] == "no-store"
 
 
-def test_four_runtime_operations_match_contract(auth_production_http):
+def test_six_runtime_operations_match_contract(auth_production_http):
     contract = json.loads(
         (
             Path(__file__).resolve().parents[2]
@@ -92,8 +92,6 @@ def test_four_runtime_operations_match_contract(auth_production_http):
     actual = auth_production_http.app.openapi()
     count = 0
     for path, methods in contract["paths"].items():
-        if path.endswith("/analysis"):
-            continue
         for method, operation in methods.items():
             if method not in {"get", "post", "put"}:
                 continue
@@ -116,7 +114,7 @@ def test_four_runtime_operations_match_contract(auth_production_http):
                         "properties"
                     ]["code"]
                     assert set(codes.get("enum", [codes.get("const")])) == set(expected)
-    assert count == 4
+    assert count == 6
 
 
 def test_upload_replace_retrieve_and_audit(xray):

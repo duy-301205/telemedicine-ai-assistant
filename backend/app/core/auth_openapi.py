@@ -32,6 +32,8 @@ _CASE_OPERATIONS = {
 _DOCUMENT_OPERATIONS = {"uploadDocument", "readDocumentContent"}
 _EXTRACTION_OPERATIONS = {"getExtraction", "processExtraction"}
 _XRAY_OPERATIONS = {
+    "readXrayAnalysis",
+    "processXrayAnalysis",
     "getCurrentXrayImage",
     "uploadXrayImage",
     "replaceCurrentXrayImage",
@@ -86,7 +88,12 @@ def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
             return ("NOT_FOUND",)
         if status == "503":
             return ("SERVICE_UNAVAILABLE", "STORAGE_UNAVAILABLE")
-        if method != "get" and status in _XRAY_WRITE_ERRORS:
+        if operation == "processXrayAnalysis":
+            if status == "409":
+                return ("ANALYSIS_RETRY_REQUIRED", "ANALYSIS_RETRY_NOT_ALLOWED")
+            if status == "415":
+                return _XRAY_WRITE_ERRORS["415"]
+        elif method != "get" and status in _XRAY_WRITE_ERRORS:
             return _XRAY_WRITE_ERRORS[status]
         if status == "409":
             return (

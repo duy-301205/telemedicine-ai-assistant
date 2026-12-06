@@ -199,7 +199,11 @@ def install_auth_http(app: FastAPI) -> None:
                     return JSONResponse(
                         {
                             "code": "UNSUPPORTED_MEDIA_TYPE",
-                            "message": "Expected an uncompressed binary upload.",
+                            "message": (
+                                "Expected a JSON analysis request."
+                                if path.endswith("/analysis")
+                                else "Expected an uncompressed binary upload."
+                            ),
                         },
                         status_code=415,
                         headers={"Cache-Control": "no-store"},
