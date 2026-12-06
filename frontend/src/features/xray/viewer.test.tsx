@@ -117,6 +117,15 @@ describe('ROI geometry helpers', () => {
 
     expect(clampPan(100, -100, fit, 1, 800, 600)).toEqual({ x: 0, y: 0 });
     expect(clampPan(500, -900, fit, 2, 800, 600)).toEqual({ x: 80, y: -300 });
+    // Portrait 512x640 in landscape 800x600 at zoom 1.5: X (720 <= 800) stays centered (0), Y (900 > 600) pans [-150, 150].
+    expect(clampPan(100, 200, fit, 1.5, 800, 600)).toEqual({ x: 0, y: 150 });
+    expect(clampPan(-100, -200, fit, 1.5, 800, 600)).toEqual({ x: 0, y: -150 });
+
+    // Landscape 800x400 in tall 400x600 viewport at zoom 2: X (800 > 400) pans [-200, 200], Y (400 <= 600) stays centered (0).
+    const fitLandscape = computeFitRect(800, 400, 400, 600);
+    expect(fitLandscape).toEqual({ x: 0, y: 200, width: 400, height: 200, scale: 0.5 });
+    expect(clampPan(300, 150, fitLandscape, 2, 400, 600)).toEqual({ x: 200, y: 0 });
+    expect(clampPan(-300, -150, fitLandscape, 2, 400, 600)).toEqual({ x: -200, y: 0 });
   });
 });
 
@@ -191,8 +200,15 @@ describe('XrayViewer', () => {
     const stage = screen.getByLabelText(/Khung hiển thị ảnh X-quang/i);
     fireEvent.keyDown(stage, { key: '+' });
     expect(screen.getByTestId('xray-zoom-level')).toHaveTextContent('200%');
+    fireEvent.keyDown(stage, { key: 'ArrowLeft' });
+    expect(screen.getByTestId('xray-transform-layer')).toHaveStyle({
+      transform: 'translate(32px, 0px) scale(2)',
+    });
     fireEvent.keyDown(stage, { key: '0' });
     expect(screen.getByTestId('xray-zoom-level')).toHaveTextContent('100%');
+    expect(screen.getByTestId('xray-transform-layer')).toHaveStyle({
+      transform: 'translate(0px, 0px) scale(1)',
+    });
 
     const roiBtn = screen.getByRole('button', { name: 'Vùng ROI Pleural Effusion' });
     fireEvent.click(roiBtn);
@@ -361,7 +377,7 @@ describe('PredictionPanel', () => {
         onRefresh={onRefresh}
       />,
     );
-    expect(screen.getByText(/không khớp fixture Mock AI/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ảnh chưa được Mock AI hỗ trợ/i)).toBeInTheDocument();
 
     rerender(
       <PredictionPanel

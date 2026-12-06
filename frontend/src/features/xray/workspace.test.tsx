@@ -272,12 +272,12 @@ describe('XrayWorkspace & XrayUploadDialog', () => {
       </StrictMode>,
     );
 
-    await screen.findByText(/không khớp fixture Mock AI/i);
+    await screen.findByText(/Ảnh chưa được Mock AI hỗ trợ/i);
     expect(screen.getAllByText(/480 × 640 px/).length).toBeGreaterThan(0);
 
     pendingProcessA.resolve(jsonResponse(makeAnalysis('img-A', 'succeeded')));
     await waitFor(() => {
-      expect(screen.getByText(/không khớp fixture Mock AI/i)).toBeInTheDocument();
+      expect(screen.getByText(/Ảnh chưa được Mock AI hỗ trợ/i)).toBeInTheDocument();
       expect(screen.queryByText('Cardiomegaly')).not.toBeInTheDocument();
     });
 

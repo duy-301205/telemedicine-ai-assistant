@@ -51,9 +51,11 @@ export function clampPan(
   const scaledH = fitRect.height * zoom;
   const maxOffsetX = Math.max(0, (scaledW - viewportWidth) / 2);
   const maxOffsetY = Math.max(0, (scaledH - viewportHeight) / 2);
+  const x = Math.min(maxOffsetX, Math.max(-maxOffsetX, panX));
+  const y = Math.min(maxOffsetY, Math.max(-maxOffsetY, panY));
   return {
-    x: Math.min(maxOffsetX, Math.max(-maxOffsetX, panX)),
-    y: Math.min(maxOffsetY, Math.max(-maxOffsetY, panY)),
+    x: x === 0 ? 0 : x,
+    y: y === 0 ? 0 : y,
   };
 }
 

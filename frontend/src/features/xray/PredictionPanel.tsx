@@ -96,7 +96,8 @@ export function PredictionPanel({
           ) : analysis.status === 'no_fixture' ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <Alert variant="warning">
-                Ảnh X-quang này không khớp fixture Mock AI. Không tạo điểm dự đoán hay vùng ROI giả.
+                Ảnh chưa được Mock AI hỗ trợ. Không có điểm dự đoán hoặc vùng quan tâm (ROI) cho ảnh
+                này.
               </Alert>
               <div className="tm-text-muted" style={{ fontSize: 'var(--text-xs)' }}>
                 Provider: {analysis.provider.id} ({analysis.provider.version}) · Xử lý lúc{' '}
