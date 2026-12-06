@@ -64,6 +64,8 @@ def test_sweep_limits_names_and_never_unlinks_link(tmp_path, monkeypatch):
     try:
         path.symlink_to(target)
     except OSError:
+        if os.name == "posix":
+            raise
         path.write_bytes(b"stand-in")
         real = os.lstat
         from app.modules.documents import storage as pdf_storage
@@ -75,6 +77,8 @@ def test_sweep_limits_names_and_never_unlinks_link(tmp_path, monkeypatch):
             "_is_link",
             lambda info: os.path.samestat(info, link_info) or original(info),
         )
+    else:
+        assert path.is_symlink()
     with pytest.raises(HTTPException):
         storage.read(link, 7)
     with pytest.raises(HTTPException):
