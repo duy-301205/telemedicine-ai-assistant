@@ -15,3 +15,13 @@ Dùng tài khoản thử và fixture tổng hợp. Theo [setup 003](../003-medic
 | SC-004 | Chọn nhãn/ROI ở desktop và 390 px với ảnh đứng/ngang/xoay; fit, phóng, kéo, đổi kích thước, reset. Chuyển A→B→A khi upload/replace/analyze chờ và mô phỏng callback cũ. | ROI đúng vùng, có điều khiển bàn phím và nhãn Mock. Không còn ảnh, prediction, overlay hoặc URL cũ sau thay ảnh hoặc mất quyền. |
 
 Đối chiếu runtime OpenAPI với [contract](contracts/xray-management.openapi.json). Lưu revision/tree, dữ liệu fixture, lệnh và kết quả thực. Khi fail, sửa rồi chạy lại các ca ảnh hưởng. Tại acceptance chạy full regression 002/003/004 và Required CI theo [plan](plan.md). Người dùng nghiệm thu trên revision đủ bằng chứng. Kết quả này thuộc Web + Mock.
+
+
+## T023 — User Acceptance
+
+- [ ] Đối chiếu PR head, checkout SHA/tree và run T022 trong tasks.md. Xác nhận Backend, Frontend và Playwright đều đạt, gồm readiness backend-on/off. Dùng dữ liệu tổng hợp.
+- [ ] SC-001, FR-002–006, NFR-002. Đối chiếu upload PNG/JPEG, khai báo PA, replace, giới hạn đầu vào, metadata/orientation và bằng chứng cạnh tranh/rollback trong bảng.
+- [ ] SC-002, FR-001/005–007, NFR-001. Đối chiếu DOCTOR/STAFF, ADMIN/ngoài ca, thu hồi quyền, ID cũ, private bytes và audit. Dùng bằng chứng Backend cho lỗi filesystem và lỗi giao dịch.
+- [ ] SC-003, FR-008–011, NFR-004. Đối chiếu ba điểm Mock, no_fixture, retry, latch và recovery. Xem provenance fixture và trạng thái lỗi trong CI.
+- [ ] SC-004, FR-011–012, NFR-003. Đối chiếu viewer desktop/390 px, zoom/pan/reset, ROI, thao tác bàn phím, cảnh báo và cách ly trạng thái khi đổi ca/ảnh.
+- [ ] Ghi xác nhận của người dùng, revision nghiệm thu và sai lệch quan sát được trong tasks.md. Phạm vi nghiệm thu là Web + Mock, KPI MT2 chưa được đo.
