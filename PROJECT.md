@@ -15,7 +15,7 @@ Xây dựng trợ lý AI phân tích hồ sơ và ảnh X-quang hỗ trợ chu�
 - React + TypeScript, React Router 7.18.7, Node.js 22.17.1 và npm 10.9.2. FastAPI, Python 3.12 qua uv và PostgreSQL 17.9. Lưu PDF/JSON. Tái sử dụng kho ảnh của Quang sau khi xác minh hợp đồng tích hợp.
 - AI hồ sơ: đọc trực tiếp văn bản PDF khi có thể, OCR khi cần → JSON có validation → truy vết nguồn → hiển thị. Không suy diễn thông tin thiếu.
 - AI ảnh: tiền xử lý → DenseNet/EfficientNet đa nhãn (3 logits, sigmoid, BCEWithLogitsLoss khi huấn luyện) → điểm dự đoán/ngưỡng → vùng quan tâm (Grad-CAM hoặc phương pháp phù hợp). Vùng quan tâm không xác định tổn thương.
-- Tổng hợp bằng chứng và quy tắc/tài liệu được bác sĩ duyệt → báo cáo sơ bộ/checklist → bác sĩ chỉnh sửa, xác nhận → mở Zoom bằng join link → lưu hai phiên bản. Meeting SDK và ánh xạ FHIR R4 DiagnosticReport là mở rộng tùy chọn, không thuộc MVP bắt buộc.
+- Tổng hợp bằng chứng và quy tắc/tài liệu được bác sĩ duyệt → báo cáo sơ bộ/checklist → bác sĩ chỉnh sửa, xác nhận → hội chẩn trong website bằng Zoom Meeting SDK for Web (Component View) → lưu hai phiên bản và kết quả hội chẩn. Zoom Meeting Link là phương án dự phòng. Ánh xạ FHIR R4 DiagnosticReport vẫn là mở rộng tùy chọn ngoài MVP.
 
 ## Dữ liệu và đánh giá
 - VinDr-CXR: 18.000 ảnh với nhãn chuyên gia. Có thể chọn 3.000–5.000 ảnh giai đoạn đầu, đủ mẫu dương tính từng nhãn. Quyền truy cập yêu cầu xác thực, đào tạo và thỏa thuận sử dụng dữ liệu. Tuân thủ điều kiện cấp phép; không đưa dữ liệu hạn chế lên Git hoặc dịch vụ ngoài trái phép.
@@ -36,7 +36,7 @@ Hiện chưa có dữ liệu VinDr-CXR và bộ hồ sơ bệnh án mô phỏng 
 | **003 Medical Record Management — Web + Mock AI** | **COMPLETE.** T028 được người dùng nghiệm thu trên 986d5fa. Required CI 47543077286 thành công. PR #20 và #21 đã merge. KPI MT1 chưa được đo. [Tasks](specs/003-medical-record/tasks.md) |
 | **004 X-ray Analysis — Web + Mock AI** | **COMPLETE.** T023 được nghiệm thu Web + Mock trên 617ad4d dựa trên automated CI 47635051885 và Independent Review. T024 hoàn tất. PR #22 đã merge tại dcfcf07, cùng tree với revision đã kiểm thử. KPI MT2 chưa được đo. [Spec](specs/004-xray-management/spec.md) · [Plan](specs/004-xray-management/plan.md) · [Tasks](specs/004-xray-management/tasks.md) |
 | **005 Report Generation** | Tổng hợp báo cáo sơ bộ và checklist từ bằng chứng hồ sơ và ảnh. |
-| **006 Telemedicine Consultation** | Bác sĩ chỉnh sửa, xác nhận, mở Zoom qua join link và lưu các phiên bản theo MT3. |
+| **006 Telemedicine Consultation** | Bác sĩ review, chỉnh sửa, xác nhận và lưu riêng bản AI và bản bác sĩ xác nhận. Hội chẩn qua Zoom nhúng trong workspace, xem hồ sơ, ảnh X-quang và báo cáo trong phiên, rồi lưu kết quả. Zoom Meeting Link là phương án dự phòng. |
 
 **Phạm vi 002** — Ba vai trò ban đầu ADMIN, DOCTOR, STAFF. Đăng nhập, đăng xuất, làm mới phiên, xem tài khoản hiện tại, đổi mật khẩu. Admin quản lý tài khoản, gán vai trò, khóa và mở khóa. Có RBAC phía Backend, protected routes phía Frontend, audit logging cho thao tác quan trọng và bootstrap Admin an toàn. Đăng ký công khai và cổng thông tin bệnh nhân nằm ngoài MVP.
 
@@ -45,6 +45,19 @@ Hiện chưa có dữ liệu VinDr-CXR và bộ hồ sơ bệnh án mô phỏng 
 Nguồn đăng nhập lấy từ IP peer hoặc một IP do proxy trong allowlist theo môi trường ghi đè. Tối đa 60 yêu cầu đăng nhập được nhận theo nguồn trong cửa sổ trượt 15 phút. Lượt thứ 60 tiếp tục theo chính sách cặp email–nguồn và kích hoạt chặn nguồn trong 15 phút. CLI vận hành chạy hằng ngày để dọn audit đủ 90 ngày, phiên và hash refresh đã đến hạn tuyệt đối, cùng trạng thái giới hạn đã hết hạn. Chi tiết tại [kế hoạch 002](specs/002-authentication-user-management/plan.md).
 
 Giai đoạn Web dùng dữ liệu tổng hợp và Mock AI Provider, giữ interface và data contract để tích hợp AI thật. Ghi rõ nguồn Mock AI trong UI và bằng chứng kiểm thử. Kết quả mock chỉ dùng nghiệm thu luồng Web.
+
+### Quyết định phạm vi Feature 006 — Zoom nhúng
+
+Người dùng phê duyệt ngày 2026-12-06. Luồng chính dùng Zoom Meeting SDK for Web — Component View để nhúng cuộc họp trực tiếp vào website Telemedicine. Workspace hỗ trợ camera, microphone và chia sẻ màn hình, đồng thời cho người có quyền xem hồ sơ bệnh án, ảnh X-quang và báo cáo. Zoom Meeting Link dùng làm phương án dự phòng.
+
+Định hướng kỹ thuật gồm React + TypeScript, `@zoom/meetingsdk` và `ZoomMtgEmbedded`. FastAPI xác minh quyền trước khi cấp Meeting SDK JWT. Dùng Zoom OAuth, REST API và ZAK theo nhu cầu đã xác minh. PostgreSQL lưu metadata cuộc họp và môi trường triển khai dùng HTTPS. Zoom Client Secret chỉ ở backend. Không ghi hình, tự động gửi dữ liệu bệnh án sang Zoom hoặc xây dựng WebRTC riêng.
+
+Khi bắt đầu Feature 006, thực hiện Technical Spike trước khi chốt thiết kế hoặc triển khai:
+
+- Xác minh thông tin xác thực Zoom App Marketplace, phiên bản SDK, tương thích React và khả năng nhúng Component View.
+- Thử quyền tham gia và bắt đầu cuộc họp, yêu cầu host/ZAK, giới hạn tài khoản và giấy phép, cùng điều kiện Zoom xét duyệt ứng dụng tham gia cuộc họp bên ngoài tài khoản.
+- Kiểm tra camera, microphone, chia sẻ màn hình, vòng đời SDK và cleanup, tương thích desktop/mobile và fallback bằng Meeting Link. Zoom mô tả Component View dành cho desktop, vì vậy cần ghi rõ kết quả kiểm chứng và cách dùng fallback trên mobile.
+- Đối chiếu Zoom Developer Docs hiện hành và lưu bằng chứng spike trước khi chốt triển khai. [Web SDK](https://developers.zoom.us/docs/meeting-sdk/web/) · [Component View](https://developers.zoom.us/docs/meeting-sdk/web/component-view/) · [Get started](https://developers.zoom.us/docs/meeting-sdk/web/get-started/) · [Authorization](https://developers.zoom.us/docs/meeting-sdk/auth/) · [Credentials](https://developers.zoom.us/docs/meeting-sdk/get-credentials/)
 
 ### Giai đoạn 2 — AI thật và nghiệm thu KPI
 
@@ -55,6 +68,6 @@ Giai đoạn Web dùng dữ liệu tổng hợp và Mock AI Provider, giữ inte
 | **009 AI Integration & Evaluation** | Tích hợp bằng chứng thật vào luồng 005–006, nghiệm thu MT1–MT3 theo điều kiện đo đã giao và chuẩn bị demo nghiên cứu khi được duyệt. |
 
 ## Giới hạn và quyết định chưa chốt
-Không thêm quản lý bệnh viện, đặt lịch khám, thanh toán, chatbot bệnh nhân, CT/MRI, nhãn ngoài phạm vi, video call riêng, tự kê đơn hoặc chẩn đoán. Không tự triển khai Meeting SDK/FHIR. Kiến trúc chi tiết, API kho ảnh, cơ chế xác thực/kết nối Telemedicine, mẫu báo cáo, quy tắc chuyên môn, quyền dataset, phần cứng và môi trường đo KPI cần xác minh/chốt theo feature. Bảo vệ dữ liệu, không gửi hồ sơ thật ra ngoài khi chưa được phép. Đây là prototype nghiên cứu, không phải sản phẩm đã được đánh giá đủ điều kiện lâm sàng.
+Không thêm quản lý bệnh viện, đặt lịch khám, thanh toán, chatbot bệnh nhân, CT/MRI, nhãn ngoài phạm vi, video call riêng, tự kê đơn hoặc chẩn đoán. FHIR cần phê duyệt riêng. Zoom Meeting SDK thuộc phạm vi Feature 006 đã được phê duyệt. Kiến trúc chi tiết, API kho ảnh, cơ chế xác thực/kết nối Telemedicine, mẫu báo cáo, quy tắc chuyên môn, quyền dataset, phần cứng và môi trường đo KPI cần xác minh/chốt theo feature. Bảo vệ dữ liệu, không gửi hồ sơ thật ra ngoài khi chưa được phép. Đây là prototype nghiên cứu, không phải sản phẩm đã được đánh giá đủ điều kiện lâm sàng.
 
 Hiện trạng: đã từng có prototype được báo cáo, nhưng chưa xác minh có nằm trong repository hiện tại hay không. Audit trước khi tạo hoặc viết lại code. Không đánh dấu PASS thiếu bằng chứng.
