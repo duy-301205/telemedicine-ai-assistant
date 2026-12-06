@@ -53,13 +53,25 @@ jobs:
           uv run --locked ruff format --check .
       - name: Migrate isolated PostgreSQL
         working-directory: backend
-        run: uv run --locked alembic upgrade head
-      - name: Verify private storage rejects a real Linux symlink
+        run: |
+          uv run --locked alembic upgrade head
+          uv run --locked alembic current --check-heads
+      - name: Verify private PDF and X-ray storage on Linux
         working-directory: backend
         run: |
           set -euo pipefail
           test "$(uname -s)" = Linux
-          uv run --locked pytest -q tests/test_private_pdf_storage.py::test_local_storage_refuses_links
+          umask 077
+          X_RAY_STORAGE_ROOT="$(mktemp -d "${RUNNER_TEMP}/foundation-xray-backend.XXXXXX")"
+          export X_RAY_STORAGE_ROOT
+          trap 'rm -rf -- "$X_RAY_STORAGE_ROOT"' EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          test "$(stat -c '%a' -- "$X_RAY_STORAGE_ROOT")" = 700
+          uv run --locked pytest -q --basetemp "$X_RAY_STORAGE_ROOT/pytest" \
+            tests/test_private_pdf_storage.py::test_local_storage_refuses_links \
+            tests/test_xray_storage.py::test_sweep_limits_names_and_never_unlinks_link \
+            tests/test_xray_storage.py::test_publish_integrity_no_overwrite_and_cleanup
       - name: Full pytest suite with PostgreSQL
         working-directory: backend
         run: |
@@ -187,7 +199,7 @@ jobs:
       - name: Start isolated PostgreSQL 17.9
         run: bash .github/scripts/start-ci-postgres.sh telemedicine_e2e
 
-      - name: Playwright authentication, admin and readiness with PostgreSQL
+      - name: Playwright authentication, medical records, X-ray and readiness with PostgreSQL
         working-directory: frontend
         env:
           AUTH_ORIGIN: http://127.0.0.1:5173
@@ -201,6 +213,7 @@ jobs:
           logs="$(mktemp -d "${RUNNER_TEMP}/foundation-e2e.XXXXXX")"
           backend_pid=''
           storage_root=''
+          xray_storage_root=''
           stop_backend() {
             if [[ -n "$backend_pid" ]]; then
               kill "$backend_pid" 2>/dev/null || true
@@ -213,6 +226,10 @@ jobs:
             if [[ -n "$storage_root" ]]; then
               rm -rf -- "$storage_root"
             fi
+            if [[ -n "$xray_storage_root" ]]; then
+              rm -rf -- "$xray_storage_root"
+              echo 'X-ray test storage removed.'
+            fi
             rm -f -- "$logs/backend.log" "$logs/e2e.log"
             rmdir -- "$logs"
           }
@@ -220,17 +237,27 @@ jobs:
           trap 'exit 130' INT
           trap 'exit 143' TERM
 
+          verify_storage() {
+            local root="$1"
+            chmod 700 -- "$root"
+            test -d "$root"
+            test ! -L "$root"
+            test -w "$root"
+            test "$(stat -c '%a' -- "$root")" = 700
+            touch -- "$root/.publish-probe"
+            ln -- "$root/.publish-probe" "$root/.published"
+            test "$root/.publish-probe" -ef "$root/.published"
+            rm -- "$root/.publish-probe" "$root/.published"
+          }
+
           storage_root="$(mktemp -d "${RUNNER_TEMP}/foundation-medical-storage.XXXXXX")"
-          chmod 700 -- "$storage_root"
-          test -d "$storage_root"
-          test ! -L "$storage_root"
-          test -w "$storage_root"
-          test "$(stat -c '%a' -- "$storage_root")" = 700
-          touch -- "$storage_root/.publish-probe"
-          ln -- "$storage_root/.publish-probe" "$storage_root/.published"
-          test "$storage_root/.publish-probe" -ef "$storage_root/.published"
-          rm -- "$storage_root/.publish-probe" "$storage_root/.published"
+          xray_storage_root="$(mktemp -d "${RUNNER_TEMP}/foundation-xray-storage.XXXXXX")"
+          test ! "$storage_root" -ef "$xray_storage_root"
+          verify_storage "$storage_root"
+          verify_storage "$xray_storage_root"
           export MEDICAL_RECORD_STORAGE_ROOT="$storage_root"
+          export X_RAY_STORAGE_ROOT="$xray_storage_root"
+          echo 'Private PDF and X-ray test storage ready (mode 700, hard links supported).'
 
           export AUTH_JWT_KEY_HEX="$(openssl rand -hex 32)"
           export AUTH_RATE_HMAC_KEY_HEX="$(openssl rand -hex 32)"
@@ -265,6 +292,7 @@ jobs:
           (
             cd ../backend
             uv run --locked alembic upgrade head
+            uv run --locked alembic current --check-heads
             DEV_ADMIN_EMAIL="$E2E_ADMIN_EMAIL" DEV_ADMIN_PASSWORD="$E2E_ADMIN_INITIAL_PASSWORD" \
               uv run --locked python dev_bootstrap.py
             exec .venv/bin/python -m app.main

@@ -78,7 +78,7 @@ def test_all_twelve_medical_record_operations_registered(live):
     medical_ops = {
         (path, method)
         for path, item in live["paths"].items()
-        if path.startswith("/api/medical-record/")
+        if path.startswith("/api/medical-record/") and "/xray" not in path
         for method in item
         if method in {"get", "post", "put", "delete"}
     }

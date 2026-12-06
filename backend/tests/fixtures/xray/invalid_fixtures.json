@@ -1,0 +1,165 @@
+{
+  "missing_label": [
+    {
+      "label": "Cardiomegaly",
+      "score": 0.5,
+      "rois": []
+    },
+    {
+      "label": "Pleural Effusion",
+      "score": 0.3,
+      "rois": []
+    }
+  ],
+  "duplicate_label": [
+    {
+      "label": "Cardiomegaly",
+      "score": 0.5,
+      "rois": []
+    },
+    {
+      "label": "Cardiomegaly",
+      "score": 0.4,
+      "rois": []
+    },
+    {
+      "label": "Lung Opacity",
+      "score": 0.2,
+      "rois": []
+    }
+  ],
+  "unknown_label": [
+    {
+      "label": "Cardiomegaly",
+      "score": 0.5,
+      "rois": []
+    },
+    {
+      "label": "Pleural Effusion",
+      "score": 0.3,
+      "rois": []
+    },
+    {
+      "label": "Pneumothorax",
+      "score": 0.2,
+      "rois": []
+    }
+  ],
+  "score_above_one": [
+    {
+      "label": "Cardiomegaly",
+      "score": 1.05,
+      "rois": []
+    },
+    {
+      "label": "Pleural Effusion",
+      "score": 0.3,
+      "rois": []
+    },
+    {
+      "label": "Lung Opacity",
+      "score": 0.2,
+      "rois": []
+    }
+  ],
+  "score_below_zero": [
+    {
+      "label": "Cardiomegaly",
+      "score": -0.01,
+      "rois": []
+    },
+    {
+      "label": "Pleural Effusion",
+      "score": 0.3,
+      "rois": []
+    },
+    {
+      "label": "Lung Opacity",
+      "score": 0.2,
+      "rois": []
+    }
+  ],
+  "roi_out_of_bounds": [
+    {
+      "label": "Cardiomegaly",
+      "score": 0.8,
+      "rois": [
+        {
+          "id": "roi-bad-bounds",
+          "x": 0.8,
+          "y": 0.2,
+          "width": 0.3,
+          "height": 0.2
+        }
+      ]
+    },
+    {
+      "label": "Pleural Effusion",
+      "score": 0.3,
+          "rois": []
+    },
+    {
+      "label": "Lung Opacity",
+      "score": 0.2,
+      "rois": []
+    }
+  ],
+  "roi_zero_width": [
+    {
+      "label": "Cardiomegaly",
+      "score": 0.8,
+      "rois": [
+        {
+          "id": "roi-zero-w",
+          "x": 0.2,
+          "y": 0.2,
+          "width": 0.0,
+          "height": 0.2
+        }
+      ]
+    },
+    {
+      "label": "Pleural Effusion",
+      "score": 0.3,
+      "rois": []
+    },
+    {
+      "label": "Lung Opacity",
+      "score": 0.2,
+      "rois": []
+    }
+  ],
+  "roi_duplicate_id": [
+    {
+      "label": "Cardiomegaly",
+      "score": 0.8,
+      "rois": [
+        {
+          "id": "roi-dup",
+          "x": 0.2,
+          "y": 0.2,
+          "width": 0.2,
+          "height": 0.2
+        }
+      ]
+    },
+    {
+      "label": "Pleural Effusion",
+      "score": 0.3,
+      "rois": [
+        {
+          "id": "roi-dup",
+          "x": 0.5,
+          "y": 0.5,
+          "width": 0.2,
+          "height": 0.2
+        }
+      ]
+    },
+    {
+      "label": "Lung Opacity",
+      "score": 0.2,
+      "rois": []
+    }
+  ]
+}

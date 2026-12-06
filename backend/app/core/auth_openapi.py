@@ -31,6 +31,20 @@ _CASE_OPERATIONS = {
 }
 _DOCUMENT_OPERATIONS = {"uploadDocument", "readDocumentContent"}
 _EXTRACTION_OPERATIONS = {"getExtraction", "processExtraction"}
+_XRAY_OPERATIONS = {
+    "readXrayAnalysis",
+    "processXrayAnalysis",
+    "getCurrentXrayImage",
+    "uploadXrayImage",
+    "replaceCurrentXrayImage",
+    "readXrayImageContent",
+}
+_XRAY_WRITE_ERRORS = {
+    "400": ("INVALID_XRAY_UPLOAD_REQUEST", "XRAY_PA_CONFIRMATION_REQUIRED"),
+    "413": ("XRAY_BODY_TOO_LARGE",),
+    "415": ("UNSUPPORTED_MEDIA_TYPE", "UNSUPPORTED_XRAY_FORMAT"),
+    "422": ("VALIDATION_ERROR", "INVALID_XRAY_IMAGE", "XRAY_PIXEL_LIMIT"),
+}
 _UPLOAD_ERRORS = {
     "400": ("VALIDATION_ERROR", "INVALID_FILENAME"),
     "409": ("DOCUMENT_ALREADY_EXISTS",),
@@ -69,6 +83,24 @@ def _parameter(name: str, *, required: bool = False, **schema):
 
 
 def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
+    if operation in _XRAY_OPERATIONS:
+        if status == "404":
+            return ("NOT_FOUND",)
+        if status == "503":
+            return ("SERVICE_UNAVAILABLE", "STORAGE_UNAVAILABLE")
+        if operation == "processXrayAnalysis":
+            if status == "409":
+                return ("ANALYSIS_RETRY_REQUIRED", "ANALYSIS_RETRY_NOT_ALLOWED")
+            if status == "415":
+                return _XRAY_WRITE_ERRORS["415"]
+        elif method != "get" and status in _XRAY_WRITE_ERRORS:
+            return _XRAY_WRITE_ERRORS[status]
+        if status == "409":
+            return (
+                ("XRAY_IMAGE_EXISTS",)
+                if method == "post"
+                else ("REPLACE_NOT_ALLOWED", "XRAY_DUPLICATE")
+            )
     if operation == "uploadDocument" and status in _UPLOAD_ERRORS:
         return _UPLOAD_ERRORS[status]
     if operation in _DOCUMENT_OPERATIONS and status == "503":
@@ -178,7 +210,10 @@ def install_auth_openapi(app: FastAPI) -> None:
                     path.startswith(("/api/auth/", "/api/admin/"))
                     or operation["operationId"]
                     in (
-                        _CASE_OPERATIONS | _DOCUMENT_OPERATIONS | _EXTRACTION_OPERATIONS
+                        _CASE_OPERATIONS
+                        | _DOCUMENT_OPERATIONS
+                        | _EXTRACTION_OPERATIONS
+                        | _XRAY_OPERATIONS
                     )
                 ):
                     _describe_operation(method, operation)

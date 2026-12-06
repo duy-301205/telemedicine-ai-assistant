@@ -159,6 +159,9 @@ class AuditLog(AuthBase):
         Column("occurred_at", DateTime(timezone=True), nullable=False),
         Column("outcome", Text, nullable=False),
         Column("reason_code", Text),
+        Column("case_id", Uuid),
+        Column("xray_image_id", Uuid),
+        Column("previous_xray_image_id", Uuid),
         CheckConstraint(
             "actor_kind IN ('USER', 'OPERATOR', 'SYSTEM')", name="ck_audit_actor_kind"
         ),
@@ -174,7 +177,8 @@ class AuditLog(AuthBase):
             "action IN ('LOGIN', 'LOGIN_RATE_LIMITED', 'REFRESH', 'LOGOUT', 'SESSION_REVOKED', "
             "'PASSWORD_CHANGED', 'PASSWORD_RESET', 'BOOTSTRAP', 'USER_CREATED', 'USER_UPDATED', "
             "'ROLE_CHANGED', 'USER_LOCKED', 'USER_UNLOCKED', 'ACCESS_DENIED', "
-            "'CASE_CREATED', 'CASE_ACCESS_GRANTED', 'CASE_ACCESS_REVOKED')",
+            "'CASE_CREATED', 'CASE_ACCESS_GRANTED', 'CASE_ACCESS_REVOKED', "
+            "'XRAY_UPLOAD', 'XRAY_REPLACE', 'XRAY_CONTENT_READ', 'XRAY_ANALYZE', 'XRAY_RETRY')",
             name="ck_audit_action",
         ),
         CheckConstraint(

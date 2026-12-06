@@ -34,6 +34,9 @@ ACTIONS = frozenset(
         "CASE_ACCESS_REVOKED",
     }
 )
+XRAY_ACTIONS = frozenset(
+    {"XRAY_UPLOAD", "XRAY_REPLACE", "XRAY_CONTENT_READ", "XRAY_ANALYZE", "XRAY_RETRY"}
+)
 OUTCOMES = frozenset({"SUCCESS", "FAILURE", "DENIED"})
 REASONS = frozenset(
     {
@@ -158,18 +161,28 @@ def write_audit(
     actor_user_id: UUID | None = None,
     target_user_id: UUID | None = None,
     reason_code: str | None = None,
+    case_id: UUID | None = None,
+    xray_image_id: UUID | None = None,
+    previous_xray_image_id: UUID | None = None,
 ) -> UUID:
     """Execute one insert inside the caller's transaction or savepoint."""
     if not connection.in_transaction():
         raise AuditWriteError()
     if (
-        action not in ACTIONS
+        action not in ACTIONS | XRAY_ACTIONS
         or outcome not in OUTCOMES
         or actor_kind not in {"USER", "OPERATOR", "SYSTEM"}
         or (actor_kind != "USER" and actor_user_id is not None)
         or (reason_code is not None and reason_code not in REASONS)
         or occurred_at.utcoffset() is None
     ):
+        raise AuditWriteError()
+    refs = {
+        "case_id": case_id,
+        "xray_image_id": xray_image_id,
+        "previous_xray_image_id": previous_xray_image_id,
+    }
+    if action not in XRAY_ACTIONS and any(value is not None for value in refs.values()):
         raise AuditWriteError()
     event_id = uuid4()
     try:
@@ -186,6 +199,7 @@ def write_audit(
                 if actor_kind == "OPERATOR"
                 else None,
                 reason_code=reason_code,
+                **(refs if action in XRAY_ACTIONS else {}),
             )
         )
     except SQLAlchemyError as error:
@@ -202,7 +216,7 @@ def warn_audit_failure(*, action: str, revocation_committed: bool = False) -> No
         "AUTH_AUDIT_WRITE_FAILED",
         extra={
             "correlation_id": str(uuid4()),
-            "audit_action": action if action in ACTIONS else "UNKNOWN",
+            "audit_action": action if action in ACTIONS | XRAY_ACTIONS else "UNKNOWN",
             "revocation_committed": revocation_committed,
         },
     )

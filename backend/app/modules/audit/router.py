@@ -87,7 +87,10 @@ class AuditPage(BaseModel):
 )
 def list_audit_logs(auth: RequestAuth, page: Page = 1, page_size: PageSize = 20):
     auth.require(Permission.ADMIN)
-    eligible = AuditLog.occurred_at > auth.service.clock() - AUDIT_RETENTION
+    # Preserve the Feature 002 event catalog exposed by this endpoint.
+    eligible = (
+        AuditLog.occurred_at > auth.service.clock() - AUDIT_RETENTION
+    ) & AuditLog.action.in_(ACTIONS)
     with auth.service.engine.connect().execution_options(
         isolation_level="REPEATABLE READ"
     ) as conn:
