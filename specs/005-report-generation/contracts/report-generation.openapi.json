@@ -1,0 +1,1367 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Telemedicine — Report Generation",
+    "version": "0.5.0",
+    "description": "Cùng origin, D1–D6 và session guard 002. DOCTOR phụ trách hoặc có membership được tạo/tạo lại/xuất. DOCTOR và STAFF đủ quyền xem readiness, hiện hành, lịch sử và evidence. ADMIN, ngoài ca và sai quan hệ dùng phản hồi 404 cho truy cập tài nguyên. Mọi phản hồi no-store. Audit dùng định danh nội bộ và outcome, không ghi nội dung hoặc bí mật."
+  },
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/medical-record/cases/{caseId}/reports": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        }
+      ],
+      "get": {
+        "operationId": "getReportWorkspace",
+        "summary": "Đọc readiness và bản hiện hành",
+        "description": "Đọc thuần túy, không khởi chạy phân tích, tạo hay tạo lại báo cáo. canGenerate mô tả nguồn, UI kết hợp role để bật thao tác.",
+        "responses": {
+          "200": {
+            "description": "Readiness hiện tại và report hiện hành hoặc null.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Workspace"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "generateReport",
+        "summary": "Tạo hoặc chủ động tạo lại",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "description": "DOCTOR. Áp dụng Origin/CSRF theo guard 002 trước đọc payload. Chỉ tạo khi có ít nhất một nguồn valid. Source token gồm snapshot và generator; kiểm lại sau khi tính nội dung. Tái dùng current khớp target kể cả retry với expected current cũ. Nếu current khác target và expected current sai thì 409. Tái chọn bản lịch sử khớp trả 200. Chỉ insert mới trả 201. Commit pointer và audit success cùng giao dịch.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bản đã lưu được dùng lại.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDetail"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Đã công bố phiên bản mới.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenWrite"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/GenerationConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/reports/history": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        }
+      ],
+      "get": {
+        "operationId": "listReportHistory",
+        "summary": "Đọc lịch sử theo version giảm dần",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BeforeVersion"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "description": "Trả items rỗng nếu chưa có bản. beforeVersion là cận trên loại trừ, nextBeforeVersion null khi hết.",
+        "responses": {
+          "200": {
+            "description": "Danh sách metadata với stale và current theo lúc đọc.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/reports/{reportId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/ReportId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        }
+      ],
+      "get": {
+        "operationId": "getReportVersion",
+        "summary": "Đọc đúng phiên bản và trạng thái mở bằng chứng",
+        "description": "Availability tính theo quyền và định danh nguồn hiện tại. Trường evidence lịch sử không là quyền truy cập. Không tạo URL hoặc trỏ sang nguồn mới.",
+        "responses": {
+          "200": {
+            "description": "Nội dung của bản đã chọn và trạng thái hiện thời.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/reports/{reportId}/export/{format}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/ReportId"
+        },
+        {
+          "$ref": "#/components/parameters/ExportFormat"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        }
+      ],
+      "get": {
+        "operationId": "exportReportVersion",
+        "summary": "Xuất PDF hoặc JSON của đúng phiên bản sơ bộ",
+        "description": "DOCTOR. Kiểm quyền và đối chiếu projection trước render và trước trả attachment; nếu projection thay đổi hoặc không còn phản ánh trung thực bản đã chọn thì 409. Audit kết quả export, không thay đổi bản. Content-Type khớp format đã chọn. Không cung cấp public URL.",
+        "responses": {
+          "200": {
+            "description": "PDF hoặc JSON cùng projection, theo format đã chọn.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Content-Disposition": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "attachment với tên ổn định từ report UUID và phần mở rộng, tránh dữ liệu bệnh nhân."
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/ExportConflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/ExportUnavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "headers": {
+      "NoStore": {
+        "required": true,
+        "schema": {
+          "type": "string",
+          "const": "no-store"
+        }
+      }
+    },
+    "parameters": {
+      "CaseId": {
+        "name": "caseId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ReportId": {
+        "name": "reportId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ExportFormat": {
+        "name": "format",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "pdf",
+            "json"
+          ]
+        }
+      },
+      "Csrf": {
+        "name": "X-CSRF-Protection",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      },
+      "BeforeVersion": {
+        "name": "beforeVersion",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      },
+      "Origin": {
+        "name": "Origin",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Khớp scheme, host và port đã cấu hình."
+      },
+      "UserActivity": {
+        "name": "X-User-Activity",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "const": "1"
+        },
+        "description": "Chỉ gửi cho thao tác trực tiếp theo 002."
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Phiên thiếu, sai, hết hạn hoặc bị thu hồi theo 002.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          },
+          "WWW-Authenticate": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "Bearer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "AUTHENTICATION_REQUIRED"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Thiếu quyền thao tác trên ca đã thấy hoặc phiên đang bị hạn chế.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "ACCESS_DENIED",
+                        "PASSWORD_CHANGE_REQUIRED"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Không tồn tại, sai ca hoặc ngoài phạm vi đọc. Cùng phản hồi cho các trường hợp.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "NOT_FOUND"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Validation": {
+        "description": "Tham số hoặc payload sai.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "VALIDATION_ERROR"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "Lỗi an toàn khi không thể hoàn tất. Không trả tệp một phần.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "SERVICE_UNAVAILABLE",
+                        "REPORT_UNAVAILABLE"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ForbiddenWrite": {
+        "description": "Thiếu quyền thao tác trên ca đã thấy hoặc guard 002 chặn trước xử lý.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "ACCESS_DENIED",
+                        "PASSWORD_CHANGE_REQUIRED",
+                        "CSRF_REJECTED"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "GenerationConflict": {
+        "description": "Tải lại readiness hoặc bản đã chọn rồi thử lại theo trạng thái mới.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "REPORT_SOURCE_CHANGED",
+                        "REPORT_CURRENT_CHANGED",
+                        "REPORT_NO_VALID_SOURCE"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ExportConflict": {
+        "description": "Tải lại readiness hoặc bản đã chọn rồi thử lại theo trạng thái mới.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "REPORT_EXPORT_CHANGED"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "ExportUnavailable": {
+        "description": "Lỗi an toàn khi không thể hoàn tất. Không trả tệp một phần.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Error"
+                },
+                {
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "SERVICE_UNAVAILABLE",
+                        "REPORT_EXPORT_FAILED"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Generator": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "SourceState": {
+        "type": "string",
+        "enum": [
+          "missing",
+          "not_processed",
+          "in_progress",
+          "no_fixture",
+          "failed",
+          "valid"
+        ]
+      },
+      "SourceReadiness": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "medicalRecord",
+          "xray",
+          "canGenerate",
+          "sourceToken",
+          "generator"
+        ],
+        "properties": {
+          "medicalRecord": {
+            "$ref": "#/components/schemas/SourceState"
+          },
+          "xray": {
+            "$ref": "#/components/schemas/SourceState"
+          },
+          "canGenerate": {
+            "type": "boolean"
+          },
+          "sourceToken": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "generator": {
+            "$ref": "#/components/schemas/Generator"
+          }
+        }
+      },
+      "SourceProvenance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "state",
+          "resourceId",
+          "attemptId",
+          "resultUpdatedAt",
+          "providerId",
+          "providerVersion"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "medical_record",
+              "xray"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/SourceState"
+          },
+          "resourceId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "attemptId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resultUpdatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "providerVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ReportSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "version",
+          "createdAt",
+          "status",
+          "isCurrent",
+          "stale",
+          "generatorChanged",
+          "generator"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "const": "preliminary_mock"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "generatorChanged": {
+            "type": "boolean"
+          },
+          "generator": {
+            "$ref": "#/components/schemas/Generator"
+          }
+        }
+      },
+      "Workspace": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "readiness",
+          "current"
+        ],
+        "properties": {
+          "readiness": {
+            "$ref": "#/components/schemas/SourceReadiness"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "History": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nextBeforeVersion"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportSummary"
+            }
+          },
+          "nextBeforeVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "GenerateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sourceToken",
+          "expectedCurrentReportId"
+        ],
+        "properties": {
+          "sourceToken": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expectedCurrentReportId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "NormalizedBox": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "left",
+          "top",
+          "right",
+          "bottom"
+        ],
+        "properties": {
+          "left": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "top": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "right": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "bottom": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "description": "Tọa độ chuẩn hóa 003, gốc trên trái. left < right và top < bottom."
+      },
+      "Citation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "page",
+          "sourceText",
+          "rect"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "sourceText": {
+            "type": "string",
+            "minLength": 1
+          },
+          "rect": {
+            "$ref": "#/components/schemas/NormalizedBox"
+          }
+        }
+      },
+      "XrayEvidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "imageId",
+          "attemptId",
+          "label",
+          "score",
+          "rois"
+        ],
+        "properties": {
+          "imageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string",
+            "enum": [
+              "Cardiomegaly",
+              "Pleural Effusion",
+              "Lung Opacity"
+            ]
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "rois": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Roi"
+            }
+          }
+        }
+      },
+      "Evidence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "citation",
+          "xray",
+          "availability"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "citation",
+              "xray"
+            ]
+          },
+          "citation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Citation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "xray": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/XrayEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "availability": {
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable"
+            ]
+          }
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "const": "citation"
+              },
+              "citation": {
+                "$ref": "#/components/schemas/Citation"
+              },
+              "xray": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "xray"
+              },
+              "citation": {
+                "type": "null"
+              },
+              "xray": {
+                "$ref": "#/components/schemas/XrayEvidence"
+              }
+            }
+          }
+        ]
+      },
+      "ReportStatement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "group",
+          "text",
+          "evidenceIds"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "symptoms",
+              "medical_history",
+              "medications",
+              "allergies",
+              "lab_test_times",
+              "xray"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      },
+      "Gap": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "group",
+          "reason"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "enum": [
+              "symptoms",
+              "medical_history",
+              "medications",
+              "allergies",
+              "lab_test_times",
+              "xray"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "not_processed",
+              "in_progress",
+              "no_fixture",
+              "failed",
+              "not_in_source",
+              "unverified"
+            ]
+          }
+        }
+      },
+      "ChecklistItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "text",
+          "reason"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "missing",
+              "not_processed",
+              "in_progress",
+              "no_fixture",
+              "failed",
+              "not_in_source",
+              "unverified"
+            ]
+          }
+        }
+      },
+      "ReportDocument": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "caseId",
+          "version",
+          "schemaVersion",
+          "createdAt",
+          "status",
+          "generator",
+          "warning",
+          "provenance",
+          "statements",
+          "gaps",
+          "checklist",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "caseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "const": "preliminary_mock"
+          },
+          "generator": {
+            "$ref": "#/components/schemas/Generator"
+          },
+          "warning": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceProvenance"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "Một mục medical_record và một mục xray. 003 dùng providerVersion null khi upstream thiếu phiên bản."
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportStatement"
+            }
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Gap"
+            }
+          },
+          "checklist": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItem"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "description": "ID duy nhất trong bản. Mỗi evidence ID trong statement phải trỏ tới đúng mục."
+          }
+        }
+      },
+      "ReportDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "report",
+          "isCurrent",
+          "stale",
+          "generatorChanged"
+        ],
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/ReportDocument"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "generatorChanged": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Roi": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "x": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "y": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "width": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          }
+        },
+        "description": "Tọa độ chuẩn hóa 004 theo ảnh đã áp dụng hướng. x + width và y + height không vượt 1."
+      }
+    }
+  }
+}
