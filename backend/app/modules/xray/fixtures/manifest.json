@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "fixtures": {
+    "71d6130e9edae843ff2a230a88b0666e058b30758797e3da88b8710c6c2ffd20": "synthetic_cxr_primary.json",
+    "da9d326af0eae3236aaaa5799ae8b127cf29490541f0a802abf8f20d6d8ad296": "synthetic_cxr_rotated_exif.json"
+  }
+}
