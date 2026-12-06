@@ -8,6 +8,7 @@ import {
   CardHeader,
   EmptyState,
   ErrorState,
+  IconActivity,
   IconClipboard,
   IconInfo,
   IconUsers,
@@ -29,8 +30,9 @@ import { CaseMembers } from './CaseMembers';
 import { DocumentUpload } from './DocumentUpload';
 import { PdfViewer } from './PdfViewer';
 import { StructuredRecordPanel } from './StructuredRecordPanel';
+import { XrayWorkspace } from '../xray/XrayWorkspace';
 
-type CaseWorkspaceTab = 'record' | 'overview' | 'members';
+type CaseWorkspaceTab = 'record' | 'xray' | 'overview' | 'members';
 
 function formatShortCaseId(id: string): string {
   return id.length <= 14 ? id : `${id.slice(0, 8)}…${id.slice(-4)}`;
@@ -73,6 +75,7 @@ export function CaseDetailPage() {
   const availableTabs = useMemo<readonly TabItem<CaseWorkspaceTab>[]>(() => {
     const base: TabItem<CaseWorkspaceTab>[] = [
       { id: 'record', label: 'Hồ sơ bệnh án', icon: <IconClipboard /> },
+      { id: 'xray', label: 'Ảnh X-quang', icon: <IconActivity /> },
       { id: 'overview', label: 'Tổng quan ca', icon: <IconInfo /> },
     ];
     if (visibleCase?.can_manage_access) {
@@ -313,6 +316,16 @@ export function CaseDetailPage() {
               />
             </div>
           )}
+        </div>
+      )}
+
+      {activeTab === 'xray' && (
+        <div role="tabpanel" id="tabpanel-xray" aria-labelledby="tab-xray">
+          <XrayWorkspace
+            key={`xray-${visibleCase.id}`}
+            caseId={visibleCase.id}
+            onCaseLostAccess={handleCaseLostAccess}
+          />
         </div>
       )}
 
