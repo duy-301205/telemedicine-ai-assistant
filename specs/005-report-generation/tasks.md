@@ -1,0 +1,90 @@
+# Tasks: Report Generation
+
+**Input** [Spec](spec.md) · [Plan](plan.md) · [Data model](data-model.md) · [Research](research.md) · [OpenAPI](contracts/report-generation.openapi.json) · [Quickstart](quickstart.md)
+
+**Branch** `codex/update`. Một working tree, mỗi người thực hiện một batch tại một thời điểm. Codex chịu trách nhiệm Backend, AI, DB và API. Antigravity đóng góp generator Mock và export theo DTO đã khóa dưới review của Codex, rồi chủ trì frontend. Review độc lập do Reviewer thực hiện. Chỉ T001–T003 ở trạng thái **Ready** cho Batch 1. Các task sau chờ prerequisite và giao việc. Checkbox ghi hoàn thành có bằng chứng.
+
+## Phase 1 — Setup
+
+- [ ] T001 **Codex · Ready** — Cố định runtime ReportLab và font Noto Sans static TTF Regular/Bold trong `backend/pyproject.toml`, `backend/uv.lock`, `backend/app/modules/reports/assets/`. Ghi nguồn, hash, license và xác minh lock + load cả hai font từ package assets, không dùng font hệ thống hoặc tải runtime. Chạy `uv sync --locked` và smoke test font. **Phụ thuộc** không. **Trace** FR-008, SC-004, R07.
+
+## Phase 2 — Foundation
+
+- [ ] T002 **Codex · Ready** — Tạo models, đăng ký metadata và migration sau 0004 trong `backend/app/db/report_models.py`, `backend/app/db/`, `backend/migrations/versions/`; thêm `backend/tests/test_report_models.py`. Áp dụng [data-model.md: report_versions.id, report_versions.case_id, report_versions.version, report_versions.generator_id, report_versions.generator_version, report_versions.source_fingerprint, report_versions.schema_version, report_versions.source_snapshot, report_versions.content, report_versions.created_by, report_versions.created_at](data-model.md#report_versions) và [data-model.md: report_current.case_id, report_current.report_id](data-model.md#report_current). Kiểm unique key, FK composite chéo ca, kiểu và ràng buộc, current khi reselect và migration upgrade/downgrade với PostgreSQL thử; từ chối downgrade nếu làm mất dữ liệu 005. **Phụ thuộc** T001. **Trace** FR-005, NFR-003, SC-003, A2.4, R04–R05.
+- [ ] T003 **Codex · Ready** — Chốt DTO snapshot/content/export và interface generator thuần trong `backend/app/modules/reports/schemas.py`, quyền đọc/ghi trong `backend/app/modules/reports/authorization.py` và contract/schema tests trong `backend/tests/test_report_contract.py`. Xác thực [data-model.md: report_versions.source_snapshot, report_versions.content, report_versions.schema_version](data-model.md#report_versions); dùng guard 002, require case trước khi phân biệt quyền thao tác, reuse khóa identity → case. Kiểm schema và helper cho DOCTOR/STAFF/ADMIN, phiên mất hiệu lực, 404 sai ca, 403 thao tác trái role trong ca nhìn thấy. Ghi interface, DTO và expected errors để Antigravity dùng. **Phụ thuộc** T002. **Trace** FR-002–003, FR-006, NFR-001, SC-001–002, A3.2, R03.
+
+## Phase 3 — US1: Evidence aggregation và tạo bản sơ bộ
+
+**Kiểm thử độc lập** — Dùng fixture đủ nguồn, từng nguồn riêng và cả hai không hợp lệ, kiểm đầu ra Mock, grounding và trạng thái nguồn bằng unit tests và API sau T010.
+
+- [ ] T004 [US1] **Codex** — Viết test-first cho projector và readiness/create contract trong `backend/tests/test_report_sources.py`, `backend/tests/test_report_generation_api.py`. Ghi failing assertions trước code, gồm sai ca, đủ/thiếu nguồn, trạng thái persisted thực tế và hai operation workspace/generate. Chạy lại tại T005/T010. **Phụ thuộc** T003. **Trace** FR-001, FR-003, FR-006, SC-001–002, A1.1–A1.4, R02–R03.
+- [ ] T005 [US1] **Codex** — Đọc nguồn 003/004 theo ca ở `backend/app/modules/reports/sources.py`; dùng [data-model.md: report_versions.source_snapshot, report_versions.source_fingerprint, report_versions.schema_version](data-model.md#report_versions) và quy tắc canonical encode. Không gọi recovery, không đưa digest nội bộ ra API. Kiểm cross-case, thay ảnh trước phân tích, trạng thái 003/004, dấu nhận diện phiên bản và khác biệt cùng nguồn/cùng generator. Chạy test nguồn T004. **Phụ thuộc** T004. **Trace** FR-001, FR-003, FR-005, NFR-001, SC-001, A1.1–A1.3, A2.1, R02, R05.
+- [ ] T006 [US1] **Antigravity** — Viết và chạy test-first trong `backend/tests/test_report_generator.py` cho nội dung xác định, năm nhóm, ba score, ROI, tham chiếu phù hợp, dữ liệu thiếu và checklist; ghi bằng chứng fail có ý nghĩa. **Phụ thuộc** T005 và DTO T003. **Trace** FR-002–004, SC-001, A1.1–A1.3, R06.
+- [ ] T007 [US1] **Antigravity** — Triển khai generator trong `backend/app/modules/reports/generator.py` theo [data-model.md: report_versions.content, report_versions.generator_id, report_versions.generator_version](data-model.md#report_versions). Dùng rule xác định, chỉ dùng nguồn hợp lệ, bỏ nhận định thiếu citation, giữ đủ ROI có căn cứ, giới hạn checklist ở chuẩn bị hội chẩn. Chạy và ghi kết quả T006. **Phụ thuộc** T006. **Trace** FR-002–004, SC-001, A1.1–A1.3, R06.
+
+## Phase 4 — US2: Lịch sử, công bố và kiểm tra nguồn
+
+**Kiểm thử độc lập** — Dùng bản mẫu đã lưu, hai kết nối PostgreSQL và nguồn thay đổi để kiểm stale, duplicate, reselect lịch sử, rollback và quyền trước công bố.
+
+- [ ] T008 [US2] **Codex** — Viết test-first cho giao dịch và read API trong `backend/tests/test_report_transactions.py`, `backend/tests/test_report_read_api.py`: two-connection race, lifecycle nguồn 003/004 đổi sau snapshot, membership bị thu hồi, unknown commit outcome, stale request, audit failure, lịch sử và đúng report ID. Ghi fail thực tế trước code, chạy lại T009/T010. **Phụ thuộc** T007. **Trace** FR-005–006, FR-009, NFR-001, NFR-003, SC-002–003, A1.4, A2.1–A2.4, A3.4, R03–R05.
+- [ ] T009 [US2] **Codex** — Triển khai capture/publish, reuse hiện hành hoặc lịch sử, read snapshot và audit trong `backend/app/modules/reports/service.py`, `backend/app/modules/audit/service.py`, `backend/app/db/auth_models.py`, `backend/migrations/versions/`, `backend/app/modules/audit/`. Kiểm [data-model.md: report_versions.source_fingerprint, report_versions.generator_id, report_versions.generator_version](data-model.md#report_versions) và [data-model.md: report_current.case_id, report_current.report_id](data-model.md#report_current) và [data-model.md: audit_logs.actor_user_id, audit_logs.action, audit_logs.outcome, audit_logs.occurred_at, audit_logs.case_id, audit_logs.report_version_id, audit_logs.reason_code](data-model.md#audit). Test session/membership, thứ tự khóa, no-op replay, lỗi đã commit nhưng mất ACK, unique race, audit rollback, missing source và pointer còn nguyên khi create fail. Chạy T008 phần giao dịch. **Phụ thuộc** T008. **Trace** FR-005–006, FR-009, NFR-001, NFR-003, SC-002–003, A1.4, A2.1–A2.4, A3.4, R03–R05.
+- [ ] T010 [US2] **Codex** — Gắn workspace/generate/history/detail vào FastAPI trong `backend/app/modules/reports/router.py`, `backend/app/main.py`, `backend/app/core/auth_http.py` nếu cần catalog lỗi hiện hành. Kiểm runtime với OpenAPI qua T004/T008, status 200/201/401/403/404/409/503, đọc lại workspace khi chưa rõ kết quả commit, no-store, CSRF, pagination và stale. Report cũ vẫn đọc đúng nhưng không cung cấp liên kết nguồn thay thế. Chạy lại targeted source/read/generate/transaction tests. **Phụ thuộc** T009. **Trace** FR-001, FR-005–007, FR-009, NFR-001, NFR-003, SC-001–003, A1.1–A2.4, A3.2, A3.4, R02–R05.
+
+## Phase 5 — US3: PDF/JSON và Backend Completion Gate
+
+**Kiểm thử độc lập** — Dùng fixture bản sơ bộ lưu sẵn để đối chiếu PDF/JSON và quyền trong API. Sau gate, kiểm workspace riêng ở T015–T018.
+
+- [ ] T011 [US3] **Antigravity** — Chuẩn bị và chạy test-first tại `backend/tests/test_report_export_renderer.py` với fixture tiếng Việt đủ dấu trên hai trang, text dài, evidence cuối trang, font thường/đậm, ký tự markup, URL và đường dẫn chỉ là text, và failure font/render. Kiểm projection chung bằng văn bản trích từ PDF so với JSON. Ghi fail có ý nghĩa trước code. **Phụ thuộc** T010 và DTO T003. **Trace** FR-008, NFR-001, NFR-003, SC-004, A3.1, R07.
+- [ ] T012 [US3] **Antigravity** — Triển khai projection dùng chung và renderer JSON/PDF trong `backend/app/modules/reports/export.py`. Nạp font local đã pin, escape nội dung, không resolve remote/local refs, chia trang, wrap chuỗi dài, giữ toàn bộ evidence và provenance. Chạy T011 và ghi bằng chứng Windows/Linux, kiểm render trực quan và font nhúng. Khi cần đổi thư viện/font, ghi bằng chứng và cập nhật `specs/005-report-generation/research.md` theo quy trình duyệt. **Phụ thuộc** T011. **Trace** FR-008, NFR-001, NFR-003, SC-004, A3.1, R07.
+- [ ] T013 [US3] **Codex** — Chuẩn bị test export API trong `backend/tests/test_report_export_api.py`, ghi fail trước phần route. Thêm endpoint trong `backend/app/modules/reports/router.py`, `backend/app/modules/reports/service.py`; kiểm trước và sau render, giữ attachment private/no-store và audit metadata. Chạy lại test 200/content type, STAFF/ADMIN/chéo ca, revoke giữa render và response, thay projection, unavailable ảnh lịch sử, reportId cũ, failure và audit cuối. **Phụ thuộc** T012. **Trace** FR-006, FR-008–009, NFR-001, NFR-003, SC-002, SC-004, A2.3, A3.1–A3.2, A3.4, R03, R05, R07.
+- [ ] T014 [US3] **Codex · Backend Completion Gate** — Ghi bằng chứng tại `specs/005-report-generation/tasks.md` theo `quickstart.md`. Kiểm migration, DTO, generator, source lifecycle/fingerprint, history/current, idempotency, concurrency, 5 operation, D1–D6/R03, audit, lỗi và xuất Unicode. Chạy Ruff, `uv run --locked pytest -k report` trên PostgreSQL, affected 002–004 backend regression và kiểm runtime OpenAPI; đối chiếu PDF Windows/Linux. Bàn giao revision/tree, lệnh, kết quả, contract đã chốt và findings. Frontend chỉ mở khi gate PASS. **Phụ thuộc** T013. **Trace** FR-001–009, NFR-001, NFR-003, SC-001–004, G1–G4.
+
+## Phase 6 — US3: Frontend và integration
+
+- [ ] T015 [US3] **Antigravity** — Chuẩn bị Vitest test-first và typed client trong `frontend/src/features/reports/api.ts`, `api.test.ts`; khớp 5 operation, 409, 503 hoặc mất kết nối, đọc lại workspace khi chưa rõ kết quả commit, phiên/CSRF, history cursor và download authenticated. Ghi fail có ý nghĩa trước code và chạy lại ngay sau. **Phụ thuộc** T014 PASS. **Trace** FR-005–008, NFR-001, SC-002, SC-005, A2.2, A3.2–A3.3.
+- [ ] T016 [US3] **Antigravity** — Tạo workspace và kiểm test-first trong `frontend/src/features/reports/ReportWorkspace.tsx`, `workspace.test.tsx`; tích hợp `frontend/src/features/medical-record/CaseDetailPage.tsx`, `frontend/src/styles/global.css` nếu cần style riêng. Readiness, generate/regenerate, current/history/selected, stale, lỗi, export và keyboard ở desktop/390 px. Dùng request epoch cùng session/case/report/operation, kiểm A → B → A, v1 → v2, logout/revoke, race và blob cleanup. Chạy lại Vitest report. **Phụ thuộc** T015. **Trace** FR-005–008, NFR-001–003, SC-005, A2.1–A2.4, A3.1–A3.3.
+- [ ] T017 [US3] **Antigravity** — Điều hướng đúng trang/vùng và ảnh/attempt/ROI trong `frontend/src/features/reports/evidence.ts`, `evidence.test.ts`, `frontend/src/features/medical-record/CaseDetailPage.tsx`, `frontend/src/features/xray/XrayWorkspace.tsx` khi cần. Kiểm stale/unavailable, ảnh thay và hồi đáp cũ, giữ viewer geometry. Chạy report Vitest và affected regression 003/004. **Phụ thuộc** T016. **Trace** FR-003, FR-006–007, NFR-001–002, SC-001, SC-005, A2.3, A3.3, R05.
+- [ ] T018 [US3] **Antigravity** — Tạo và chạy real-stack Playwright trong `frontend/e2e/report-generation.spec.ts`, cập nhật phạm vi dự án trong `frontend/playwright.config.ts`. Kiểm ba story, đủ/thiếu nguồn, lịch sử, hướng evidence và xuất riêng tư trên desktop/390 px; chạy affected E2E 003/004. Ghi latency theo G6 và revision/tree, tách số đo Web + Mock khỏi KPI nghiên cứu. **Phụ thuộc** T017. **Trace** FR-001–009, NFR-001–003, SC-001–006, G1–G6.
+
+## Phase 7 — Acceptance và closure
+
+- [ ] T019 **Codex** — Tích hợp test report vào required CI hiện hành tại `.github/workflows/foundation.yml`, với PostgreSQL, migration, Vitest, build và real-stack Playwright. Ghi lint/format/typecheck/build và targeted checks trên mẫu tổng hợp. **Phụ thuộc** T018. **Trace** FR-001–009, NFR-001–003, SC-001–006.
+- [ ] T020 **Reviewer độc lập** — Review code, OpenAPI runtime, migration, gate, 002–004 regression và traceability trong `specs/005-report-generation/tasks.md`. Ghi revision và từng finding cùng verdict thực tế. **Phụ thuộc** T019. **Trace** NFR-001–003, SC-001–006.
+- [ ] T021 **Codex chủ trì, Antigravity xử lý file thuộc phạm vi mình theo lượt** — Sửa root cause theo review tại `backend/app/modules/reports/` hoặc `frontend/src/features/reports/` và file được finding chỉ rõ; rerun failed tests trước rồi affected regression. Reviewer kiểm chứng đóng finding; nếu không có finding, ghi review evidence và lý do không có remediation. Ghi trong `specs/005-report-generation/tasks.md`. **Phụ thuộc** T020. **Trace** NFR-001–003, SC-001–006.
+- [ ] T022 **Codex** — Chạy full regression và xác minh Final Required CI trong `.github/workflows/foundation.yml`; ghi job, SHA/tree, counts, fail/skip thực tế và review revision/closure vào `specs/005-report-generation/tasks.md`. Không dùng kết quả khác tree để xác nhận code mới. **Phụ thuộc** T021. **Trace** SC-001–006.
+- [ ] T023 **Người dùng** — Nghiệm thu Web + Mock trên revision đã đạt CI theo `specs/005-report-generation/quickstart.md` G1–G6. Lưu xác nhận và hình thức bằng chứng trong `specs/005-report-generation/tasks.md`, phân biệt automated evidence, manual verification và KPI. **Phụ thuộc** T022. **Trace** SC-001–006.
+- [ ] T024 **Codex** — Chuẩn bị closure/PR evidence và cập nhật `PROJECT.md`, `specs/005-report-generation/tasks.md`. Đối chiếu spec/code/contract, revision/tree, review/CI và xác nhận T023. Quyền push/merge theo người dùng. **Phụ thuộc** T023. **Trace** SC-001–006.
+
+## Dependencies & Execution Order
+
+T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009 → T010 → T011 → T012 → T013 → **T014 PASS** → T015 → T016 → T017 → T018 → T019 → T020 → T021 → T022 → T023 → T024.
+
+US1 kiểm riêng nguồn và generator từ fixture; API được nghiệm thu với transaction của US2. US2 dùng snapshot/report fixture để kiểm lifecycle. US3 export từ phiên bản lưu sẵn và frontend tích hợp sau gate. MVP kiểm backend US1 bằng fixture và API trước khi mở rộng trải nghiệm người dùng. Backlog không dùng [P] vì hai agent thực hiện tuần tự trên cùng working tree, kể cả test preparation theo phase.
+
+## Proposed batches
+
+| Batch | Task | Owner chính | Bàn giao |
+| --- | --- | --- | --- |
+| 1 | T001–T003 | Codex | Lock/font/license, SQL models/migration, DTO và authorization; smoke font, PostgreSQL migration, contract/helper tests |
+| 2 | T004–T005 | Codex | Source projection, tests và fixture |
+| 3 | T006–T007 | Antigravity | Deterministic generator và unit tests |
+| 4 | T008–T010 | Codex | Persistence, audit, API và PostgreSQL integration |
+| 5 | T011–T012 | Antigravity | Shared projection, PDF/JSON renderer và portability tests |
+| 6 | T013–T014 | Codex | Export authorization, toàn bộ backend và gate |
+| 7 | T015–T018 | Antigravity | Workspace, Vitest, E2E và latency evidence |
+| 8 | T019–T024 | Codex, Reviewer, Người dùng | CI, review, remediation, acceptance và closure |
+
+Effort ước tính **5:5** cho Codex và Antigravity, tính theo độ nặng công việc và không gồm thời gian độc lập của Reviewer/Người dùng. Gộp các lượt bàn giao theo batch. Test-first chuẩn bị và chạy fail trước tính năng, rồi chạy lại sau triển khai. Ghi PASS dựa trên assertion thực chạy. Full regression tại acceptance/Required CI.
+
+## Acceptance traceability
+
+| Scenario | Task |
+| --- | --- |
+| A1.1, A1.2, A1.3 | T004–T007, T010, T018 |
+| A1.4 | T008–T010, T018 |
+| A2.1, A2.2, A2.4 | T008–T010, T016, T018 |
+| A2.3 | T008, T010, T013, T017–T018 |
+| A3.1 | T011–T013, T018 |
+| A3.2 | T003, T010, T013, T015, T018 |
+| A3.3 | T015–T018 |
+| A3.4 | T008–T010, T013, T018 |

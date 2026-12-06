@@ -10,7 +10,7 @@ Dùng dữ liệu tổng hợp và quyền theo ca. Theo [setup 003](../003-medi
 | ID | Thao tác kiểm thử | Kết quả mong đợi |
 | --- | --- | --- |
 | G1 | Mở ca đủ nguồn, chỉ một nguồn và ca không có nguồn hợp lệ. Dùng cả no_fixture, failed và valid thiếu trường. | Cùng ca, mỗi nhận định mở đúng nguồn, checklist phản ánh khoảng trống, ca chưa đủ điều kiện không tạo. SC-001 |
-| G2 | Hai kết nối tạo đồng thời. Thay ảnh trước phân tích hoặc hoàn tất retry giữa capture/publish. Chọn lại snapshot lịch sử khi trùng. | Một bản cho cùng input, stale 409 khi cần, pointer nguyên vẹn khi thất bại, bản cũ bất biến. SC-003 |
+| G2 | Hai kết nối tạo đồng thời. Thay ảnh trước phân tích hoặc hoàn tất retry giữa capture/publish. Chọn lại snapshot lịch sử khi trùng. Mô phỏng mất ACK commit và đọc lại workspace trước khi quyết định retry. | Một bản cho cùng input, stale 409 khi cần, pointer nguyên vẹn khi rollback, bản cũ bất biến. Retry cùng request sau khi commit không tạo bản trùng. SC-003 |
 | G3 | Kiểm từng quyền, thử truy cập trực tiếp ID chéo ca, revoke khi đang tạo hoặc render, CSRF sai. | Quyền đúng, 404 ngoài ca, 403 thao tác trái role sau scope, không phát bản/tệp trái quyền. Log chỉ metadata. SC-002 |
 | G4 | Xuất PDF trên hai trang với dấu tiếng Việt và JSON của cùng bản, kiểm cả bản lịch sử. | Chữ đọc được, đúng nội dung, version, timestamp, provenance và warning. No-store, attachment riêng tư. SC-004 |
 | G5 | Chuyển ca, đổi bản đang xem, đăng xuất khi request chưa về. Dùng 390 px và desktop, mở citation/ROI cũ và mới. | Trạng thái theo đúng phiên, ca, bản và thao tác. Link chỉ mở đúng evidence còn truy cập. SC-005 |

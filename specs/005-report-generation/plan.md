@@ -68,4 +68,4 @@ Tất cả path có prefix `/api/medical-record/cases/{caseId}`. Dùng bearer c�
 | Codex | DB/migration, khóa và versioning, auth/audit, API/contract, tests tích hợp và CI | 5 phần |
 | Antigravity | Generator/checklist, bộ dựng PDF/JSON và tests tương ứng theo contract. Sau backend gate thực hiện workspace, Vitest và Playwright | 5 phần |
 
-Chia theo effort tương đối. Backend core và renderer/generator có thể song song qua DTO đã thống nhất, với một lần tích hợp tại gate. Reviewer kiểm độc lập. Tasks/Analyze thực hiện ở pha sau.
+Chia theo effort tương đối. Codex chịu trách nhiệm Backend và contract. Antigravity đóng góp generator và renderer theo DTO đã chốt, dưới review của Codex, rồi chủ trì Frontend sau gate. Các batch chạy tuần tự trên cùng working tree theo tasks.md. Reviewer kiểm độc lập.

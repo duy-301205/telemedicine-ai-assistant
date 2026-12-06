@@ -68,7 +68,7 @@
             "$ref": "#/components/parameters/Csrf"
           }
         ],
-        "description": "DOCTOR. Áp dụng Origin/CSRF theo guard 002 trước đọc payload. Chỉ tạo khi có ít nhất một nguồn valid. Source token gồm snapshot và generator; kiểm lại sau khi tính nội dung. Tái dùng current khớp target kể cả retry với expected current cũ. Nếu current khác target và expected current sai thì 409. Tái chọn bản lịch sử khớp trả 200. Chỉ insert mới trả 201. Commit pointer và audit success cùng giao dịch.",
+        "description": "DOCTOR. Áp dụng Origin/CSRF theo guard 002 trước đọc payload. Chỉ tạo khi có ít nhất một nguồn valid. Source token gồm snapshot và generator; kiểm lại sau khi tính nội dung. Tái dùng current khớp target kể cả retry với expected current cũ. Nếu current khác target và expected current sai thì 409. Tái chọn bản lịch sử khớp trả 200. Chỉ insert mới trả 201. Commit pointer và audit success cùng giao dịch. Nếu mất phản hồi hoặc nhận 503 khi chưa rõ kết quả commit, đọc lại workspace trước khi quyết định thử lại. Cùng request cũ được xử lý theo precondition hiện hành.",
         "requestBody": {
           "required": true,
           "content": {
