@@ -121,10 +121,19 @@ Kiểm độc lập với ca có sẵn ảnh và kết quả Mock, gồm nhãn c
 - [Frontend](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/47635051885/job/146036145194) — 86 PASS trong 12 files, 0 FAIL, 0 SKIP. npm ci, ESLint, Prettier, typecheck và production build đạt.
 - [Playwright E2E](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/47635051885/job/146036145173) — 11 PASS backend-on, gồm admin-onboarding, X-ray geometry và readiness, cộng 1 PASS readiness backend-off. 0 FAIL, 0 SKIP. PDF/X-ray root riêng mode 700, hard-link preflight và cleanup đạt.
 - Required CI là gate dự án. GitHub báo main chưa bật branch protection và không có required status checks theo rules hiện hành. Không phát sinh remediation trong run. Evidence thuộc checkout trên. Commit ghi evidence sau CI chỉ gồm tài liệu và giữ local để tránh chạy lại CI chỉ vì run ID.
-- **T023 OPEN** — Thực hiện [checklist nghiệm thu](quickstart.md#t023--user-acceptance) trên revision đã đạt CI. T024 chờ xác nhận người dùng. Kết quả thuộc Web + Mock, KPI MT2 chưa được đo.
+- **T023 DONE (2026-12-06)** — Người dùng xác nhận nghiệm thu Web + Mock dựa trên automated CI và Independent Review trên PR head 617ad4d. Người dùng không khẳng định đã kiểm thử thủ công. Bằng chứng SC-001–004 là T020–T022 và run 47635051885. KPI MT2 chưa được đo.
 
-- [ ] T023 **Người dùng** — Nghiệm thu Web + Mock trên revision đạt CI theo specs/004-xray-management/quickstart.md. **Phụ thuộc** — T022 và verdict review cuối phù hợp. **Kiểm thử/bằng chứng** — Đối chiếu SC-001–004 và lưu xác nhận riêng tại specs/004-xray-management/tasks.md. MT2 vẫn là mục tiêu nghiên cứu.
-- [ ] T024 **Codex** — Chuẩn bị hồ sơ PR từ codex/update, cập nhật PROJECT.md và specs/004-xray-management/tasks.md. **Phụ thuộc** — T023. **Kiểm thử/bằng chứng** — Đối chiếu diff/spec/CI, link revision, verdict, acceptance và scope; quyền push/merge theo người dùng.
+- [X] T023 **Người dùng** — Nghiệm thu Web + Mock trên revision đạt CI theo specs/004-xray-management/quickstart.md. **Phụ thuộc** — T022 và verdict review cuối phù hợp. **Kiểm thử/bằng chứng** — Đối chiếu SC-001–004 và lưu xác nhận riêng tại specs/004-xray-management/tasks.md. MT2 vẫn là mục tiêu nghiên cứu.
+- [X] T024 **Codex** — Chuẩn bị hồ sơ PR từ codex/update, cập nhật PROJECT.md và specs/004-xray-management/tasks.md. **Phụ thuộc** — T023. **Kiểm thử/bằng chứng** — Đối chiếu diff/spec/CI, link revision, verdict, acceptance và scope; quyền push/merge theo người dùng.
+
+
+### Hồ sơ closure T023–T024
+
+> Tôi xác nhận nghiệm thu T023 Feature 004 dựa trên automated CI và Independent Review trên PR head 617ad4d, không khẳng định đã kiểm thử thủ công. Tôi đồng ý R01–R07 và các quy tắc bổ sung, giữ edit/confirm ở Feature 006. Hãy chốt prompt cho Codex hoàn thành T024, Specification và Planning Feature 005.
+
+- T024 hoàn tất hồ sơ ngày 2026-12-06. [PR #22](https://github.com/duy-301205/telemedicine-ai-assistant/pull/22) đã merge tại dcfcf07d76ab280b1e5f93dd1e761ce987d82cc3. Merge commit, PR head 617ad4da66717e5e4d557e1de9c2bc1ff0f168fe và CI checkout 71f1904f269b931482ceed2dcccaac4d62099b1d cùng tree 6d4541eb0d6df03c75aadee5b21282e780de9322.
+- Independent Review tại f7f78eddc18b933922126bd170004d3b40710a43 có verdict GO, findings CLOSED. CI 47635051885 ghi Backend 691, Frontend 86, Playwright 12 PASS, 0 FAIL, 0 SKIP.
+- Trên codex/update sau PR head, 7a01e43 chỉ cập nhật PROJECT.md và tasks.md để ghi CI evidence. f03958d thay đổi CSS giao diện chạy thật, gồm chiều rộng state box, sidebar/topbar sticky và khoảng cách workspace. Tree c492793ec64261733adf8edda5b45712a67a783e nằm ngoài run 47635051885 và phạm vi nghiệm thu T023. Hai bộ tài liệu closure và Feature 005 được bàn giao riêng.
 
 ## Dependencies & Execution Order
 
