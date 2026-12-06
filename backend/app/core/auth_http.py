@@ -60,6 +60,15 @@ _ERRORS = {
     "LOGIN_RATE_LIMITED": (429, "Try again later."),
     "SERVICE_UNAVAILABLE": (503, "Service is unavailable."),
     "INTERNAL_ERROR": (500, "Internal server error."),
+    "REPORT_SOURCE_CHANGED": (409, "Report sources changed. Reload the workspace."),
+    "REPORT_CURRENT_CHANGED": (
+        409,
+        "The current report changed. Reload the workspace.",
+    ),
+    "REPORT_NO_VALID_SOURCE": (409, "A valid source is required to generate a report."),
+    "REPORT_EXPORT_CHANGED": (409, "Report export context changed. Reload the report."),
+    "REPORT_UNAVAILABLE": (503, "The report is temporarily unavailable."),
+    "REPORT_EXPORT_FAILED": (503, "The report could not be exported."),
     "NOT_FOUND": (404, "Resource not found."),
     "METHOD_NOT_ALLOWED": (405, "Method not allowed."),
 }

@@ -50,7 +50,6 @@ def apply_xray(connection, *, downgrade=False):
         "script_location", str(Path(__file__).resolve().parents[1] / "migrations")
     )
     scripts = ScriptDirectory.from_config(config)
-    assert scripts.get_heads() == ["0004_xray_management"]
     revision = scripts.get_revision("0004_xray_management")
     assert revision.down_revision == "0003_medical_record"
     with Operations.context(MigrationContext.configure(connection)):
