@@ -522,6 +522,7 @@ textarea {
 
 /* Empty / Loading / Error States */
 .tm-state-box {
+  width: 100%;
   padding: var(--space-8) var(--space-4);
   text-align: center;
   border: 1px dashed var(--color-border-strong);
@@ -554,6 +555,10 @@ textarea {
 }
 
 .tm-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
   width: var(--sidebar-width);
   flex-shrink: 0;
   background-color: var(--color-bg-sidebar);
@@ -658,6 +663,9 @@ textarea {
 }
 
 .tm-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   min-height: var(--topbar-height);
   background-color: var(--color-bg-surface);
   border-bottom: 1px solid var(--color-border);
@@ -1349,6 +1357,12 @@ textarea {
 }
 
 /* Feature 004 — X-ray Management Workspace */
+.tm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .tm-xray-toolbar {
   display: flex;
   flex-wrap: wrap;
