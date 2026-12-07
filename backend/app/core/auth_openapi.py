@@ -38,6 +38,13 @@ _REPORT_OPERATIONS = {
     "getReportVersion",
     "exportReportVersion",
 }
+_DOCTOR_REPORT_OPERATIONS = {
+    "getDoctorReportWorkspace",
+    "saveDoctorReportDraft",
+    "confirmDoctorReport",
+    "listConfirmedDoctorReports",
+    "getConfirmedDoctorReport",
+}
 _XRAY_OPERATIONS = {
     "readXrayAnalysis",
     "processXrayAnalysis",
@@ -90,6 +97,18 @@ def _parameter(name: str, *, required: bool = False, **schema):
 
 
 def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
+    if operation in _DOCTOR_REPORT_OPERATIONS:
+        if status == "404":
+            return ("NOT_FOUND",)
+        if status == "503":
+            return ("SERVICE_UNAVAILABLE",)
+        if status == "409":
+            return (
+                "DOCTOR_DRAFT_CHANGED",
+                "CONFIRMED_CURRENT_CHANGED",
+                "DOCTOR_REPORT_SOURCE_STALE",
+                "IDEMPOTENCY_KEY_CONFLICT",
+            )
     if operation == "exportReportVersion":
         if status == "409":
             return ("REPORT_EXPORT_CHANGED",)
@@ -238,6 +257,7 @@ def install_auth_openapi(app: FastAPI) -> None:
                         | _EXTRACTION_OPERATIONS
                         | _XRAY_OPERATIONS
                         | _REPORT_OPERATIONS
+                        | _DOCTOR_REPORT_OPERATIONS
                     )
                 ):
                     _describe_operation(method, operation)

@@ -69,6 +69,19 @@ _ERRORS = {
     "REPORT_EXPORT_CHANGED": (409, "Report export context changed. Reload the report."),
     "REPORT_UNAVAILABLE": (503, "The report is temporarily unavailable."),
     "REPORT_EXPORT_FAILED": (503, "The report could not be exported."),
+    "DOCTOR_DRAFT_CHANGED": (409, "The doctor draft changed. Reload the workspace."),
+    "CONFIRMED_CURRENT_CHANGED": (
+        409,
+        "The current confirmed report changed. Reload the workspace.",
+    ),
+    "DOCTOR_REPORT_SOURCE_STALE": (
+        409,
+        "The AI report or its source changed. Review the current source.",
+    ),
+    "IDEMPOTENCY_KEY_CONFLICT": (
+        409,
+        "This idempotency key was already used for a different request.",
+    ),
     "NOT_FOUND": (404, "Resource not found."),
     "METHOD_NOT_ALLOWED": (405, "Method not allowed."),
 }
