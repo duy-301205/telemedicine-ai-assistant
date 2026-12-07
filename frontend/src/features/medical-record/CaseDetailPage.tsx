@@ -68,15 +68,28 @@ export function CaseDetailPage() {
     caseId,
     tab: 'record',
   });
+  const mountedRef = useRef(true);
   const activeCaseIdRef = useRef<string | undefined>(caseId);
   const activeSessionIdRef = useRef<string | null>(sessionId);
   const navEpochRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      navEpochRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     activeCaseIdRef.current = caseId;
     activeSessionIdRef.current = sessionId;
     navEpochRef.current += 1;
   }, [caseId, sessionId]);
+
+  const invalidateReportNavigation = useCallback(() => {
+    navEpochRef.current += 1;
+  }, []);
 
   const currentPage = pageState.caseId === caseId ? pageState.page : 1;
   const visibleCase =
@@ -107,8 +120,17 @@ export function CaseDetailPage() {
     ? requestedTab
     : 'record';
 
+  useEffect(() => {
+    if (activeTab !== 'report') {
+      navEpochRef.current += 1;
+    }
+  }, [activeTab]);
+
   const handleTabChange = useCallback(
     (nextTab: CaseWorkspaceTab) => {
+      if (nextTab !== 'report') {
+        navEpochRef.current += 1;
+      }
       setTabState({ caseId, tab: nextTab });
     },
     [caseId],
@@ -171,6 +193,7 @@ export function CaseDetailPage() {
       const expectedSessionId = sessionId;
       const navEpoch = ++navEpochRef.current;
       const isStaleNav = () =>
+        !mountedRef.current ||
         activeCaseIdRef.current !== expectedCaseId ||
         activeSessionIdRef.current !== expectedSessionId ||
         navEpochRef.current !== navEpoch;
@@ -448,6 +471,7 @@ export function CaseDetailPage() {
             key={`report-${visibleCase.id}`}
             caseId={visibleCase.id}
             onCaseLostAccess={handleCaseLostAccess}
+            onReportContextChange={invalidateReportNavigation}
             onNavigateCitation={handleNavigateCitationFromReport}
             onNavigateXray={handleNavigateXrayFromReport}
           />

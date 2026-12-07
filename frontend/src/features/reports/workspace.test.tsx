@@ -736,4 +736,200 @@ describe('ReportWorkspace', () => {
     fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
     await screen.findByText(/Không tìm thấy ca hoặc bạn không có quyền truy cập/i);
   });
+
+  it('cancels CaseDetailPage tab-switch side effects on v2 -> v1 switch, tab leave/return, consecutive clicks, and unmount (F-005-01)', async () => {
+    let v2RevalidateGate = deferred<Response>();
+    const v1LoadGate = deferred<Response>();
+    let holdV2Revalidation = false;
+    let holdV1Load = false;
+    let v2RevalidateCalls = 0;
+
+    const fetchFn = setupAuthFetch(DOCTOR_USER, async (url) => {
+      if (url === '/api/medical-record/cases/case-cancel') {
+        return jsonResponse({
+          id: 'case-cancel',
+          created_by_user_id: DOCTOR_USER.id,
+          responsible_doctor_id: DOCTOR_USER.id,
+          created_at: '2026-12-07T07:00:00Z',
+          can_manage_access: false,
+          document: null,
+          extraction: null,
+        });
+      }
+      if (url === '/api/medical-record/cases/case-cancel/reports') {
+        return jsonResponse({
+          readiness: {
+            medicalRecord: 'missing',
+            xray: 'valid',
+            canGenerate: true,
+            sourceToken: 'd'.repeat(64),
+            generator: { id: 'mock', version: '1' },
+          },
+          current: makeSummary('rep-v2', 2, true),
+        });
+      }
+      if (url.startsWith('/api/medical-record/cases/case-cancel/reports/history')) {
+        return jsonResponse({
+          items: [makeSummary('rep-v2', 2, true), makeSummary('rep-v1', 1, false)],
+          nextBeforeVersion: null,
+        });
+      }
+      if (url === '/api/medical-record/cases/case-cancel/reports/rep-v2') {
+        v2RevalidateCalls += 1;
+        if (holdV2Revalidation && v2RevalidateCalls >= 2) {
+          return v2RevalidateGate.promise;
+        }
+        return jsonResponse(makeDetail('case-cancel', 'rep-v2', 2, { isCurrent: true }));
+      }
+      if (url === '/api/medical-record/cases/case-cancel/reports/rep-v1') {
+        if (holdV1Load) {
+          return v1LoadGate.promise;
+        }
+        return jsonResponse(makeDetail('case-cancel', 'rep-v1', 1, { isCurrent: false }));
+      }
+      if (url === '/api/medical-record/cases/case-cancel/xray') {
+        return jsonResponse({
+          image: {
+            imageId: 'img-1',
+            mediaType: 'image/png',
+            sizeBytes: 128,
+            width: 64,
+            height: 64,
+            paConfirmed: true,
+            uploadedAt: '2026-12-07T07:50:00Z',
+            uploadedBy: DOCTOR_USER.id,
+            sourceOrientation: 1,
+          },
+        });
+      }
+      if (url === '/api/medical-record/cases/case-cancel/xray/img-1/content') {
+        return new Response(new Uint8Array([137, 80, 78, 71]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/png' },
+        });
+      }
+      if (url === '/api/medical-record/cases/case-cancel/xray/img-1/analysis') {
+        return jsonResponse({
+          imageId: 'img-1',
+          status: 'succeeded',
+          provider: { kind: 'mock', id: 'mock', version: '1' },
+          processedAt: '2026-12-07T07:56:00Z',
+          predictions: [
+            {
+              label: 'Cardiomegaly',
+              score: 0.75,
+              rois: [{ id: 'roi-1', x: 0.2, y: 0.2, width: 0.3, height: 0.3 }],
+            },
+            { label: 'Pleural Effusion', score: 0.1, rois: [] },
+            { label: 'Lung Opacity', score: 0.15, rois: [] },
+          ],
+        });
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'not found' }, 404);
+    });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/medical-record/cases/case-cancel']}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Báo cáo hội chẩn' }));
+    await screen.findByTestId('report-nav-ev-xray-1');
+
+    // 1. Start v2 navigation, immediately click v1 (while v1 is still loading), then resolve v2 late.
+    holdV2Revalidation = true;
+    holdV1Load = true;
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    fireEvent.click(screen.getByTestId('report-history-item-rep-v1'));
+
+    v2RevalidateGate.resolve(
+      jsonResponse(makeDetail('case-cancel', 'rep-v2', 2, { isCurrent: true })),
+    );
+    v1LoadGate.resolve(jsonResponse(makeDetail('case-cancel', 'rep-v1', 1, { isCurrent: false })));
+
+    await screen.findByText(/Triệu chứng v1: Ho khan 5 ngày/);
+    expect(screen.getByRole('tab', { name: 'Báo cáo hội chẩn' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    // 2. Start navigation on v1, switch tab away and back, then resolve stale navigation.
+    // Switch back to v2 first with normal response.
+    holdV2Revalidation = false;
+    fireEvent.click(screen.getByTestId('report-history-item-rep-v2'));
+    await screen.findByText(/Triệu chứng v2: Ho khan 5 ngày/);
+
+    v2RevalidateGate = deferred<Response>();
+    holdV2Revalidation = true;
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Hồ sơ bệnh án' }));
+    holdV2Revalidation = false;
+    fireEvent.click(screen.getByRole('tab', { name: 'Báo cáo hội chẩn' }));
+
+    v2RevalidateGate.resolve(
+      jsonResponse(makeDetail('case-cancel', 'rep-v2', 2, { isCurrent: true })),
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Báo cáo hội chẩn' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    });
+    await screen.findByTestId('report-nav-ev-xray-1');
+
+    // 3. Consecutive navigation clicks: stale 404 from first click must not trigger access loss.
+    const firstClickGate = deferred<Response>();
+    const secondClickGate = deferred<Response>();
+    let consecutiveStep = 0;
+    v2RevalidateGate = firstClickGate;
+    // Route first and second revalidation separately via promise resolution order.
+    const origImpl = fetchFn.getMockImplementation()!;
+    fetchFn.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/medical-record/cases/case-cancel/reports/rep-v2') {
+        consecutiveStep += 1;
+        if (consecutiveStep === 1) {
+          return firstClickGate.promise;
+        }
+        return secondClickGate.promise;
+      }
+      return origImpl(input, init);
+    });
+
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    firstClickGate.resolve(jsonResponse({ code: 'NOT_FOUND', message: 'stale 404' }, 404));
+    secondClickGate.resolve(
+      jsonResponse(makeDetail('case-cancel', 'rep-v2', 2, { isCurrent: true })),
+    );
+
+    // 4. Valid second navigation switches to X-ray tab and mounts X-ray transform layer.
+    await screen.findByTestId('xray-transform-layer');
+    expect(screen.getByRole('tab', { name: 'Ảnh X-quang' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.queryByText(/Không tìm thấy ca hoặc bạn không có quyền/i)).toBeNull();
+
+    // 5. Unmount during pending navigation causes no error or late side effect.
+    fetchFn.mockImplementation(origImpl);
+    fireEvent.click(screen.getByRole('tab', { name: 'Báo cáo hội chẩn' }));
+    await screen.findByTestId('report-nav-ev-xray-1');
+    const unmountGate = deferred<Response>();
+    fetchFn.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/medical-record/cases/case-cancel/reports/rep-v2') {
+        return unmountGate.promise;
+      }
+      return origImpl(input, init);
+    });
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    unmount();
+    unmountGate.resolve(jsonResponse({ code: 'NOT_FOUND', message: 'unmounted' }, 404));
+  });
 });

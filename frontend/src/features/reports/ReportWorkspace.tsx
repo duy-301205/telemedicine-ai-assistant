@@ -39,6 +39,7 @@ export interface ReportNavigationContext {
 export interface ReportWorkspaceProps {
   caseId: string;
   onCaseLostAccess?: () => void;
+  onReportContextChange?: () => void;
   onNavigateCitation?: (
     evidence: Evidence,
     context?: ReportNavigationContext,
@@ -80,6 +81,7 @@ const GROUP_LABELS: { key: ReportGroup; label: string }[] = [
 export function ReportWorkspace({
   caseId,
   onCaseLostAccess,
+  onReportContextChange,
   onNavigateCitation,
   onNavigateXray,
 }: ReportWorkspaceProps) {
@@ -134,14 +136,16 @@ export function ReportWorkspace({
     return () => {
       mountedRef.current = false;
       abortControllerRef.current?.abort();
+      onReportContextChange?.();
     };
-  }, []);
+  }, [onReportContextChange]);
 
   useEffect(() => {
     activeContextRef.current = contextKey;
     historyEpochRef.current += 1;
     loadMoreInFlightRef.current = false;
-  }, [contextKey]);
+    onReportContextChange?.();
+  }, [contextKey, onReportContextChange]);
 
   const isStaleContext = useCallback((expectedContext: string, expectedEpoch?: number) => {
     if (!mountedRef.current || activeContextRef.current !== expectedContext) {
@@ -170,6 +174,7 @@ export function ReportWorkspace({
     async (preferredReportId?: string | null) => {
       const epoch = ++epochRef.current;
       const expectedContext = contextKey;
+      onReportContextChange?.();
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -231,7 +236,14 @@ export function ReportWorkspace({
         }
       }
     },
-    [authorizedRequest, caseId, contextKey, handleAccessFailure, isStaleContext],
+    [
+      authorizedRequest,
+      caseId,
+      contextKey,
+      handleAccessFailure,
+      isStaleContext,
+      onReportContextChange,
+    ],
   );
 
   useEffect(() => {
@@ -252,6 +264,7 @@ export function ReportWorkspace({
     async (reportId: string) => {
       const epoch = ++epochRef.current;
       const expectedContext = contextKey;
+      onReportContextChange?.();
       setActionError(null);
       setActionNotice(null);
       setNavError(null);
@@ -276,7 +289,14 @@ export function ReportWorkspace({
         }
       }
     },
-    [authorizedRequest, caseId, contextKey, handleAccessFailure, isStaleContext],
+    [
+      authorizedRequest,
+      caseId,
+      contextKey,
+      handleAccessFailure,
+      isStaleContext,
+      onReportContextChange,
+    ],
   );
 
   const handleLoadMoreHistory = useCallback(async () => {
@@ -318,6 +338,7 @@ export function ReportWorkspace({
     }
     const epoch = ++epochRef.current;
     const expectedContext = contextKey;
+    onReportContextChange?.();
     generateInFlightRef.current = true;
     setGenerating(true);
     setActionError(null);
@@ -421,6 +442,7 @@ export function ReportWorkspace({
     handleAccessFailure,
     isDoctor,
     isStaleContext,
+    onReportContextChange,
     workspace,
   ]);
 
