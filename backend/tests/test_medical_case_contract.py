@@ -64,6 +64,7 @@ def test_case_route_surface(live):
         if path.startswith("/api/medical-record/")
         and "/documents" not in path
         and "/xray" not in path
+        and "/reports" not in path
         for method in item
         if method in {"get", "post", "put", "delete"}
     }

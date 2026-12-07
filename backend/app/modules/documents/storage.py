@@ -167,6 +167,14 @@ class PrivateStorage:
         except (OSError, HTTPException):
             _LOG.warning(f"{self._log_prefix}_PUBLISH_CLEANUP_FAILED")
 
+    def has_content(self, document_id: UUID) -> bool:
+        """Check whether the existing private content path is a regular file."""
+        try:
+            _regular(self._path(document_id))
+        except (OSError, HTTPException):
+            return False
+        return True
+
     def read(self, document_id: UUID, size_bytes: int) -> bytes:
         content = _read(self._path(document_id), size_bytes + 1)
         if len(content) != size_bytes:

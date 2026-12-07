@@ -18,6 +18,7 @@ from app.modules.cases.router import router as cases_router
 from app.modules.documents.router import router as documents_router
 from app.modules.extraction.router import router as extraction_router
 from app.modules.readiness.router import router
+from app.modules.reports.router import router as report_router
 from app.modules.users.router import router as users_router
 from app.modules.xray.analysis import recover_startup
 from app.modules.xray.images import sweep_startup
@@ -75,6 +76,7 @@ def create_app(*, enable_auth: bool = False) -> FastAPI:
         application.include_router(documents_router)
         application.include_router(extraction_router)
         application.include_router(xray_router)
+        application.include_router(report_router)
         install_auth_openapi(application)
     return application
 

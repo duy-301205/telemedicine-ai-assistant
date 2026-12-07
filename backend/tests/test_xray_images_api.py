@@ -159,7 +159,16 @@ def test_upload_replace_retrieve_and_audit(xray):
     with engine.connect() as conn:
         table = AuditLog.__table__
         events = (
-            conn.execute(select(table).where(table.c.action.like("XRAY_%")))
+            conn.execute(
+                select(
+                    table.c.action,
+                    table.c.outcome,
+                    table.c.case_id,
+                    table.c.previous_xray_image_id,
+                    table.c.xray_image_id,
+                    table.c.reason_code,
+                ).where(table.c.action.like("XRAY_%"))
+            )
             .mappings()
             .all()
         )

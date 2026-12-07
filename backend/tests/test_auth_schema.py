@@ -15,9 +15,14 @@ def test_auth_schema_matches_all_traced_columns_and_indexes(request):
     with engine.connect() as conn:
         inspector = inspect(conn)
         assert set(inspector.get_table_names()) == set(AuthBase.metadata.tables)
-        # This fixture intentionally stops at 0002. The 0004 audit columns are
-        # verified against the current ORM in test_xray_models.
-        xray_audit_columns = {"case_id", "xray_image_id", "previous_xray_image_id"}
+        # This fixture intentionally stops at 0002. Later audit columns are
+        # exercised by the X-ray and report migration tests.
+        later_audit_columns = {
+            "case_id",
+            "xray_image_id",
+            "previous_xray_image_id",
+            "report_version_id",
+        }
         assert (
             sum(
                 len(inspector.get_columns(name)) for name in inspector.get_table_names()
@@ -29,7 +34,7 @@ def test_auth_schema_matches_all_traced_columns_and_indexes(request):
             assert {c["name"]: c["nullable"] for c in columns} == {
                 c.name: c.nullable
                 for c in table.columns
-                if name != "audit_logs" or c.name not in xray_audit_columns
+                if name != "audit_logs" or c.name not in later_audit_columns
             }
             assert inspector.get_pk_constraint(name)["constrained_columns"] == [
                 column.name for column in table.primary_key

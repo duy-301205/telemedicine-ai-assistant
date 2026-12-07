@@ -522,6 +522,7 @@ textarea {
 
 /* Empty / Loading / Error States */
 .tm-state-box {
+  width: 100%;
   padding: var(--space-8) var(--space-4);
   text-align: center;
   border: 1px dashed var(--color-border-strong);
@@ -554,6 +555,10 @@ textarea {
 }
 
 .tm-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
   width: var(--sidebar-width);
   flex-shrink: 0;
   background-color: var(--color-bg-sidebar);
@@ -658,6 +663,9 @@ textarea {
 }
 
 .tm-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
   min-height: var(--topbar-height);
   background-color: var(--color-bg-surface);
   border-bottom: 1px solid var(--color-border);
@@ -1349,6 +1357,12 @@ textarea {
 }
 
 /* Feature 004 — X-ray Management Workspace */
+.tm-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .tm-xray-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1555,4 +1569,169 @@ textarea {
   justify-content: space-between;
   gap: var(--space-2);
   flex-wrap: wrap;
+}
+
+/* Report Generation Workspace (Feature 005) */
+.tm-report-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.tm-report-readiness-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.tm-report-readiness-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  background-color: var(--color-bg-app);
+}
+
+.tm-report-readiness-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-1);
+}
+
+.tm-report-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.tm-report-main,
+.tm-report-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.tm-report-badges {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.tm-report-small {
+  font-size: 0.8125rem;
+  margin: 0.25rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.tm-report-section {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.tm-report-section h3 {
+  font-size: var(--text-base);
+  margin-bottom: var(--space-3);
+}
+
+.tm-report-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tm-report-group-block h4 {
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-1);
+}
+
+.tm-report-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.tm-report-evidence-list,
+.tm-report-checklist,
+.tm-report-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.tm-report-evidence-item {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  background-color: var(--color-bg-app);
+}
+
+.tm-report-evidence-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.tm-report-checklist-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.tm-report-history-btn {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-surface);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.tm-report-history-btn:hover {
+  border-color: var(--color-primary);
+}
+
+.tm-report-history-btn--active {
+  border-color: var(--color-primary);
+  background-color: #ecfeff;
+}
+
+.tm-report-history-btn__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 960px) {
+  .tm-report-layout,
+  .tm-report-readiness-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

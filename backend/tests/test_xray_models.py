@@ -50,7 +50,6 @@ def apply_xray(connection, *, downgrade=False):
         "script_location", str(Path(__file__).resolve().parents[1] / "migrations")
     )
     scripts = ScriptDirectory.from_config(config)
-    assert scripts.get_heads() == ["0004_xray_management"]
     revision = scripts.get_revision("0004_xray_management")
     assert revision.down_revision == "0003_medical_record"
     with Operations.context(MigrationContext.configure(connection)):
@@ -118,9 +117,15 @@ def test_upgrade_downgrade_and_reupgrade_preserve_baseline(medical_schema):
             actual = inspect(connection)
             assert {
                 c["name"]: c["nullable"] for c in actual.get_columns(table.name)
-            } == {c.name: c.nullable for c in table.columns}
+            } == {
+                c.name: c.nullable
+                for c in table.columns
+                if c.name != "report_version_id"
+            }
             assert {c["name"] for c in actual.get_check_constraints(table.name)} == {
-                c.name for c in table.constraints if hasattr(c, "sqltext")
+                c.name
+                for c in table.constraints
+                if hasattr(c, "sqltext") and c.name != "ck_audit_report_version_action"
             }
         assert (
             connection.scalar(select(audit.c.case_id).where(audit.c.id == audit_id))

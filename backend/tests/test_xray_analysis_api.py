@@ -285,7 +285,7 @@ def test_content_read_audit_failure_and_revoked_access_safety(xray, monkeypatch)
     )
     with engine.connect() as conn:
         denied_row = conn.execute(
-            select(AuditLog)
+            select(AuditLog.id)
             .where(
                 AuditLog.action == "XRAY_CONTENT_READ",
                 AuditLog.outcome == "DENIED",

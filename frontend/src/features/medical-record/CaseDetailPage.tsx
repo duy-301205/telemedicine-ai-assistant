@@ -30,9 +30,13 @@ import { CaseMembers } from './CaseMembers';
 import { DocumentUpload } from './DocumentUpload';
 import { PdfViewer } from './PdfViewer';
 import { StructuredRecordPanel } from './StructuredRecordPanel';
+import { getReportVersion, type Evidence } from '../reports/api';
+import { resolveCitationNavigation, resolveXrayNavigation } from '../reports/evidence';
+import { ReportWorkspace, type ReportNavigationContext } from '../reports/ReportWorkspace';
+import { getCurrentXrayImage, getXrayAnalysis, type XrayLabel } from '../xray/api';
 import { XrayWorkspace } from '../xray/XrayWorkspace';
 
-type CaseWorkspaceTab = 'record' | 'xray' | 'overview' | 'members';
+type CaseWorkspaceTab = 'record' | 'xray' | 'report' | 'overview' | 'members';
 
 function formatShortCaseId(id: string): string {
   return id.length <= 14 ? id : `${id.slice(0, 8)}…${id.slice(-4)}`;
@@ -40,13 +44,19 @@ function formatShortCaseId(id: string): string {
 
 export function CaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
-  const { status: authStatus, authorizedRequest } = useAuth();
+  const { status: authStatus, sessionId, authorizedRequest } = useAuth();
 
   const [caseDetail, setCaseDetail] = useState<CaseDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [accessLost, setAccessLost] = useState(false);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
+  const [activeXrayEvidence, setActiveXrayEvidence] = useState<{
+    caseId: string;
+    imageId: string;
+    attemptId: string;
+    label: XrayLabel;
+  } | null>(null);
   const [pageState, setPageState] = useState<{ caseId: string | undefined; page: number }>({
     caseId,
     page: 1,
@@ -58,11 +68,28 @@ export function CaseDetailPage() {
     caseId,
     tab: 'record',
   });
+  const mountedRef = useRef(true);
   const activeCaseIdRef = useRef<string | undefined>(caseId);
+  const activeSessionIdRef = useRef<string | null>(sessionId);
+  const navEpochRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      navEpochRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     activeCaseIdRef.current = caseId;
-  }, [caseId]);
+    activeSessionIdRef.current = sessionId;
+    navEpochRef.current += 1;
+  }, [caseId, sessionId]);
+
+  const invalidateReportNavigation = useCallback(() => {
+    navEpochRef.current += 1;
+  }, []);
 
   const currentPage = pageState.caseId === caseId ? pageState.page : 1;
   const visibleCase =
@@ -72,10 +99,14 @@ export function CaseDetailPage() {
       ? activeCitation
       : null;
 
+  const visibleXrayEvidence =
+    visibleCase && activeXrayEvidence?.caseId === visibleCase.id ? activeXrayEvidence : null;
+
   const availableTabs = useMemo<readonly TabItem<CaseWorkspaceTab>[]>(() => {
     const base: TabItem<CaseWorkspaceTab>[] = [
       { id: 'record', label: 'Hồ sơ bệnh án', icon: <IconClipboard /> },
       { id: 'xray', label: 'Ảnh X-quang', icon: <IconActivity /> },
+      { id: 'report', label: 'Báo cáo hội chẩn', icon: <IconClipboard /> },
       { id: 'overview', label: 'Tổng quan ca', icon: <IconInfo /> },
     ];
     if (visibleCase?.can_manage_access) {
@@ -89,8 +120,17 @@ export function CaseDetailPage() {
     ? requestedTab
     : 'record';
 
+  useEffect(() => {
+    if (activeTab !== 'report') {
+      navEpochRef.current += 1;
+    }
+  }, [activeTab]);
+
   const handleTabChange = useCallback(
     (nextTab: CaseWorkspaceTab) => {
+      if (nextTab !== 'report') {
+        navEpochRef.current += 1;
+      }
       setTabState({ caseId, tab: nextTab });
     },
     [caseId],
@@ -103,6 +143,7 @@ export function CaseDetailPage() {
     }
     setCaseDetail(null);
     setActiveCitation(null);
+    setActiveXrayEvidence(null);
     setPageState({ caseId: activeCaseId, page: 1 });
     setTabState({ caseId: activeCaseId, tab: 'record' });
     setAccessLost(true);
@@ -127,6 +168,100 @@ export function CaseDetailPage() {
       }
     },
     [caseId],
+  );
+
+  const handleNavigateCitationFromReport = useCallback(
+    (evidence: Evidence): string | null => {
+      const resolution = resolveCitationNavigation(evidence, visibleCase);
+      if (!resolution.ok) {
+        return resolution.reason;
+      }
+      setActiveCitation(resolution.citation);
+      setPageState({ caseId, page: resolution.citation.page });
+      setTabState({ caseId, tab: 'record' });
+      return null;
+    },
+    [caseId, visibleCase],
+  );
+
+  const handleNavigateXrayFromReport = useCallback(
+    async (evidence: Evidence, reportContext?: ReportNavigationContext): Promise<string | null> => {
+      if (!caseId || !reportContext?.reportId) {
+        return 'Không xác định được phiên bản báo cáo để đối chiếu bằng chứng.';
+      }
+      const expectedCaseId = caseId;
+      const expectedSessionId = sessionId;
+      const navEpoch = ++navEpochRef.current;
+      const isStaleNav = () =>
+        !mountedRef.current ||
+        activeCaseIdRef.current !== expectedCaseId ||
+        activeSessionIdRef.current !== expectedSessionId ||
+        navEpochRef.current !== navEpoch;
+
+      try {
+        const freshDetail = await authorizedRequest((token) =>
+          getReportVersion(token, expectedCaseId, reportContext.reportId),
+        );
+        if (isStaleNav()) {
+          return null;
+        }
+        if (
+          freshDetail.report.id !== reportContext.reportId ||
+          freshDetail.report.version !== reportContext.version
+        ) {
+          return 'Phiên bản báo cáo đã thay đổi; không thể mở bằng chứng cũ.';
+        }
+        const freshEvidence = freshDetail.report.evidence.find((item) => item.id === evidence.id);
+        if (
+          !freshEvidence ||
+          freshEvidence.kind !== 'xray' ||
+          freshEvidence.availability !== 'available' ||
+          !freshEvidence.xray ||
+          !evidence.xray ||
+          freshEvidence.xray.imageId !== evidence.xray.imageId ||
+          freshEvidence.xray.attemptId !== evidence.xray.attemptId ||
+          freshEvidence.xray.label !== evidence.xray.label
+        ) {
+          return 'Bằng chứng X-quang của phiên bản báo cáo này không còn khả dụng hoặc nguồn đã thay đổi.';
+        }
+
+        const current = await authorizedRequest((token) =>
+          getCurrentXrayImage(token, expectedCaseId),
+        );
+        if (isStaleNav()) {
+          return null;
+        }
+        const analysis = current.image
+          ? await authorizedRequest((token) =>
+              getXrayAnalysis(token, expectedCaseId, current.image!.imageId),
+            )
+          : null;
+        if (isStaleNav()) {
+          return null;
+        }
+        const resolution = resolveXrayNavigation(freshEvidence, current.image, analysis);
+        if (!resolution.ok) {
+          return resolution.reason;
+        }
+        setActiveXrayEvidence({
+          caseId: expectedCaseId,
+          imageId: resolution.imageId,
+          attemptId: resolution.attemptId,
+          label: resolution.label,
+        });
+        setTabState({ caseId: expectedCaseId, tab: 'xray' });
+        return null;
+      } catch (err: unknown) {
+        if (isStaleNav()) {
+          return null;
+        }
+        if (err instanceof ApiClientError && (err.status === 403 || err.status === 404)) {
+          handleCaseLostAccess();
+        }
+        return 'Không thể xác minh ảnh X-quang hiện tại để mở bằng chứng.';
+      }
+    },
+    [authorizedRequest, caseId, handleCaseLostAccess, sessionId],
   );
 
   const fetchCaseDetail = useCallback(
@@ -325,6 +460,20 @@ export function CaseDetailPage() {
             key={`xray-${visibleCase.id}`}
             caseId={visibleCase.id}
             onCaseLostAccess={handleCaseLostAccess}
+            requestedEvidence={visibleXrayEvidence}
+          />
+        </div>
+      )}
+
+      {activeTab === 'report' && (
+        <div role="tabpanel" id="tabpanel-report" aria-labelledby="tab-report">
+          <ReportWorkspace
+            key={`report-${visibleCase.id}`}
+            caseId={visibleCase.id}
+            onCaseLostAccess={handleCaseLostAccess}
+            onReportContextChange={invalidateReportNavigation}
+            onNavigateCitation={handleNavigateCitationFromReport}
+            onNavigateXray={handleNavigateXrayFromReport}
           />
         </div>
       )}

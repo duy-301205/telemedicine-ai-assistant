@@ -28,6 +28,11 @@ import { XrayViewer } from './XrayViewer';
 export interface XrayWorkspaceProps {
   caseId: string;
   onCaseLostAccess?: () => void;
+  requestedEvidence?: {
+    imageId: string;
+    attemptId: string;
+    label: XrayLabel;
+  } | null;
 }
 
 function formatBytes(bytes: number): string {
@@ -40,7 +45,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-export function XrayWorkspace({ caseId, onCaseLostAccess }: XrayWorkspaceProps) {
+export function XrayWorkspace({ caseId, onCaseLostAccess, requestedEvidence }: XrayWorkspaceProps) {
   const { status: authStatus, authorizedRequest } = useAuth();
 
   const [image, setImage] = useState<XrayImageMetadata | null>(null);
@@ -53,9 +58,11 @@ export function XrayWorkspace({ caseId, onCaseLostAccess }: XrayWorkspaceProps) 
   const [selectedLabel, setSelectedLabel] = useState<XrayLabel | null>(null);
   const [dialogMode, setDialogMode] = useState<'upload' | 'replace' | null>(null);
   const [trackedCaseId, setTrackedCaseId] = useState(caseId);
+  const [trackedEvidenceKey, setTrackedEvidenceKey] = useState<string | null>(null);
 
   if (trackedCaseId !== caseId) {
     setTrackedCaseId(caseId);
+    setTrackedEvidenceKey(null);
     setDialogMode(null);
     setProcessing(false);
     setLoading(true);
@@ -64,6 +71,20 @@ export function XrayWorkspace({ caseId, onCaseLostAccess }: XrayWorkspaceProps) 
     setSelectedLabel(null);
     setImage(null);
     setAnalysis(null);
+  }
+
+  const evidenceKey = requestedEvidence
+    ? `${requestedEvidence.imageId}:${requestedEvidence.attemptId}:${requestedEvidence.label}`
+    : null;
+  if (
+    evidenceKey !== null &&
+    trackedEvidenceKey !== evidenceKey &&
+    image?.imageId === requestedEvidence?.imageId &&
+    analysis?.status === 'succeeded' &&
+    requestedEvidence
+  ) {
+    setTrackedEvidenceKey(evidenceKey);
+    setSelectedLabel(requestedEvidence.label);
   }
 
   const mountedRef = useRef(true);
