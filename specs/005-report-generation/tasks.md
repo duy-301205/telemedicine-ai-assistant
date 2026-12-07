@@ -2,7 +2,7 @@
 
 **Input** [Spec](spec.md) · [Plan](plan.md) · [Data model](data-model.md) · [Research](research.md) · [OpenAPI](contracts/report-generation.openapi.json) · [Quickstart](quickstart.md)
 
-**Branch** `codex/update`. Một working tree, mỗi người thực hiện một batch tại một thời điểm. Codex chịu trách nhiệm Backend, AI, DB và API. Antigravity đóng góp generator Mock và export theo DTO đã khóa dưới review của Codex, rồi chủ trì frontend. Review độc lập do Reviewer thực hiện. Batch 1 T001–T003 đã hoàn tất. Batch 2 T004–T005 đã hoàn tất. Batch 3 T006–T007 và Batch 4 T008–T010 đã hoàn tất. Batch 5 T011–T012 và Batch 6 T013–T014 đã hoàn tất. T014 PASS, Batch 7 T015–T018 đủ điều kiện bàn giao Antigravity. Các batch sau theo thứ tự phụ thuộc. Checkbox ghi hoàn thành có bằng chứng.
+**Branch** `codex/update`. Một working tree, mỗi người thực hiện một batch tại một thời điểm. Codex chịu trách nhiệm Backend, AI, DB và API. Antigravity đóng góp generator Mock và export theo DTO đã khóa dưới review của Codex, rồi chủ trì frontend. Review độc lập do Reviewer thực hiện. Batch 1 T001–T003 đã hoàn tất. Batch 2 T004–T005 đã hoàn tất. Batch 3 T006–T007 và Batch 4 T008–T010 đã hoàn tất. Batch 5 T011–T012 và Batch 6 T013–T014 đã hoàn tất. T014 PASS, Batch 7 T015–T018 và T019 đã hoàn tất. T020 chờ Independent Review. Các batch sau theo thứ tự phụ thuộc. Checkbox ghi hoàn thành có bằng chứng.
 
 ## Phase 1 — Setup
 
@@ -48,7 +48,7 @@
 
 ## Phase 7 — Acceptance và closure
 
-- [ ] T019 **Codex** — Tích hợp test report vào required CI hiện hành tại `.github/workflows/foundation.yml`, với PostgreSQL, migration, Vitest, build và real-stack Playwright. Ghi lint/format/typecheck/build và targeted checks trên mẫu tổng hợp. **Phụ thuộc** T018. **Trace** FR-001–009, NFR-001–003, SC-001–006.
+- [X] T019 **Codex** — Tích hợp test report vào required CI hiện hành tại `.github/workflows/foundation.yml`, với PostgreSQL, migration, Vitest, build và real-stack Playwright. Ghi lint/format/typecheck/build và targeted checks trên mẫu tổng hợp. **Phụ thuộc** T018. **Trace** FR-001–009, NFR-001–003, SC-001–006.
 - [ ] T020 **Reviewer độc lập** — Review code, OpenAPI runtime, migration, gate, 002–004 regression và traceability trong `specs/005-report-generation/tasks.md`. Ghi revision và từng finding cùng verdict thực tế. **Phụ thuộc** T019. **Trace** NFR-001–003, SC-001–006.
 - [ ] T021 **Codex chủ trì, Antigravity xử lý file thuộc phạm vi mình theo lượt** — Sửa root cause theo review tại `backend/app/modules/reports/` hoặc `frontend/src/features/reports/` và file được finding chỉ rõ; rerun failed tests trước rồi affected regression. Reviewer kiểm chứng đóng finding; nếu không có finding, ghi review evidence và lý do không có remediation. Ghi trong `specs/005-report-generation/tasks.md`. **Phụ thuộc** T020. **Trace** NFR-001–003, SC-001–006.
 - [ ] T022 **Codex** — Chạy full regression và xác minh Final Required CI trong `.github/workflows/foundation.yml`; ghi job, SHA/tree, counts, fail/skip thực tế và review revision/closure vào `specs/005-report-generation/tasks.md`. Không dùng kết quả khác tree để xác nhận code mới. **Phụ thuộc** T021. **Trace** SC-001–006.
@@ -144,3 +144,22 @@ Effort ước tính **5:5** cho Codex và Antigravity, tính theo độ nặng c
 - T018 DONE — Triển khai và chạy real-stack Playwright E2E tại `frontend/e2e/report-generation.spec.ts` (cập nhật `frontend/playwright.config.ts`) trên PostgreSQL 17.9, Alembic `0006_report_audit`, FastAPI và Vite: `report-generation.spec.ts` đạt 1/1 PASS (34.8s), bao phủ đủ/thiếu nguồn, stale warning, regenerate v2, điều hướng PDF citation & X-ray ROI, lịch sử v1, tải thật JSON (`version: 1`) và PDF (`%PDF-`), mobile 390px không tràn ngang, STAFF read-only và outsider 404. Affected E2E 003/004 (`admin-onboarding.setup.ts`, `medical-record.spec.ts`, `xray-management.spec.ts`) đạt 3/3 PASS ở lượt chạy trước đó trên cùng code ứng dụng.
 - Vitest (`src/features/reports/`, `src/features/xray/workspace.test.tsx`, `src/features/medical-record/cases.test.tsx`): 5 files, 20 PASS, 0 FAIL, 0 SKIP. Typecheck (`tsc --noEmit`), ESLint, Prettier (`format:check`) và `vite build` đều PASS. OpenAPI blob `ef28400ce4c12470f3231f4edae00ca5893d5c96` giữ nguyên. Số đo Web + Mock E2E tách biệt khỏi KPI nghiên cứu MT1–MT3.
 - Bàn giao T019 cho Codex: tích hợp kiểm thử report (backend + frontend Vitest + `report-generation.spec.ts`) vào `.github/workflows/foundation.yml`.
+
+## Batch 8 — T019 CI Integration — 2026-12-07
+
+- T019 DONE. Full-stack CI hiện hành tự thu thập Report Generation. Làm rõ tên các bước backend, frontend, Playwright và dependency admin-onboarding trong foundation.yml. Giữ các lệnh chạy suite, runner, worker, retry và image pin. Hosted Final Required CI thuộc T022.
+- Baseline ứng dụng d20c353845e3dac260bc9594967e229a0d110688 / tree 2293c3133c03875d5e56d9603bd3a69fad14600e. OpenAPI blob ef28400ce4c12470f3231f4edae00ca5893d5c96.
+- Backend CI Ubuntu, Python 3.12.16, uv 0.13.6, uv lock --check, uv sync --locked, Ruff, Alembic upgrade/current --check-heads, Linux private storage preflight và full pytest với PostgreSQL. Local uv lock --check --offline PASS, Alembic head 0006_report_audit, 86 report tests collected. T014 Linux 8/8 trên phần renderer/fonts còn áp dụng vì code, lockfile và assets không đổi. ReportLab 5.1.3 và Noto Sans 2.015 TTF Regular/Bold cùng OFL và provenance nằm trong checkout.
+- Frontend CI dùng npm ci, npm run lint/format:check/typecheck/test/build. Local lint, format, typecheck và build PASS (cảnh báo kích thước chunk Vite), Vitest list phát hiện 15 test trong src/features/reports. Bằng chứng 20 targeted Vitest của Batch 7 áp dụng cho cùng code.
+- Playwright discovery theo workflow: 12 test ở backend-on, 1 test riêng khi backend-off. Project chromium gồm report-generation.spec.ts và phụ thuộc admin-onboarding. Không dùng storageState lưu sẵn: onboarding đổi mật khẩu admin trong DB mới, Report đăng nhập UI từ browser context riêng. Chạy cục bộ npm run test:e2e -- e2e/report-generation.spec.ts với dependencies mặc định: 2 PASS, 0 FAIL, 0 SKIP (onboarding rồi Report). Lượt playwright test --project=readiness --grep 'real backend stopped' với E2E_EXPECT_BACKEND_DOWN=1 đạt 1 PASS. Cài đặt hai storage roots riêng, thử hard link trước chạy; workflow tiếp tục kiểm mode 700, chạy backend-on/off riêng và dọn storage/container test.
+- Preflight Docker Desktop: image CI pinned 47f917f… thoát 127 vì libc.so.6 không có magic ELF (730A0924). Image PostgreSQL 17.9 digest 2a0d0fe… đã dùng ở T014 có magic 7F454C46 và chạy sạch, được dùng riêng cho preflight T019. CI giữ nguyên digest 47f917f…; tình trạng image trên hosted runner chờ T022. Container và storage T019 dùng dữ liệu tổng hợp riêng.
+- Kiểm YAML workflow (PyYAML BaseLoader), bash -n cho từng run block và start-ci-postgres.sh, git diff --check PASS. Đây là bằng chứng T019 local/preflight, không phải Independent Review hoặc Final Required CI.
+
+### T020 Independent Review handoff
+
+Reviewer dùng HEAD chứa T019, code Feature 005 khớp d20c353. Xem diff từ baseline trước Feature 005 f03958d, tập trung backend/report, audit/migrations, contract, frontend workspace/evidence/shared CSS, Playwright và workflow. Đối chiếu [analysis](analysis.md), G1–G6 của [quickstart](quickstart.md), bằng chứng T014/T018/T019. Các mục dưới là đích kiểm chứng độc lập.
+
+- Evidence: citation đúng document ID và nguồn lịch sử còn truy cập. X-ray đối chiếu cả imageId và attemptId trước khi mở ROI. Kiểm regression PDF/X-ray viewer 003/004 và shared CSS.
+- Frontend: cách ly response khi chuyển case, version, auth session, gồm A → B → A và v1 → v2 → v1. Kiểm cleanup blob URL, tải file thật, và đọc lại current khi mất phản hồi generate.
+- Export: xác minh trường nội dung PDF của phiên bản yêu cầu, không chỉ magic bytes; đối chiếu JSON cùng projection, Unicode, font embedding, escaping và pagination.
+- Backend: STAFF read-only và cưỡng chế tại API, grounding, fingerprint, immutable history/current pointer, quyền giao dịch generate/export, audit và unknown commit outcome.

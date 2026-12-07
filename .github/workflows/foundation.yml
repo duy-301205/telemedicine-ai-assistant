@@ -72,7 +72,7 @@ jobs:
             tests/test_private_pdf_storage.py::test_local_storage_refuses_links \
             tests/test_xray_storage.py::test_sweep_limits_names_and_never_unlinks_link \
             tests/test_xray_storage.py::test_publish_integrity_no_overwrite_and_cleanup
-      - name: Full pytest suite with PostgreSQL
+      - name: Full pytest suite with PostgreSQL, including reports and export
         working-directory: backend
         run: |
           set -euo pipefail
@@ -129,7 +129,7 @@ jobs:
           node --version
           npm --version
           npm ci
-      - name: Frontend lint, format, typecheck, Vitest and build
+      - name: Frontend lint, format, typecheck, full Vitest and build
         working-directory: frontend
         run: |
           npm run lint
@@ -199,7 +199,7 @@ jobs:
       - name: Start isolated PostgreSQL 17.9
         run: bash .github/scripts/start-ci-postgres.sh telemedicine_e2e
 
-      - name: Playwright authentication, medical records, X-ray and readiness with PostgreSQL
+      - name: Playwright authentication, medical records, X-ray, reports and readiness with PostgreSQL
         working-directory: frontend
         env:
           AUTH_ORIGIN: http://127.0.0.1:5173
@@ -307,6 +307,7 @@ jobs:
 
           unset DATABASE_URL CI_DB_PASSWORD AUTH_JWT_KEY_HEX AUTH_RATE_HMAC_KEY_HEX
           e2e_status=0
+          # Playwright includes admin-onboarding before the chromium project, including reports.
           run_e2e --grep-invert 'real backend stopped' || e2e_status=$?
           stop_backend
           check_log "$logs/backend.log"
