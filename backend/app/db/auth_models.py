@@ -179,6 +179,11 @@ class AuditLog(AuthBase):
             "'PASSWORD_CHANGED', 'PASSWORD_RESET', 'BOOTSTRAP', 'USER_CREATED', 'USER_UPDATED', "
             "'ROLE_CHANGED', 'USER_LOCKED', 'USER_UNLOCKED', 'ACCESS_DENIED', "
             "'CASE_CREATED', 'CASE_ACCESS_GRANTED', 'CASE_ACCESS_REVOKED', "
+            "'DOCTOR_REPORT_DRAFT_SAVED', 'DOCTOR_REPORT_CONFIRMED', "
+            "'DOCTOR_REPORT_EXPORTED', 'CONSULTATION_CREATED', "
+            "'CONSULTATION_LINKED', 'CONSULTATION_STARTED', "
+            "'CONSULTATION_JOIN_ALLOWED', 'CONSULTATION_JOIN_DENIED', "
+            "'CONSULTATION_OUTCOME_SAVED', 'CONSULTATION_COMPLETED', "
             "'XRAY_UPLOAD', 'XRAY_REPLACE', 'XRAY_CONTENT_READ', 'XRAY_ANALYZE', 'XRAY_RETRY', "
             "'REPORT_GENERATE', 'REPORT_REGENERATE', 'REPORT_EXPORT', 'REPORT_ACCESS_DENIED')",
             name="ck_audit_action",
@@ -190,6 +195,14 @@ class AuditLog(AuthBase):
             "report_version_id IS NULL OR action IN ('REPORT_GENERATE', 'REPORT_REGENERATE', "
             "'REPORT_EXPORT', 'REPORT_ACCESS_DENIED')",
             name="ck_audit_report_version_action",
+        ),
+        CheckConstraint(
+            "action NOT IN ('DOCTOR_REPORT_DRAFT_SAVED', 'DOCTOR_REPORT_CONFIRMED', "
+            "'DOCTOR_REPORT_EXPORTED', 'CONSULTATION_CREATED', 'CONSULTATION_LINKED', "
+            "'CONSULTATION_STARTED', 'CONSULTATION_JOIN_ALLOWED', "
+            "'CONSULTATION_JOIN_DENIED', 'CONSULTATION_OUTCOME_SAVED', "
+            "'CONSULTATION_COMPLETED') OR case_id IS NOT NULL",
+            name="ck_audit_consultation_case_action",
         ),
         Index("ix_audit_logs_time", text("occurred_at DESC"), text("id DESC")),
     )
