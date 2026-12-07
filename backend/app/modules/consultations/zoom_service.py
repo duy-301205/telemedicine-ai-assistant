@@ -21,14 +21,19 @@ from app.modules.audit.service import write_audit
 from app.modules.authorization.dependencies import RequestAuthorization, Role
 from app.modules.cases.authorization import authorized_case_mutation
 from app.modules.consultations.authorization import authorized_consultation_mutation
+from app.modules.consultations.mock_zoom_adapter import MockZoomAdapter
 from app.modules.consultations.schemas import (
     ZoomHostAuthorizationStart,
     ZoomHostJoin,
     ZoomLinkJoin,
     ZoomParticipantJoin,
 )
-from app.modules.consultations.zoom_adapter import ZoomZak
-from app.modules.consultations.zoom_oauth import ZoomAdapter, callback_uri
+from app.modules.consultations.zoom_adapter import ZoomAdapterProtocol, ZoomZak
+from app.modules.consultations.zoom_oauth import (
+    ZoomAdapter,
+    callback_uri,
+    zoom_adapter_mode,
+)
 
 _MEETINGS = ConsultationMeeting.__table__
 
@@ -119,7 +124,15 @@ _lock = Lock()
 _pending: dict[str, PendingConsent] = {}
 _grants: dict[tuple, ZoomZak] = {}
 COOKIE = "zoom_callback"
-adapter = ZoomAdapter()
+adapter: ZoomAdapterProtocol | None = None
+
+
+def _adapter() -> ZoomAdapterProtocol:
+    if adapter is not None:
+        return adapter
+    if zoom_adapter_mode() == "mock":
+        return MockZoomAdapter()
+    return ZoomAdapter()
 
 
 def _prune(now):
@@ -180,7 +193,7 @@ def begin(auth, request, case_id, consultation_id):
             consent=True,
         )
     uri = callback_uri()
-    url = adapter.authorization_url(state=state, redirect_uri=uri)
+    url = _adapter().authorization_url(state=state, redirect_uri=uri)
     expires = now + timedelta(minutes=5)
     with _lock:
         _prune(now)
@@ -228,7 +241,8 @@ def complete_callback(state, cookie, code, error):
             return pending.case_id
         if not code:
             raise HTTPException(400, "ZOOM_OAUTH_INVALID")
-        token = adapter.exchange_authorization_code(
+        active_adapter = _adapter()
+        token = active_adapter.exchange_authorization_code(
             code=SecretStr(code),
             redirect_uri=pending.redirect_uri,
         )
@@ -237,10 +251,10 @@ def complete_callback(state, cookie, code, error):
             "user:read:zak",
         }.issubset(token.scopes):
             raise HTTPException(403, "ACCESS_DENIED")
-        identity = adapter.get_identity(access_token=token.access_token)
+        identity = active_adapter.get_identity(access_token=token.access_token)
         if (identity.account_id, identity.user_id) != pending.binding[-2:]:
             raise HTTPException(403, "ACCESS_DENIED")
-        grant = adapter.get_zak(access_token=token.access_token)
+        grant = active_adapter.get_zak(access_token=token.access_token)
         with _recheck(pending) as binding, _lock:
             now = datetime.now(UTC)
             _prune(now)
@@ -268,10 +282,11 @@ def issue_join(auth, request, case_id, consultation_id, payload):
         )
         number = room["meetingNumber"]
         now = datetime.now(UTC)
+        active_adapter = _adapter()
         if payload.mode == "LINK":
             result = ZoomLinkJoin(
                 mode="LINK",
-                url=adapter.meeting_link(
+                url=active_adapter.meeting_link(
                     meeting_number=number,
                     passcode=SecretStr(room["passcode"]),
                 ),
@@ -284,13 +299,13 @@ def issue_join(auth, request, case_id, consultation_id, payload):
                     zak = _grants.get(binding)
                 if zak is None:
                     raise HTTPException(409, "ZOOM_HOST_AUTH_REQUIRED")
-                signed = adapter.sign_host_meeting_sdk(
+                signed = active_adapter.sign_host_meeting_sdk(
                     meeting_number=number,
                     zak=zak.value,
                     expires_at=expires,
                 )
             else:
-                signed = adapter.sign_participant_meeting_sdk(
+                signed = active_adapter.sign_participant_meeting_sdk(
                     meeting_number=number,
                     expires_at=expires,
                 )

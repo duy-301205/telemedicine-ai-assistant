@@ -97,7 +97,13 @@
 
 **Independent Test**: Chạy `pytest` với Mock Zoom adapter trên toàn bộ kịch bản OAuth/ZAK/join/fallback.
 
-- [ ] T011 [US2] **Antigravity** — Triển khai `MockZoomAdapter` (`backend/app/modules/consultations/mock_zoom_adapter.py`) theo `ZoomAdapterProtocol` của `T002` và viết test suite (`backend/tests/test_zoom_adapter_and_oauth.py`) kiểm chứng: OAuth state dùng 1 lần, callback cookie/session binding, `GET /users/me` user/account mismatch bị từ chối, `consultation_meetings.binding_revision` đổi làm mất hiệu lực grant, thu hồi quyền giữa các bước, host ZAK expiry trả `ZOOM_HOST_AUTH_REQUIRED`, participant role 0 không bao giờ nhận ZAK, redaction query/log không rò secret/ZAK/passcode, và network I/O nằm ngoài DB lock. **Phụ thuộc** T010 và T002. **Trace** FR-005–006, NFR-001–004, SC-002–003, A2.2–A2.4, Quickstart Checkpoint OAuth #2.
+- [x] T011 [US2] **Antigravity** — Triển khai `MockZoomAdapter` (`backend/app/modules/consultations/mock_zoom_adapter.py`) theo `ZoomAdapterProtocol` của `T002` và viết test suite (`backend/tests/test_zoom_adapter_and_oauth.py`) kiểm chứng: OAuth state dùng 1 lần, callback cookie/session binding, `GET /users/me` user/account mismatch bị từ chối, `consultation_meetings.binding_revision` đổi làm mất hiệu lực grant, thu hồi quyền giữa các bước, host ZAK expiry trả `ZOOM_HOST_AUTH_REQUIRED`, participant role 0 không bao giờ nhận ZAK, redaction query/log không rò secret/ZAK/passcode, và network I/O nằm ngoài DB lock. **Phụ thuộc** T010 và T002. **Trace** FR-005–006, NFR-001–004, SC-002–003, A2.2–A2.4, Quickstart Checkpoint OAuth #2.
+
+**Acceptance evidence — Batch 5 (T011)**:
+- PostgreSQL `17.9` ARM64 (`aarch64`), container cô lập `telemedicine-t011-pg` từ pinned OCI index `sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641` (đã dọn sau kiểm thử), Alembic `0006_report_audit` + schema `0007` qua fixture.
+- Targeted T011 + affected T010/contract suite (`test_zoom_adapter_and_oauth.py`, `test_consultation_api.py`, `test_consultation_lifecycle.py`, `test_consultation_contract.py`): **38 passed, 0 failed, 0 skipped, 0 errors** (273.85s).
+- Ruff `check .` (`All checks passed!`), `ruff format --check .` (`149 files already formatted`) và `git diff --check`: PASS.
+- Chưa xác nhận `T021` (Live Confidential HTTPS OAuth + Zoom identity binding) và `T022` (Live Zoom acceptance + mobile fallback); bàn giao **Codex** thực hiện **Backend Completion Gate `T012`**.
 
 ---
 

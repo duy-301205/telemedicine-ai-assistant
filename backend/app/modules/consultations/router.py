@@ -1,5 +1,6 @@
 """HTTP routes for draft and confirmed doctor reports."""
 
+import os
 from typing import Annotated
 from uuid import UUID
 
@@ -28,7 +29,7 @@ from app.modules.consultations.schemas import (
     ZoomHostAuthorizationStart,
     ZoomJoinConfig,
 )
-from app.modules.consultations.zoom_oauth import CALLBACK_PATH
+from app.modules.consultations.zoom_oauth import CALLBACK_PATH, zoom_adapter_mode
 from app.modules.reports.schemas import ExportFormat
 
 router = APIRouter(prefix="/api/medical-record/cases/{caseId}/doctor-reports")
@@ -55,6 +56,13 @@ def issue_join(
     return zoom_service.issue_join(auth, request, caseId, consultationId, payload)
 
 
+def _secure_zoom_cookie() -> bool:
+    return not (
+        zoom_adapter_mode() == "mock"
+        and os.environ.get("AUTH_ALLOW_HTTP_LOOPBACK") == "1"
+    )
+
+
 @consultation_router.post(
     "/{consultationId}/zoom-authorization",
     operation_id="beginConsultationZoomAuthorization",
@@ -76,7 +84,7 @@ def begin_zoom(
         cookie,
         path=CALLBACK_PATH,
         max_age=300,
-        secure=True,
+        secure=_secure_zoom_cookie(),
         httponly=True,
         samesite="lax",
     )
@@ -136,7 +144,7 @@ def zoom_callback(request: Request) -> RedirectResponse:
     response.delete_cookie(
         zoom_service.COOKIE,
         path=CALLBACK_PATH,
-        secure=True,
+        secure=_secure_zoom_cookie(),
         httponly=True,
         samesite="lax",
     )

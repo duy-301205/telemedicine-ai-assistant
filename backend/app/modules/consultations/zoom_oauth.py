@@ -21,12 +21,28 @@ from app.modules.consultations.zoom_adapter import (
 CALLBACK_PATH = "/api/medical-record/consultations/zoom-oauth/callback"
 
 
+def zoom_adapter_mode() -> str:
+    mode = os.environ.get("ZOOM_ADAPTER_MODE", "live").strip().lower()
+    if mode in {"live", "mock"}:
+        return mode
+    raise HTTPException(503, "SERVICE_UNAVAILABLE")
+
+
 def callback_uri():
+    mode = zoom_adapter_mode()
     value = os.environ.get("ZOOM_OAUTH_REDIRECT_URI", "")
+    allow_loopback_http = (
+        mode == "mock" and os.environ.get("AUTH_ALLOW_HTTP_LOOPBACK") == "1"
+    )
     try:
         url = urlsplit(value)
+        scheme_ok = url.scheme == "https" or (
+            allow_loopback_http
+            and url.scheme == "http"
+            and url.hostname in {"127.0.0.1", "localhost"}
+        )
         if (
-            url.scheme == "https"
+            scheme_ok
             and url.hostname
             and not url.username
             and url.password is None
