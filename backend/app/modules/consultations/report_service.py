@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection
@@ -23,9 +24,15 @@ from app.modules.authorization.dependencies import (
     RequestAuthorization,
     Role,
 )
+from app.modules.cases.authorization import authorized_case_mutation
 from app.modules.consultations.authorization import (
     authorized_consultation_mutation,
     require_consultation_read,
+    require_doctor_case,
+)
+from app.modules.consultations.export import (
+    DEFAULT_CONFIRMED_REPORT_RENDERER,
+    ConfirmedReportExportProjection,
 )
 from app.modules.consultations.idempotency import (
     canonical_request_digest,
@@ -43,8 +50,9 @@ from app.modules.consultations.schemas import (
     EffectiveStatement,
     SourceState,
 )
+from app.modules.reports.export import ReportExportError
 from app.modules.reports.generator import DEFAULT_REPORT_GENERATOR
-from app.modules.reports.schemas import ReportContent, SourceSnapshot
+from app.modules.reports.schemas import ExportFormat, ReportContent, SourceSnapshot
 from app.modules.reports.sources import (
     project_sources,
     source_fingerprint,
@@ -598,4 +606,71 @@ def get_confirmed(
     return detail
 
 
-__all__ = ["confirm", "get_confirmed", "history", "save_draft", "workspace"]
+def _export_projection(
+    connection: Connection, case_id: UUID, confirmed_report_id: UUID
+) -> ConfirmedReportExportProjection:
+    row = _confirmed_row(connection, case_id, confirmed_report_id)
+    current_id = _confirmed_current_id(connection, case_id)
+    detail = _detail(row, current_id, connection, case_id)
+    snapshot = row["content_snapshot"]
+    generator_meta = snapshot.get("generator") or {}
+    return ConfirmedReportExportProjection(
+        caseId=case_id,
+        detail=detail,
+        generatorId=generator_meta.get("id"),
+        generatorVersion=generator_meta.get("version"),
+        sourceFingerprint=snapshot.get("sourceFingerprint"),
+    )
+
+
+def export_confirmed(
+    auth: RequestAuthorization,
+    case_id: UUID,
+    confirmed_report_id: UUID,
+    format: ExportFormat,
+) -> bytes:
+    """Render outside DB locks and release bytes only after re-checking access and audit."""
+    try:
+        with auth.service.engine.connect().execution_options(
+            isolation_level="REPEATABLE READ"
+        ) as connection:
+            require_doctor_case(auth, connection, case_id)
+            projection = _export_projection(connection, case_id, confirmed_report_id)
+        try:
+            data = DEFAULT_CONFIRMED_REPORT_RENDERER.render(projection, format)
+        except (ReportExportError, ValidationError):
+            _http(503, "DOCTOR_REPORT_EXPORT_FAILED")
+
+        with authorized_case_mutation(auth, case_id) as (mutation, _):
+            if mutation.actor.role is not Role.DOCTOR:
+                _http(403, "ACCESS_DENIED")
+            connection = mutation.connection
+            if (
+                _export_projection(connection, case_id, confirmed_report_id)
+                != projection
+            ):
+                _http(409, "DOCTOR_REPORT_EXPORT_CHANGED")
+            write_audit(
+                connection,
+                action="DOCTOR_REPORT_EXPORTED",
+                outcome="SUCCESS",
+                occurred_at=auth.service.clock(),
+                actor_user_id=mutation.actor.user_id,
+                case_id=case_id,
+            )
+            auth.record_mutation_activity(mutation)
+        return data
+    except HTTPException:
+        raise
+    except (AuditWriteError, SQLAlchemyError):
+        _http(503, "SERVICE_UNAVAILABLE")
+
+
+__all__ = [
+    "confirm",
+    "export_confirmed",
+    "get_confirmed",
+    "history",
+    "save_draft",
+    "workspace",
+]

@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Query, Request
+from fastapi import APIRouter, Header, Query, Request, Response
 
 from app.modules.authentication.router import RequestAuth, _errors
 from app.modules.consultations import report_service
@@ -15,6 +15,7 @@ from app.modules.consultations.schemas import (
     Draft,
     DraftWrite,
 )
+from app.modules.reports.schemas import ExportFormat
 
 router = APIRouter(prefix="/api/medical-record/cases/{caseId}/doctor-reports")
 _READ_ERRORS = _errors(401, 403, 404, 422, 503)
@@ -90,6 +91,46 @@ def get_confirmed(
     caseId: UUID, confirmedReportId: UUID, auth: RequestAuth
 ) -> ConfirmedDetail:
     return report_service.get_confirmed(auth, caseId, confirmedReportId)
+
+
+@router.get(
+    "/confirmed/{confirmedReportId}/export/{format}",
+    operation_id="exportConfirmedDoctorReport",
+    response_class=Response,
+    responses={
+        200: {
+            "headers": {
+                "Cache-Control": {"required": True, "schema": {"type": "string"}},
+                "Content-Disposition": {
+                    "required": True,
+                    "schema": {"type": "string"},
+                },
+            },
+            "content": {
+                "application/pdf": {"schema": {"type": "string", "format": "binary"}},
+                "application/json": {
+                    "schema": {"$ref": "#/components/schemas/ConfirmedDetail"}
+                },
+            },
+        },
+        **_errors(401, 403, 404, 409, 422, 503),
+    },
+)
+def export_confirmed(
+    caseId: UUID,
+    confirmedReportId: UUID,
+    format: ExportFormat,
+    auth: RequestAuth,
+) -> Response:
+    data = report_service.export_confirmed(auth, caseId, confirmedReportId, format)
+    return Response(
+        content=data,
+        media_type="application/pdf" if format == "pdf" else "application/json",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="doctor-report-{confirmedReportId}.{format}"',
+        },
+    )
 
 
 __all__ = ["router"]
