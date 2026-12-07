@@ -2,7 +2,7 @@
 
 **Input** [Spec](spec.md) · [Plan](plan.md) · [Data model](data-model.md) · [Research](research.md) · [OpenAPI](contracts/report-generation.openapi.json) · [Quickstart](quickstart.md)
 
-**Branch** `codex/update`. Một working tree, mỗi người thực hiện một batch tại một thời điểm. Codex chịu trách nhiệm Backend, AI, DB và API. Antigravity đóng góp generator Mock và export theo DTO đã khóa dưới review của Codex, rồi chủ trì frontend. Review độc lập do Reviewer thực hiện. Batch 1 T001–T003 đã hoàn tất. Batch 2 T004–T005 đã hoàn tất. Batch 3 T006–T007 và Batch 4 T008–T010 đã hoàn tất. Batch 5 T011–T012 và Batch 6 T013–T014 đã hoàn tất. T014 PASS, Batch 7 T015–T018 và T019 đã hoàn tất. T020/T021 hoàn tất với verdict GO. T022 PASS, T023 chờ xác nhận nghiệm thu G1–G6. PR #23 đã merge. Các batch sau theo thứ tự phụ thuộc. Checkbox ghi hoàn thành có bằng chứng.
+**Branch** `codex/update`. Một working tree, mỗi người thực hiện một batch tại một thời điểm. Codex chịu trách nhiệm Backend, AI, DB và API. Antigravity đóng góp generator Mock và export theo DTO đã khóa dưới review của Codex, rồi chủ trì frontend. Review độc lập do Reviewer thực hiện. Batch 1 T001–T003 đã hoàn tất. Batch 2 T004–T005 đã hoàn tất. Batch 3 T006–T007 và Batch 4 T008–T010 đã hoàn tất. Batch 5 T011–T012 và Batch 6 T013–T014 đã hoàn tất. T014 PASS, Batch 7 T015–T018 và T019 đã hoàn tất. T020/T021 hoàn tất với verdict GO. T022 PASS, T023/T024 DONE. PR #23 đã merge. Các batch sau theo thứ tự phụ thuộc. Checkbox ghi hoàn thành có bằng chứng.
 
 ## Phase 1 — Setup
 
@@ -52,8 +52,8 @@
 - [X] T020 **Reviewer độc lập** — Review code, OpenAPI runtime, migration, gate, 002–004 regression và traceability trong `specs/005-report-generation/tasks.md`. Ghi revision và từng finding cùng verdict thực tế. **Phụ thuộc** T019. **Trace** NFR-001–003, SC-001–006.
 - [X] T021 **Codex chủ trì, Antigravity xử lý file thuộc phạm vi mình theo lượt** — Sửa root cause theo review tại `backend/app/modules/reports/` hoặc `frontend/src/features/reports/` và file được finding chỉ rõ; rerun failed tests trước rồi affected regression. Reviewer kiểm chứng đóng finding; nếu không có finding, ghi review evidence và lý do không có remediation. Ghi trong `specs/005-report-generation/tasks.md`. **Phụ thuộc** T020. **Trace** NFR-001–003, SC-001–006.
 - [X] T022 **Codex** — Chạy full regression và xác minh Final Required CI trong `.github/workflows/foundation.yml`; ghi job, SHA/tree, counts, fail/skip thực tế và review revision/closure vào `specs/005-report-generation/tasks.md`. Không dùng kết quả khác tree để xác nhận code mới. **Phụ thuộc** T021. **Trace** SC-001–006.
-- [ ] T023 **Người dùng** — Nghiệm thu Web + Mock trên revision đã đạt CI theo `specs/005-report-generation/quickstart.md` G1–G6. Lưu xác nhận và hình thức bằng chứng trong `specs/005-report-generation/tasks.md`, phân biệt automated evidence, manual verification và KPI. **Phụ thuộc** T022. **Trace** SC-001–006.
-- [ ] T024 **Codex** — Chuẩn bị closure/PR evidence và cập nhật `PROJECT.md`, `specs/005-report-generation/tasks.md`. Đối chiếu spec/code/contract, revision/tree, review/CI và xác nhận T023. Quyền push/merge theo người dùng. **Phụ thuộc** T023. **Trace** SC-001–006.
+- [X] T023 **Người dùng** — Nghiệm thu Web + Mock trên revision đã đạt CI theo `specs/005-report-generation/quickstart.md` G1–G6. Lưu xác nhận và hình thức bằng chứng trong `specs/005-report-generation/tasks.md`, phân biệt automated evidence, manual verification và KPI. **Phụ thuộc** T022. **Trace** SC-001–006.
+- [X] T024 **Codex** — Chuẩn bị closure/PR evidence và cập nhật `PROJECT.md`, `specs/005-report-generation/tasks.md`. Đối chiếu spec/code/contract, revision/tree, review/CI và xác nhận T023. Quyền push/merge theo người dùng. **Phụ thuộc** T023. **Trace** SC-001–006.
 
 ## Dependencies & Execution Order
 
@@ -190,9 +190,10 @@ Reviewer dùng HEAD chứa T019, code Feature 005 khớp d20c353. Xem diff từ 
 - [Frontend 146488864256](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/47777710816/job/146488864256) 106 PASS trong 15 file, 0 FAIL, 0 SKIP. npm ci, ESLint, Prettier, typecheck và build đạt. Vite cảnh báo chunk size.
 - [Playwright 146488863789](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/47777710816/job/146488863789) 13 PASS, 0 FAIL, 0 SKIP. 12 backend-on gồm onboarding và Report E2E, 1 readiness backend-off. Private storage mode 700, hard links và cleanup đạt trên hosted Linux.
 - Tổng 896 PASS (777 + 106 + 13), không cộng thêm Linux private-storage step trùng. GitHub REST trả Branch not protected và không có ruleset hiệu lực cho main, ba job là gate theo policy dự án.
-- Evidence cục bộ này chỉ đổi PROJECT.md và tasks.md sau CI. Revision nghiệm thu T023 là PR head 72251c6 / tree 82ff49d…; commit bằng chứng cục bộ chưa được run này kiểm thử trực tiếp. T023/T024 vẫn mở. Nghiệm thu Web + Mock theo quickstart G1–G6; KPI MT1–MT3 cần đánh giá nghiên cứu riêng.
+- Evidence cục bộ này chỉ đổi PROJECT.md và tasks.md sau CI. Revision nghiệm thu T023 là PR head 72251c6 / tree 82ff49d…; commit bằng chứng cục bộ chưa được run này kiểm thử trực tiếp. T023/T024 chưa đóng tại thời điểm ghi bằng chứng CI. Nghiệm thu Web + Mock theo quickstart G1–G6; KPI MT1–MT3 cần đánh giá nghiên cứu riêng.
 
 ### Xác minh merge Feature 005 — 2026-12-07
 
 - GitHub ghi nhận PR #23 MERGED tại 9a22f94dc2bfecb31eda36a935d275c05b789d9d lúc 15:21 UTC+7. Hai parent là dcfcf07d76ab280b1e5f93dd1e761ce987d82cc3 và 72251c6298fe307d36bc6408aa25e43c80f9767a. Tree 82ff49d1e6fd810029c7ba6b55de4ccf8ce154c9 trùng tree Required CI. Bằng chứng cục bộ tại 421b55a được giữ riêng.
-- Review GO, F-005-01/F-005-02 CLOSED và T022 PASS theo hồ sơ trên. Người dùng đã duyệt và thông báo hoàn tất merge. Chưa có xác nhận riêng về nghiệm thu G1–G6 hoặc hình thức bằng chứng được chấp thuận. T023 còn mở, T024 đã đối chiếu revision/CI/review và còn chờ T023. Không chạy lại regression để xác nhận merge. KPI nghiên cứu chưa được đánh giá.
+- T023 DONE — Người dùng xác nhận nghiệm thu Web + Mock theo bằng chứng tự động G1–G6, Required CI 47777710816 và Independent Review GO trên 72251c6298fe307d36bc6408aa25e43c80f9767a. F-005-01/F-005-02 CLOSED. Phạm vi xác nhận là automated evidence. Kiểm thử thủ công và KPI nghiên cứu chưa được xác nhận.
+- T024 DONE — Đối chiếu spec/code/contract với revision và tree đã nghiệm thu, CI checkout a08c29c7ad07f5a54110d2abce86165c2e48b42e và merge nêu trên. PROJECT.md ghi COMPLETE. Giữ commit bằng chứng 421b55a. Phiên closure cập nhật tài liệu dựa trên kết quả đã có.
