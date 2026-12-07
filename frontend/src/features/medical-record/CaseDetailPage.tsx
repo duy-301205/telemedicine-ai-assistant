@@ -30,9 +30,9 @@ import { CaseMembers } from './CaseMembers';
 import { DocumentUpload } from './DocumentUpload';
 import { PdfViewer } from './PdfViewer';
 import { StructuredRecordPanel } from './StructuredRecordPanel';
-import type { Evidence } from '../reports/api';
+import { getReportVersion, type Evidence } from '../reports/api';
 import { resolveCitationNavigation, resolveXrayNavigation } from '../reports/evidence';
-import { ReportWorkspace } from '../reports/ReportWorkspace';
+import { ReportWorkspace, type ReportNavigationContext } from '../reports/ReportWorkspace';
 import { getCurrentXrayImage, getXrayAnalysis, type XrayLabel } from '../xray/api';
 import { XrayWorkspace } from '../xray/XrayWorkspace';
 
@@ -44,7 +44,7 @@ function formatShortCaseId(id: string): string {
 
 export function CaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
-  const { status: authStatus, authorizedRequest } = useAuth();
+  const { status: authStatus, sessionId, authorizedRequest } = useAuth();
 
   const [caseDetail, setCaseDetail] = useState<CaseDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,10 +69,14 @@ export function CaseDetailPage() {
     tab: 'record',
   });
   const activeCaseIdRef = useRef<string | undefined>(caseId);
+  const activeSessionIdRef = useRef<string | null>(sessionId);
+  const navEpochRef = useRef(0);
 
   useEffect(() => {
     activeCaseIdRef.current = caseId;
-  }, [caseId]);
+    activeSessionIdRef.current = sessionId;
+    navEpochRef.current += 1;
+  }, [caseId, sessionId]);
 
   const currentPage = pageState.caseId === caseId ? pageState.page : 1;
   const visibleCase =
@@ -159,43 +163,82 @@ export function CaseDetailPage() {
   );
 
   const handleNavigateXrayFromReport = useCallback(
-    async (evidence: Evidence): Promise<string | null> => {
-      if (!caseId) {
-        return 'Mã ca bệnh không hợp lệ.';
+    async (evidence: Evidence, reportContext?: ReportNavigationContext): Promise<string | null> => {
+      if (!caseId || !reportContext?.reportId) {
+        return 'Không xác định được phiên bản báo cáo để đối chiếu bằng chứng.';
       }
+      const expectedCaseId = caseId;
+      const expectedSessionId = sessionId;
+      const navEpoch = ++navEpochRef.current;
+      const isStaleNav = () =>
+        activeCaseIdRef.current !== expectedCaseId ||
+        activeSessionIdRef.current !== expectedSessionId ||
+        navEpochRef.current !== navEpoch;
+
       try {
-        const current = await authorizedRequest((token) => getCurrentXrayImage(token, caseId));
-        if (activeCaseIdRef.current !== caseId) {
+        const freshDetail = await authorizedRequest((token) =>
+          getReportVersion(token, expectedCaseId, reportContext.reportId),
+        );
+        if (isStaleNav()) {
+          return null;
+        }
+        if (
+          freshDetail.report.id !== reportContext.reportId ||
+          freshDetail.report.version !== reportContext.version
+        ) {
+          return 'Phiên bản báo cáo đã thay đổi; không thể mở bằng chứng cũ.';
+        }
+        const freshEvidence = freshDetail.report.evidence.find((item) => item.id === evidence.id);
+        if (
+          !freshEvidence ||
+          freshEvidence.kind !== 'xray' ||
+          freshEvidence.availability !== 'available' ||
+          !freshEvidence.xray ||
+          !evidence.xray ||
+          freshEvidence.xray.imageId !== evidence.xray.imageId ||
+          freshEvidence.xray.attemptId !== evidence.xray.attemptId ||
+          freshEvidence.xray.label !== evidence.xray.label
+        ) {
+          return 'Bằng chứng X-quang của phiên bản báo cáo này không còn khả dụng hoặc nguồn đã thay đổi.';
+        }
+
+        const current = await authorizedRequest((token) =>
+          getCurrentXrayImage(token, expectedCaseId),
+        );
+        if (isStaleNav()) {
           return null;
         }
         const analysis = current.image
           ? await authorizedRequest((token) =>
-              getXrayAnalysis(token, caseId, current.image!.imageId),
+              getXrayAnalysis(token, expectedCaseId, current.image!.imageId),
             )
           : null;
-        if (activeCaseIdRef.current !== caseId) {
+        if (isStaleNav()) {
           return null;
         }
-        const resolution = resolveXrayNavigation(evidence, current.image, analysis);
+        const resolution = resolveXrayNavigation(freshEvidence, current.image, analysis);
         if (!resolution.ok) {
           return resolution.reason;
         }
         setActiveXrayEvidence({
-          caseId,
+          caseId: expectedCaseId,
           imageId: resolution.imageId,
           attemptId: resolution.attemptId,
           label: resolution.label,
         });
-        setTabState({ caseId, tab: 'xray' });
+        setTabState({ caseId: expectedCaseId, tab: 'xray' });
         return null;
       } catch (err: unknown) {
+        if (isStaleNav()) {
+          return null;
+        }
         if (err instanceof ApiClientError && (err.status === 403 || err.status === 404)) {
           handleCaseLostAccess();
         }
         return 'Không thể xác minh ảnh X-quang hiện tại để mở bằng chứng.';
       }
     },
-    [authorizedRequest, caseId, handleCaseLostAccess],
+    [authorizedRequest, caseId, handleCaseLostAccess, sessionId],
   );
 
   const fetchCaseDetail = useCallback(

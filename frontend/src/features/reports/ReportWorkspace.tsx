@@ -31,11 +31,22 @@ import {
 } from './api';
 import { canNavigateEvidence } from './evidence';
 
+export interface ReportNavigationContext {
+  reportId: string;
+  version: number;
+}
+
 export interface ReportWorkspaceProps {
   caseId: string;
   onCaseLostAccess?: () => void;
-  onNavigateCitation?: (evidence: Evidence) => Promise<string | null> | string | null | void;
-  onNavigateXray?: (evidence: Evidence) => Promise<string | null> | string | null | void;
+  onNavigateCitation?: (
+    evidence: Evidence,
+    context?: ReportNavigationContext,
+  ) => Promise<string | null> | string | null | void;
+  onNavigateXray?: (
+    evidence: Evidence,
+    context?: ReportNavigationContext,
+  ) => Promise<string | null> | string | null | void;
 }
 
 const SOURCE_STATE_LABELS: Record<SourceState, { label: string; variant: BadgeVariant }> = {
@@ -112,9 +123,11 @@ export function ReportWorkspace({
 
   const mountedRef = useRef(true);
   const epochRef = useRef(0);
+  const historyEpochRef = useRef(0);
   const activeContextRef = useRef(contextKey);
   const abortControllerRef = useRef<AbortController | null>(null);
   const generateInFlightRef = useRef(false);
+  const loadMoreInFlightRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -126,6 +139,8 @@ export function ReportWorkspace({
 
   useEffect(() => {
     activeContextRef.current = contextKey;
+    historyEpochRef.current += 1;
+    loadMoreInFlightRef.current = false;
   }, [contextKey]);
 
   const isStaleContext = useCallback((expectedContext: string, expectedEpoch?: number) => {
@@ -175,6 +190,9 @@ export function ReportWorkspace({
           return;
         }
         setWorkspace(ws);
+        historyEpochRef.current += 1;
+        loadMoreInFlightRef.current = false;
+        setLoadingMoreHistory(false);
         setHistoryItems(hist.items);
         setNextBeforeVersion(hist.nextBeforeVersion);
 
@@ -262,17 +280,19 @@ export function ReportWorkspace({
   );
 
   const handleLoadMoreHistory = useCallback(async () => {
-    if (nextBeforeVersion === null || loadingMoreHistory) {
+    if (nextBeforeVersion === null || loadMoreInFlightRef.current) {
       return;
     }
     const expectedContext = contextKey;
+    const expectedHistoryEpoch = historyEpochRef.current;
     const cursor = nextBeforeVersion;
+    loadMoreInFlightRef.current = true;
     setLoadingMoreHistory(true);
     try {
       const page = await authorizedRequest((token) =>
         listReportHistory(token, caseId, { beforeVersion: cursor, limit: 10 }),
       );
-      if (isStaleContext(expectedContext)) {
+      if (isStaleContext(expectedContext) || historyEpochRef.current !== expectedHistoryEpoch) {
         return;
       }
       setHistoryItems((prev) => {
@@ -281,22 +301,16 @@ export function ReportWorkspace({
       });
       setNextBeforeVersion(page.nextBeforeVersion);
     } catch (err: unknown) {
-      if (!isStaleContext(expectedContext)) {
+      if (!isStaleContext(expectedContext) && historyEpochRef.current === expectedHistoryEpoch) {
         setActionError(formatReportError(err));
       }
     } finally {
-      if (!isStaleContext(expectedContext)) {
+      if (!isStaleContext(expectedContext) && historyEpochRef.current === expectedHistoryEpoch) {
+        loadMoreInFlightRef.current = false;
         setLoadingMoreHistory(false);
       }
     }
-  }, [
-    authorizedRequest,
-    caseId,
-    contextKey,
-    isStaleContext,
-    loadingMoreHistory,
-    nextBeforeVersion,
-  ]);
+  }, [authorizedRequest, caseId, contextKey, isStaleContext, nextBeforeVersion]);
 
   const handleGenerate = useCallback(async () => {
     if (!isDoctor || !workspace?.readiness.canGenerate || generateInFlightRef.current) {
@@ -334,6 +348,9 @@ export function ReportWorkspace({
         return;
       }
       setWorkspace(ws);
+      historyEpochRef.current += 1;
+      loadMoreInFlightRef.current = false;
+      setLoadingMoreHistory(false);
       setHistoryItems(hist.items);
       setNextBeforeVersion(hist.nextBeforeVersion);
       setActionNotice(`Đã cập nhật báo cáo sơ bộ phiên bản v${generated.report.version}.`);
@@ -363,6 +380,9 @@ export function ReportWorkspace({
             return;
           }
           setWorkspace(ws);
+          historyEpochRef.current += 1;
+          loadMoreInFlightRef.current = false;
+          setLoadingMoreHistory(false);
           setHistoryItems(hist.items);
           setNextBeforeVersion(hist.nextBeforeVersion);
           if (ws.current) {
@@ -465,17 +485,28 @@ export function ReportWorkspace({
 
   const handleEvidenceClick = useCallback(
     async (ev: Evidence) => {
-      if (!canNavigateEvidence(ev)) {
+      if (!canNavigateEvidence(ev) || !detail) {
         return;
       }
+      const expectedContext = contextKey;
+      const expectedEpoch = epochRef.current;
+      const navContext: ReportNavigationContext = {
+        reportId: detail.report.id,
+        version: detail.report.version,
+      };
       setNavError(null);
       const errMessage =
-        ev.kind === 'citation' ? await onNavigateCitation?.(ev) : await onNavigateXray?.(ev);
+        ev.kind === 'citation'
+          ? await onNavigateCitation?.(ev, navContext)
+          : await onNavigateXray?.(ev, navContext);
+      if (isStaleContext(expectedContext, expectedEpoch)) {
+        return;
+      }
       if (typeof errMessage === 'string' && errMessage.length > 0) {
         setNavError(errMessage);
       }
     },
-    [onNavigateCitation, onNavigateXray],
+    [contextKey, detail, isStaleContext, onNavigateCitation, onNavigateXray],
   );
 
   const groupedStatements = useMemo(() => {

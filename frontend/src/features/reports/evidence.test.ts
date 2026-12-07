@@ -98,4 +98,24 @@ describe('Feature 005 Evidence navigation helpers', () => {
     );
     expect(unavailable.ok).toBe(false);
   });
+
+  it('rejects xray navigation when analysis is missing or not succeeded', () => {
+    expect(resolveXrayNavigation(XRAY_EVIDENCE, { imageId: IMG_ID }, null).ok).toBe(false);
+
+    for (const status of ['not_started', 'in_progress', 'no_fixture', 'failed'] as const) {
+      const result = resolveXrayNavigation(
+        XRAY_EVIDENCE,
+        { imageId: IMG_ID },
+        { imageId: IMG_ID, status },
+      );
+      expect(result.ok).toBe(false);
+    }
+
+    const mismatchedAnalysis = resolveXrayNavigation(
+      XRAY_EVIDENCE,
+      { imageId: IMG_ID },
+      { imageId: '99999999-9999-4999-8999-999999999999', status: 'succeeded' },
+    );
+    expect(mismatchedAnalysis.ok).toBe(false);
+  });
 });

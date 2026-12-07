@@ -63,10 +63,16 @@ export function resolveXrayNavigation(
       reason: 'Ảnh X-quang hiện tại của ca không khớp với ảnh trong phiên bản báo cáo này.',
     };
   }
-  if (currentAnalysis && currentAnalysis.imageId !== evidence.xray.imageId) {
+  if (!currentAnalysis || currentAnalysis.imageId !== evidence.xray.imageId) {
     return {
       ok: false,
       reason: 'Kết quả phân tích X-quang không khớp với định danh ảnh của bằng chứng.',
+    };
+  }
+  if (currentAnalysis.status !== 'succeeded') {
+    return {
+      ok: false,
+      reason: 'Kết quả phân tích X-quang hiện tại chưa hoàn tất hợp lệ để mở vùng quan tâm.',
     };
   }
   return {

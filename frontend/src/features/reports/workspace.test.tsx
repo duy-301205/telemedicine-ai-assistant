@@ -1,8 +1,10 @@
 import { StrictMode } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../authentication/AuthContext';
 import type { TokenResponse, User } from '../authentication/apiClient';
+import { CaseDetailPage } from '../medical-record/CaseDetailPage';
 import type { History, ReportDetail, ReportSummary, Workspace } from './api';
 import { ReportWorkspace } from './ReportWorkspace';
 
@@ -469,5 +471,269 @@ describe('ReportWorkspace', () => {
     fireEvent.click(screen.getByTestId('report-history-item-rep-a1'));
     await screen.findByText(/Triệu chứng v1: Ho khan 5 ngày/);
     expect(screen.getByText(/Phiên bản lịch sử/i)).toBeInTheDocument();
+  });
+
+  it('isolates evidence navigation context and ignores stale navigation errors on version switch (F-005-01)', async () => {
+    const navGate = deferred<string | null>();
+    const onNavigateXray = vi.fn().mockImplementation(() => navGate.promise);
+
+    const fetchFn = setupAuthFetch(DOCTOR_USER, async (url) => {
+      if (url === '/api/medical-record/cases/case-nav/reports') {
+        return jsonResponse({
+          readiness: {
+            medicalRecord: 'valid',
+            xray: 'valid',
+            canGenerate: true,
+            sourceToken: 'a'.repeat(64),
+            generator: { id: 'mock', version: '1' },
+          },
+          current: makeSummary('rep-2', 2, true),
+        });
+      }
+      if (url.startsWith('/api/medical-record/cases/case-nav/reports/history')) {
+        return jsonResponse({
+          items: [makeSummary('rep-2', 2, true), makeSummary('rep-1', 1, false)],
+          nextBeforeVersion: null,
+        });
+      }
+      if (url === '/api/medical-record/cases/case-nav/reports/rep-2') {
+        return jsonResponse(makeDetail('case-nav', 'rep-2', 2, { isCurrent: true }));
+      }
+      if (url === '/api/medical-record/cases/case-nav/reports/rep-1') {
+        return jsonResponse(makeDetail('case-nav', 'rep-1', 1, { isCurrent: false }));
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'not found' }, 404);
+    });
+
+    render(
+      <AuthProvider fetchFn={fetchFn}>
+        <ReportWorkspace caseId="case-nav" onNavigateXray={onNavigateXray} />
+      </AuthProvider>,
+    );
+
+    await screen.findByText(/Triệu chứng v2: Ho khan 5 ngày/);
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    expect(onNavigateXray).toHaveBeenCalledWith(expect.objectContaining({ id: 'ev-xray-1' }), {
+      reportId: 'rep-2',
+      version: 2,
+    });
+
+    // Switch to v1 while v2 navigation revalidation is still pending.
+    fireEvent.click(screen.getByTestId('report-history-item-rep-1'));
+    await screen.findByText(/Triệu chứng v1: Ho khan 5 ngày/);
+
+    navGate.resolve('Bằng chứng X-quang của phiên bản báo cáo này không còn khả dụng.');
+    await waitFor(() => {
+      expect(screen.queryByText(/không còn khả dụng/i)).toBeNull();
+    });
+  });
+
+  it('guards history pagination against reload and regenerate races (F-005-02)', async () => {
+    const staleMoreGate = deferred<Response>();
+    const staleErrorGate = deferred<Response>();
+    let historyCalls = 0;
+
+    const fetchFn = setupAuthFetch(DOCTOR_USER, async (url, init) => {
+      const method = init?.method ?? 'GET';
+      if (url === '/api/medical-record/cases/case-hist/reports' && method === 'GET') {
+        return jsonResponse({
+          readiness: {
+            medicalRecord: 'valid',
+            xray: 'valid',
+            canGenerate: true,
+            sourceToken: 'b'.repeat(64),
+            generator: { id: 'mock', version: '1' },
+          },
+          current: makeSummary('rep-10', 10, true),
+        });
+      }
+      if (url === '/api/medical-record/cases/case-hist/reports' && method === 'POST') {
+        return jsonResponse(makeDetail('case-hist', 'rep-11', 11, { isCurrent: true }), 201);
+      }
+      if (url === '/api/medical-record/cases/case-hist/reports/history?limit=10') {
+        historyCalls += 1;
+        if (historyCalls === 1) {
+          return jsonResponse({
+            items: [makeSummary('rep-10', 10, true)],
+            nextBeforeVersion: 10,
+          });
+        }
+        if (historyCalls === 2) {
+          return jsonResponse({
+            items: [makeSummary('rep-10', 10, true), makeSummary('rep-9', 9, false)],
+            nextBeforeVersion: 9,
+          });
+        }
+        return jsonResponse({
+          items: [makeSummary('rep-11', 11, true), makeSummary('rep-10', 10, false)],
+          nextBeforeVersion: 10,
+        });
+      }
+      if (url === '/api/medical-record/cases/case-hist/reports/history?beforeVersion=10&limit=10') {
+        return staleMoreGate.promise;
+      }
+      if (url === '/api/medical-record/cases/case-hist/reports/history?beforeVersion=9&limit=10') {
+        return staleErrorGate.promise;
+      }
+      if (url === '/api/medical-record/cases/case-hist/reports/rep-10') {
+        return jsonResponse(makeDetail('case-hist', 'rep-10', 10, { isCurrent: true }));
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'not found' }, 404);
+    });
+
+    render(
+      <AuthProvider fetchFn={fetchFn}>
+        <ReportWorkspace caseId="case-hist" />
+      </AuthProvider>,
+    );
+
+    await screen.findByTestId('report-history-item-rep-10');
+    // Start load-more (beforeVersion=10), then trigger reload before it resolves.
+    fireEvent.click(screen.getByTestId('report-history-more-btn'));
+    fireEvent.click(screen.getByTestId('report-refresh-btn'));
+
+    await screen.findByTestId('report-history-item-rep-9');
+
+    // Stale load-more resolves late with v1 — must NOT overwrite cursor or append stale items.
+    staleMoreGate.resolve(
+      jsonResponse({
+        items: [makeSummary('rep-1', 1, false)],
+        nextBeforeVersion: null,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('report-history-item-rep-1')).toBeNull();
+    });
+    expect(screen.getByTestId('report-history-more-btn')).toBeEnabled();
+
+    // Start load-more (beforeVersion=9), then trigger regenerate; stale error must be ignored.
+    fireEvent.click(screen.getByTestId('report-history-more-btn'));
+    fireEvent.click(screen.getByTestId('report-generate-btn'));
+    await screen.findByTestId('report-history-item-rep-11');
+
+    staleErrorGate.resolve(
+      jsonResponse({ code: 'SERVICE_UNAVAILABLE', message: 'stale error' }, 503),
+    );
+    await waitFor(() => {
+      expect(screen.queryByText(/stale error/i)).toBeNull();
+    });
+    expect(screen.getByTestId('report-history-more-btn')).toBeEnabled();
+  });
+
+  it('revalidates report evidence availability and analysis status before navigating from CaseDetailPage (F-005-01)', async () => {
+    let reportDetailReads = 0;
+    let revalidationMode: 'unavailable' | 'failed-analysis' | 'network-error' | 'revoked' =
+      'unavailable';
+
+    const fetchFn = setupAuthFetch(DOCTOR_USER, async (url) => {
+      if (url === '/api/medical-record/cases/case-cd') {
+        return jsonResponse({
+          id: 'case-cd',
+          created_by_user_id: DOCTOR_USER.id,
+          responsible_doctor_id: DOCTOR_USER.id,
+          created_at: '2026-12-07T07:00:00Z',
+          can_manage_access: false,
+          document: null,
+          extraction: null,
+        });
+      }
+      if (url === '/api/medical-record/cases/case-cd/reports') {
+        return jsonResponse({
+          readiness: {
+            medicalRecord: 'missing',
+            xray: 'valid',
+            canGenerate: true,
+            sourceToken: 'c'.repeat(64),
+            generator: { id: 'mock', version: '1' },
+          },
+          current: makeSummary('rep-cd-1', 1, true),
+        });
+      }
+      if (url.startsWith('/api/medical-record/cases/case-cd/reports/history')) {
+        return jsonResponse({
+          items: [makeSummary('rep-cd-1', 1, true)],
+          nextBeforeVersion: null,
+        });
+      }
+      if (url === '/api/medical-record/cases/case-cd/reports/rep-cd-1') {
+        reportDetailReads += 1;
+        if (reportDetailReads === 1) {
+          return jsonResponse(makeDetail('case-cd', 'rep-cd-1', 1, { availability: 'available' }));
+        }
+        if (revalidationMode === 'unavailable') {
+          return jsonResponse(
+            makeDetail('case-cd', 'rep-cd-1', 1, { availability: 'unavailable' }),
+          );
+        }
+        if (revalidationMode === 'network-error') {
+          throw new Error('network down');
+        }
+        if (revalidationMode === 'revoked') {
+          return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+        }
+        return jsonResponse(makeDetail('case-cd', 'rep-cd-1', 1, { availability: 'available' }));
+      }
+      if (url === '/api/medical-record/cases/case-cd/xray') {
+        return jsonResponse({
+          image: {
+            imageId: 'img-1',
+            mediaType: 'image/png',
+            sizeBytes: 128,
+            width: 64,
+            height: 64,
+            paConfirmed: true,
+            uploadedAt: '2026-12-07T07:50:00Z',
+            uploadedBy: DOCTOR_USER.id,
+            sourceOrientation: 1,
+          },
+        });
+      }
+      if (url === '/api/medical-record/cases/case-cd/xray/img-1/analysis') {
+        return jsonResponse({
+          imageId: 'img-1',
+          status: 'failed',
+          provider: { kind: 'mock', id: 'mock', version: '1' },
+          processedAt: '2026-12-07T07:56:00Z',
+          error: { code: 'PROCESSING_INTERRUPTED', retryable: true },
+        });
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/medical-record/cases/case-cd']}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Báo cáo hội chẩn' }));
+    await screen.findByTestId('report-nav-ev-xray-1');
+
+    // 1. Server revalidation reports unavailable (e.g. attempt changed) -> stays on report tab.
+    revalidationMode = 'unavailable';
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    await screen.findByText(/không còn khả dụng hoặc nguồn đã thay đổi/i);
+    expect(screen.getByTestId('report-workspace')).toBeInTheDocument();
+
+    // 2. X-ray analysis status is failed -> stays on report tab.
+    revalidationMode = 'failed-analysis';
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    await screen.findByText(/chưa hoàn tất hợp lệ/i);
+    expect(screen.getByTestId('report-workspace')).toBeInTheDocument();
+
+    // 3. Revalidation network error -> stays on report tab with safe error.
+    revalidationMode = 'network-error';
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    await screen.findByText(/Không thể xác minh ảnh X-quang hiện tại/i);
+
+    // 4. Revoked access (404) -> clears clinical state.
+    revalidationMode = 'revoked';
+    fireEvent.click(screen.getByTestId('report-nav-ev-xray-1'));
+    await screen.findByText(/Không tìm thấy ca hoặc bạn không có quyền truy cập/i);
   });
 });
