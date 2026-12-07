@@ -1,0 +1,1971 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Telemedicine — Doctor Report & Consultation",
+    "version": "0.6.0-draft",
+    "description": "Thiết kế lõi để review. Kế thừa session guard 002, Origin/CSRF và D1–D6. 404 cho tài nguyên khuất quyền, 403 cho actor thuộc ca thiếu quyền thao tác. Mọi phản hồi no-store. Audit metadata. Cấu hình liên kết Zoom, response join và adapter readiness chờ Spike."
+  },
+  "security": [
+    {
+      "BearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/medical-record/cases/{caseId}/doctor-reports": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        }
+      ],
+      "get": {
+        "operationId": "getDoctorReportWorkspace",
+        "summary": "Đọc workspace báo cáo bác sĩ",
+        "description": "DOCTOR/STAFF đủ quyền ca. Chọn nguồn lịch sử qua aiReportId. Bỏ qua thì dùng bản AI hiện hành. Đọc nội dung và citation qua Feature 005.",
+        "x-trace": [
+          "FR-001",
+          "FR-004",
+          "NFR-001"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SelectedAiReportId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DoctorWorkspace"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/doctor-reports/ai/{aiReportId}/draft": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/AiReportId"
+        }
+      ],
+      "put": {
+        "operationId": "saveDoctorReportDraft",
+        "summary": "Lưu nháp bác sĩ",
+        "description": "DOCTOR đủ quyền ca, chỉ tác động nháp của chính mình. Kiểm source, revision và statement ID của chính bản AI. Replay xác nhận lần ghi trước và trả projection hiện tại của cùng bản nháp nếu quyền còn hợp lệ.",
+        "x-trace": [
+          "FR-001",
+          "FR-002",
+          "FR-004",
+          "NFR-003"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Draft"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/doctor-reports/ai/{aiReportId}/draft/confirm": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/AiReportId"
+        }
+      ],
+      "post": {
+        "operationId": "confirmDoctorReport",
+        "summary": "Xác nhận báo cáo bác sĩ",
+        "description": "DOCTOR đủ quyền ca, chỉ tác động nháp của chính mình. So revision nháp và pointer bác sĩ. Bản AI và nguồn/generator phải còn hợp lệ. Insert bản bất biến và đổi pointer cùng giao dịch.",
+        "x-trace": [
+          "FR-002",
+          "FR-004",
+          "NFR-001",
+          "NFR-003"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tạo thành công.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/doctor-reports/confirmed": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        }
+      ],
+      "get": {
+        "operationId": "listConfirmedDoctorReports",
+        "summary": "Liệt kê lịch sử bản xác nhận",
+        "description": "DOCTOR/STAFF đủ quyền ca. Sắp version giảm dần. Cursor exclusive.",
+        "x-trace": [
+          "FR-003",
+          "NFR-001"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BeforeVersion"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedHistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/doctor-reports/confirmed/{confirmedReportId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/ConfirmedReportId"
+        }
+      ],
+      "get": {
+        "operationId": "getConfirmedDoctorReport",
+        "summary": "Đọc bản xác nhận",
+        "description": "DOCTOR/STAFF đủ quyền ca. Chiếu trạng thái nguồn và bản hiện hành theo quyền. Mở bằng chứng qua báo cáo nguồn 005.",
+        "x-trace": [
+          "FR-003",
+          "FR-007",
+          "NFR-001"
+        ],
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/doctor-reports/confirmed/{confirmedReportId}/export/{format}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/ConfirmedReportId"
+        },
+        {
+          "$ref": "#/components/parameters/Format"
+        }
+      ],
+      "get": {
+        "operationId": "exportConfirmedDoctorReport",
+        "summary": "Xuất bản xác nhận PDF/JSON",
+        "description": "DOCTOR đủ quyền ca. Render ngoài write transaction, tái kiểm quyền và projection trước phát tệp. Hai định dạng cùng provenance và trạng thái nguồn.",
+        "x-trace": [
+          "FR-003",
+          "FR-004",
+          "NFR-001",
+          "NFR-003"
+        ],
+        "responses": {
+          "200": {
+            "description": "Tệp đúng bản đã xác nhận. Media type theo định dạng yêu cầu.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Content-Disposition": {
+                "$ref": "#/components/headers/Attachment"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmedDetail"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/consultations": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        }
+      ],
+      "get": {
+        "operationId": "listConsultations",
+        "summary": "Liệt kê lịch sử hội chẩn",
+        "description": "DOCTOR/STAFF đủ quyền ca. Sắp sequence giảm dần. Cursor exclusive. STAFF nhận projection cơ bản.",
+        "x-trace": [
+          "FR-005",
+          "FR-008",
+          "NFR-001"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/BeforeSequence"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationHistory"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createConsultation",
+        "summary": "Tạo phiên chuẩn bị",
+        "description": "Chỉ DOCTOR phụ trách hợp lệ. Chỉ dùng bản xác nhận hiện hành và nguồn hợp lệ. Tối đa một phiên chưa kết thúc. Bước này tạo bản ghi nội bộ.",
+        "x-trace": [
+          "FR-005",
+          "NFR-001",
+          "NFR-003"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsultationCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tạo thành công.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationDoctor"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/consultations/{consultationId}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/ConsultationId"
+        }
+      ],
+      "get": {
+        "operationId": "getConsultation",
+        "summary": "Đọc phiên hội chẩn",
+        "description": "DOCTOR/STAFF đủ quyền ca. STAFF chỉ nhận projection cơ bản. Viewer lấy dữ liệu cùng ca qua contract nguồn hiện hành.",
+        "x-trace": [
+          "FR-005",
+          "FR-007",
+          "FR-008",
+          "NFR-001"
+        ],
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/consultations/{consultationId}/preparation": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/ConsultationId"
+        }
+      ],
+      "put": {
+        "operationId": "updateConsultationPreparation",
+        "summary": "Cập nhật bản ghim khi chuẩn bị",
+        "description": "Chỉ DOCTOR phụ trách hợp lệ. Chỉ PREPARING, có revision khớp và bản xác nhận hiện hành đủ điều kiện.",
+        "x-trace": [
+          "FR-005",
+          "NFR-001",
+          "NFR-003"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreparationWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationDoctor"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/consultations/{consultationId}/start": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/ConsultationId"
+        }
+      ],
+      "post": {
+        "operationId": "startConsultation",
+        "summary": "Mở hội chẩn nghiệp vụ",
+        "description": "Chỉ DOCTOR phụ trách hợp lệ. PREPARING, revision khớp, bản ghim hiện hành, nguồn hợp lệ và meeting readiness hợp lệ do adapter xác minh. Quyền Zoom cấp riêng.",
+        "x-trace": [
+          "FR-005",
+          "NFR-001",
+          "NFR-003"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevisionWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationDoctor"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/consultations/{consultationId}/join-config": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/ConsultationId"
+        }
+      ],
+      "post": {
+        "operationId": "issueConsultationJoinConfig",
+        "summary": "Cấp quyền tham gia nhúng hoặc fallback",
+        "description": "DOCTOR phụ trách hoặc thành viên còn quyền và phiên IN_PROGRESS. Host do server suy ra. Tái kiểm theo từng lượt cấp và trước phát. Không replay credential. Success payload, handshake và TTL chờ Spike. Trả 503 khi adapter chưa sẵn sàng.",
+        "x-trace": [
+          "FR-006",
+          "NFR-001",
+          "NFR-002",
+          "NFR-003",
+          "NFR-004"
+        ],
+        "x-design-status": "PROVISIONAL_SPIKE_BLOCKED",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phản hồi dành trước. Schema Zoom-specific bổ sung sau Spike.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/consultations/{consultationId}/outcome": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/ConsultationId"
+        }
+      ],
+      "put": {
+        "operationId": "saveConsultationOutcome",
+        "summary": "Lưu ghi chú và nháp kết quả",
+        "description": "Chỉ DOCTOR phụ trách hợp lệ. Chỉ IN_PROGRESS và revision khớp. Replay cùng key/payload sau kiểm lại quyền.",
+        "x-trace": [
+          "FR-008",
+          "NFR-001",
+          "NFR-003"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutcomeWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationDoctor"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/consultations/{consultationId}/complete": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        },
+        {
+          "$ref": "#/components/parameters/ConsultationId"
+        }
+      ],
+      "post": {
+        "operationId": "completeConsultation",
+        "summary": "Lưu kết quả và kết thúc",
+        "description": "Chỉ DOCTOR phụ trách hợp lệ. Chỉ IN_PROGRESS và revision khớp. Ghi kết quả và COMPLETED nguyên tử. Retry cùng key/payload dùng lại kết quả. Key mới sau khi hoàn tất nhận 409. Không đóng Zoom.",
+        "x-trace": [
+          "FR-005",
+          "FR-008",
+          "NFR-001",
+          "NFR-003"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Phản hồi theo quyền và trạng thái hiện hành.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsultationDoctor"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "headers": {
+      "NoStore": {
+        "schema": {
+          "type": "string",
+          "const": "no-store"
+        }
+      },
+      "Attachment": {
+        "schema": {
+          "type": "string"
+        },
+        "description": "Attachment theo Feature 005."
+      }
+    },
+    "parameters": {
+      "CaseId": {
+        "name": "caseId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "AiReportId": {
+        "name": "aiReportId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ConfirmedReportId": {
+        "name": "confirmedReportId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "ConsultationId": {
+        "name": "consultationId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Format": {
+        "name": "format",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "pdf",
+            "json"
+          ]
+        }
+      },
+      "Origin": {
+        "name": "Origin",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Khớp scheme, host và port theo 002."
+      },
+      "Csrf": {
+        "name": "X-CSRF-Protection",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "const": "1"
+        }
+      },
+      "UserActivity": {
+        "name": "X-User-Activity",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "const": "1"
+        },
+        "description": "Chỉ gửi cho thao tác trực tiếp theo 002."
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "UUID cho từng thao tác. Retry dùng cùng key và payload. Scope theo actor/ca/operation/đích. Cùng key khác payload trả 409. Tái kiểm quyền trước replay."
+      },
+      "SelectedAiReportId": {
+        "name": "aiReportId",
+        "in": "query",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "BeforeVersion": {
+        "name": "beforeVersion",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "BeforeSequence": {
+        "name": "beforeSequence",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 20
+        }
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Phiên không hợp lệ hoặc hết hạn.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Sai Origin/CSRF hoặc actor trong ca thiếu quyền thao tác.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Ca/tài nguyên không tồn tại, sai liên kết, ngoài quyền ca hoặc nháp của bác sĩ khác.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Đọc lại trạng thái trước khi thử tiếp. Mã: DOCTOR_DRAFT_CHANGED, CONFIRMED_CURRENT_CHANGED, DOCTOR_REPORT_SOURCE_STALE, CONSULTATION_CHANGED, CONSULTATION_UNFINISHED_EXISTS, CONSULTATION_STATE_CONFLICT, ZOOM_MEETING_NOT_READY, IDEMPOTENCY_KEY_CONFLICT, CONFIRMED_EXPORT_CHANGED.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Validation": {
+        "description": "Tham số/payload sai schema hoặc quy tắc validation.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unavailable": {
+        "description": "Tạm không khả dụng hoặc trạng thái commit chưa rõ. Đọc lại trước khi retry mutation với cùng key/payload. Với join, adapter có thể chưa cấu hình.",
+        "headers": {
+          "Cache-Control": {
+            "$ref": "#/components/headers/NoStore"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "DoctorEdit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "statementId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "statementId",
+          "replacement"
+        ],
+        "description": "Mỗi ID thuộc bản AI được chọn và chỉ xuất hiện một lần. null bỏ nhận định. Nội dung thay thế do bác sĩ viết và không kế thừa citation."
+      },
+      "DoctorContent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DoctorEdit"
+            },
+            "maxItems": 200
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "edits",
+          "notes"
+        ],
+        "description": "Text thuần được trim, cấm ký tự điều khiển trừ xuống dòng/tab. Nhận định AI không sửa giữ nguyên text, nguồn và citation. Checklist nguồn chỉ đọc."
+      },
+      "EffectiveStatement": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "statementId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "AI_GENERATED",
+              "DOCTOR_AUTHORED"
+            ]
+          },
+          "evidenceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "statementId",
+          "text",
+          "origin",
+          "evidenceIds"
+        ],
+        "description": "DOCTOR_AUTHORED có evidenceIds rỗng. Citation AI được giải trong báo cáo nguồn 005 theo quyền và tình trạng nguồn."
+      },
+      "SourceState": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "aiReportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "generatorChanged": {
+            "type": "boolean"
+          },
+          "canConfirm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "aiReportId",
+          "stale",
+          "isCurrent",
+          "generatorChanged",
+          "canConfirm"
+        ]
+      },
+      "Draft": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "aiReportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ownerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "content": {
+            "$ref": "#/components/schemas/DoctorContent"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "aiReportId",
+          "ownerId",
+          "revision",
+          "content",
+          "savedAt"
+        ]
+      },
+      "DraftWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "content": {
+            "$ref": "#/components/schemas/DoctorContent"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "content"
+        ],
+        "description": "0 yêu cầu chưa có nháp, số dương khớp revision của nháp do bác sĩ hiện tại sở hữu."
+      },
+      "ConfirmWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedDraftRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expectedCurrentConfirmedReportId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expectedDraftRevision",
+          "expectedCurrentConfirmedReportId"
+        ],
+        "description": "null chỉ khớp ca chưa có pointer."
+      },
+      "ConfirmedSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "aiReportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "confirmedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "confirmedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceState"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "aiReportId",
+          "confirmedBy",
+          "confirmedAt",
+          "isCurrent",
+          "source"
+        ]
+      },
+      "ConfirmedDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/ConfirmedSummary"
+          },
+          "draftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "draftRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "content": {
+            "$ref": "#/components/schemas/DoctorContent"
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EffectiveStatement"
+            }
+          },
+          "schemaVersion": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "summary",
+          "draftId",
+          "draftRevision",
+          "content",
+          "statements",
+          "schemaVersion"
+        ]
+      },
+      "DoctorWorkspace": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "selectedSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currentConfirmed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmedSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ownDraft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Draft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "canEdit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "selectedSource",
+          "currentConfirmed",
+          "ownDraft",
+          "canEdit"
+        ],
+        "description": "STAFF nhận ownDraft=null và canEdit=false."
+      },
+      "ConfirmedHistory": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConfirmedSummary"
+            }
+          },
+          "nextBeforeVersion": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextBeforeVersion"
+        ]
+      },
+      "ConsultationSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sequence": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PREPARING",
+              "IN_PROGRESS",
+              "COMPLETED"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "state",
+          "createdAt",
+          "startedAt",
+          "completedAt"
+        ]
+      },
+      "MeetingReadiness": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "linked": {
+            "type": "boolean"
+          },
+          "observation": {
+            "type": "string",
+            "enum": [
+              "UNKNOWN",
+              "WAITING",
+              "RUNNING",
+              "ENDED"
+            ]
+          },
+          "observedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "linked",
+          "observation",
+          "observedAt"
+        ],
+        "description": "Chỉ cho DOCTOR. Trạng thái quan sát không đổi trạng thái nghiệp vụ. Không chứa thông tin tham gia."
+      },
+      "Outcome": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "savedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "savedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "notes",
+          "result",
+          "savedBy",
+          "savedAt"
+        ]
+      },
+      "ConsultationDoctor": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/ConsultationSummary"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hostDoctorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "confirmedReport": {
+            "$ref": "#/components/schemas/ConfirmedSummary"
+          },
+          "meeting": {
+            "$ref": "#/components/schemas/MeetingReadiness"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "canManage": {
+            "type": "boolean"
+          },
+          "canRequestJoin": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "summary",
+          "revision",
+          "hostDoctorId",
+          "confirmedReport",
+          "meeting",
+          "outcome",
+          "canManage",
+          "canRequestJoin"
+        ]
+      },
+      "ConsultationStaff": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/ConsultationSummary"
+          }
+        },
+        "required": [
+          "summary"
+        ],
+        "description": "STAFF chỉ nhận trạng thái và lịch sử cơ bản, không có metadata họp, ghi chú hoặc kết quả."
+      },
+      "ConsultationRead": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ConsultationDoctor"
+          },
+          {
+            "$ref": "#/components/schemas/ConsultationStaff"
+          }
+        ]
+      },
+      "ConsultationHistory": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsultationRead"
+            }
+          },
+          "nextBeforeSequence": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextBeforeSequence"
+        ]
+      },
+      "ConsultationCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "confirmedReportId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "confirmedReportId"
+        ]
+      },
+      "PreparationWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "confirmedReportId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "confirmedReportId"
+        ],
+        "description": "Chỉ PREPARING. Yêu cầu rõ ràng để đổi bản ghim sang bản hiện hành đủ điều kiện. Cấu hình cuộc họp đang chờ Spike."
+      },
+      "RevisionWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "expectedRevision"
+        ]
+      },
+      "OutcomeWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "notes",
+          "result"
+        ],
+        "description": "Thay nháp kết quả khi IN_PROGRESS. null xóa trường."
+      },
+      "CompleteWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8000
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "notes",
+          "result"
+        ],
+        "description": "Lưu kết quả không rỗng và đóng phiên trong cùng giao dịch."
+      },
+      "JoinRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "EMBEDDED",
+              "LINK"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "description": "Client chỉ chọn cách tham gia. Backend xác định cuộc họp và quyền host/participant."
+      }
+    }
+  }
+}
