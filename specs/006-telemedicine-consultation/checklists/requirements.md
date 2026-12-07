@@ -15,7 +15,7 @@
 
 ## Requirement Completeness
 
-- [x] Không còn marker NEEDS CLARIFICATION. D006-01–03 có phương án cụ thể để duyệt.
+- [x] Không còn marker NEEDS CLARIFICATION. Người dùng đã duyệt D006-01 A, D006-02 A, D006-03 A.
 - [x] FR/NFR có kịch bản kiểm tra gắn ID.
 - [x] SC đo được.
 - [x] SC mô tả kết quả, độc lập với công nghệ.
@@ -33,5 +33,5 @@
 
 ## Notes
 
-- 16/16 mục chất lượng dự thảo đạt. D006-01–03 chờ người dùng phê duyệt trước Plan/Technical Spike.
-- S1–S4 chờ kiểm chứng. SC-005 giữ nguyên mục tiêu nghiên cứu MT3 và chưa có kết quả đo.
+- 16/16 mục chất lượng đặc tả đạt. Ba quyết định nghiệp vụ được chốt ngày 2026-12-07.
+- Gate live S1–S4 chờ điều kiện tài khoản và xử lý tương thích SDK theo báo cáo Spike. SC-005 giữ nguyên mục tiêu nghiên cứu MT3 và chưa có kết quả đo.

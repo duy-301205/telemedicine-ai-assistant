@@ -4,7 +4,7 @@
 
 **Created** — 2026-12-07
 
-**Status** — Dự thảo để review. D006-01–03 cần duyệt trước Plan/Technical Spike.
+**Status** — Đã chốt nghiệp vụ ngày 2026-12-07. D006-01 A, D006-02 A và D006-03 A đã được người dùng phê duyệt.
 
 **Input** — Yêu cầu Feature 006 và phạm vi Zoom được duyệt trong PROJECT.md ngày 2026-12-06.
 
@@ -104,7 +104,7 @@ Chủ trì lưu ghi chú và kết quả vào ca rồi kết thúc hội chẩn.
 - **Phụ thuộc** — [002](../002-authentication-user-management/spec.md) tài khoản/phiên/RBAC, [003](../003-medical-record/spec.md) ca/hồ sơ/citation và [D1–D6](../003-medical-record/plan.md#resource-authorization-d1d6), [004](../004-xray-management/spec.md) ảnh/Mock/ROI, [005](../005-report-generation/spec.md) báo cáo bất biến/checklist/provenance. Đối chiếu baseline merge và hoàn tất Spike trước khi khóa plan.
 - **Bàn giao** — Specify → Plan/Technical Spike → Tasks → Analyze → Backend Implementation → Backend Completion Gate → Frontend → Independent Review → Remediation → Final CI → Acceptance. Chia effort Codex/Antigravity xấp xỉ 5:5, gom batch, chốt contract tại gate. Chạy test theo phạm vi, affected regression sau sửa và full regression tại Required CI/acceptance. Giữ assertions, gắn bằng chứng đúng revision và lấy verdict từ reviewer độc lập.
 
-## Lifecycle và quyền đề xuất
+## Lifecycle và quyền đã duyệt
 
 ### Báo cáo bác sĩ
 
@@ -112,7 +112,7 @@ Mỗi DOCTOR đủ quyền có một nháp riêng trên mỗi bản AI. Tác gi�
 
 ### Hội chẩn
 
-**Chuẩn bị → Đang hội chẩn → Đã kết thúc.** Chủ trì tạo phiên với bản xác nhận hiện hành, liên kết cuộc họp hợp lệ và kiểm điều kiện host trước khi bắt đầu. Cuộc họp Zoom có thể đang chờ host/kết nối trong lúc phiên nghiệp vụ đã mở. Thành viên tham gia sau khi nghiệp vụ mở và theo điều kiện Zoom. Chủ trì kết thúc bằng thao tác lưu kết quả và đóng nghiệp vụ. Mỗi ca có tối đa một phiên chưa kết thúc và có thể tạo phiên mới với ID mới sau khi đóng. Phiên ở trạng thái Chuẩn bị có thể đổi báo cáo ghim sang bản xác nhận mới sau khi kiểm đúng ca và quyền, để xử lý nguồn stale. Sau khi bắt đầu, liên kết bản báo cáo giữ cố định. Tác động của thao tác đóng lên Zoom chỉ được xác định khi Spike có bằng chứng.
+**PREPARING → IN_PROGRESS → COMPLETED** (Chuẩn bị → Đang hội chẩn → Đã kết thúc). Chủ trì tạo phiên với bản xác nhận hiện hành, liên kết cuộc họp hợp lệ và kiểm điều kiện host trước khi bắt đầu. Cuộc họp Zoom có thể đang chờ host/kết nối trong lúc phiên nghiệp vụ đã mở. Thành viên tham gia sau khi nghiệp vụ mở và theo điều kiện Zoom. Chủ trì kết thúc bằng thao tác lưu kết quả và đóng nghiệp vụ. Mỗi ca có tối đa một phiên chưa kết thúc và có thể tạo phiên mới với ID mới sau khi đóng. Phiên ở trạng thái Chuẩn bị có thể đổi báo cáo ghim sang bản xác nhận mới sau khi kiểm đúng ca và quyền, để xử lý nguồn stale. Sau khi bắt đầu, liên kết bản báo cáo giữ cố định, kể cả khi kết thúc hoặc xác nhận bản mới. Tác động của thao tác đóng lên Zoom chỉ được xác định khi Spike có bằng chứng.
 
 | Vai trò | Báo cáo | Hội chẩn |
 | --- | --- | --- |
@@ -121,13 +121,11 @@ Mỗi DOCTOR đủ quyền có một nháp riêng trên mỗi bản AI. Tác gi�
 | STAFF có membership | Đọc báo cáo AI/bản xác nhận và bằng chứng theo quyền | Chỉ xem trạng thái và lịch sử cơ bản, không thấy link, metadata nhạy cảm, ghi chú hoặc kết quả |
 | ADMIN, người ngoài ca, tài khoản/phiên mất điều kiện | Theo D1–D6 | Từ chối truy cập và cấp quyền mới |
 
-### Quyết định cần duyệt cùng lượt
+### Quyết định đã duyệt
 
-| ID | Vấn đề và phương án | Đề xuất và lý do | Scope, bảo mật và effort |
-| --- | --- | --- | --- |
-| D006-01 | A. DOCTOR đủ quyền tự soạn/xác nhận. B. Chỉ bác sĩ phụ trách soạn/xác nhận. C. Thành viên soạn, phụ trách xác nhận. | **A** để tác giả chịu trách nhiệm và giảm bàn giao. | A cấp quyền trong phạm vi ca và cần xử lý cạnh tranh. B hẹp quyền, effort thấp. C thêm bàn giao và audit. |
-| D006-02 | A. Lưu nháp, bản xác nhận bất biến, duyệt lại khi stale. B. Xác nhận trực tiếp, bản cũ vẫn dùng khi có cảnh báo. | **A** để giữ công việc đang soạn và nguồn có thể truy vết. | A thêm lưu nháp và kiểm stale. B ít effort lưu nháp, cho phép dùng nguồn đã cũ. |
-| D006-03 | A. Bác sĩ phụ trách chủ trì, DOCTOR member tham gia, STAFF chỉ xem trạng thái, một phiên mở/ca. B. Cho DOCTOR member chủ trì, STAFF tham gia theo lời mời và nhiều phiên mở. | **A** để giảm quyền và xung đột. Nếu chủ trì mất quyền, chặn host cũ và giữ phiên chờ khôi phục quyền hợp lệ. | A ít effort, có thể treo phiên khi chủ trì mất quyền vĩnh viễn. B mở rộng kiểm soát metadata, phân quyền theo phiên và điều phối nhiều phiên. |
+- **D006-01 A** — DOCTOR phụ trách hoặc DOCTOR member đủ quyền được tạo, sửa và xác nhận nháp của mình. Chặn sửa nháp người khác và mọi ghi của STAFF/ADMIN. Khi xác nhận cạnh tranh, lượt thua đọc lại trạng thái trước khi tiếp tục.
+- **D006-02 A** — Lưu nháp. Giữ riêng bản AI và bản bác sĩ đã xác nhận ở trạng thái bất biến, có lịch sử và provenance. Mỗi ca có tối đa một bản xác nhận hiện hành. Khi nguồn stale hoặc AI tạo lại, duyệt lại trước phiên mới. Nội dung bác sĩ bổ sung chỉ có bằng chứng nếu căn cứ được xác minh.
+- **D006-03 A** — Bác sĩ phụ trách chủ trì, DOCTOR member hợp lệ tham gia; STAFF chỉ xem trạng thái và lịch sử cơ bản, không được cấp thông tin tham gia. Mỗi ca có một phiên chưa kết thúc, có thể có nhiều phiên hoàn thành. Chủ trì lưu kết quả khi đóng. Nếu chủ trì mất quyền, chặn quyền mới, giữ trạng thái và chờ quyền được khôi phục hợp lệ. Không tự chuyển chủ trì.
 
 ## Technical Spike — nội dung chuẩn bị
 
@@ -142,7 +140,7 @@ Zoom Meeting SDK for Web — Component View là phương án chính đã duyệt
 | S3 | Thử React/Vite và ZoomMtgEmbedded, Component View, thiết bị, screen sharing, resize, desktop/mobile, join/leave, đổi ca/unmount và fallback. | Desktop mục tiêu đạt toàn bộ chức năng, giải phóng thiết bị khi rời. Ghi giới hạn mobile/trình duyệt và kiểm link mở đúng meeting trên cấu hình fallback. |
 | S4 | Thử HTTPS, người ngoài ca, role host giả, phiên hết hạn, revoke khi họp, reuse link đã cấp, cấu hình phòng, lưu lượng và log. | Không cấp dữ liệu hoặc quyền mới sai quyền, không log secrets/token, không tự gửi PHI. Ghi rõ giới hạn sau khi đã vào Zoom hoặc đã nhận link. |
 
-**Đầu ra** — Prerequisites xác minh được, hướng dẫn cấu hình an toàn, kịch bản PoC với pass/fail và môi trường, giới hạn, kiến trúc khuyến nghị và fallback. Ưu tiên liên kết meeting nếu đạt nghiệp vụ, dùng REST khi chứng minh có nhu cầu. Nếu chức năng desktop chính, host/join, bảo mật hoặc fallback không đạt, ghi blocker và trình phương án trước khi chốt. S1–S4 đang chờ thực nghiệm.
+**Đầu ra** — Prerequisites xác minh được, hướng dẫn cấu hình an toàn, kịch bản PoC với pass/fail và môi trường, giới hạn, kiến trúc khuyến nghị và fallback. Ưu tiên liên kết meeting nếu đạt nghiệp vụ, dùng REST khi chứng minh có nhu cầu. Nếu chức năng desktop chính, host/join, bảo mật hoặc fallback không đạt, ghi blocker và trình phương án trước khi chốt. Xem [Technical Spike](technical-spike.md) để phân biệt tài liệu, thử nghiệm dependency cô lập và các hạng mục live đang chờ kiểm chứng.
 
 ## Truy vết yêu cầu
 
