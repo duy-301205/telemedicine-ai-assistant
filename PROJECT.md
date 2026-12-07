@@ -59,6 +59,8 @@ Khi bắt đầu Feature 006, thực hiện Technical Spike trước khi chốt 
 - Kiểm tra camera, microphone, chia sẻ màn hình, vòng đời SDK và cleanup, tương thích desktop/mobile và fallback bằng Meeting Link. Zoom mô tả Component View dành cho desktop, vì vậy cần ghi rõ kết quả kiểm chứng và cách dùng fallback trên mobile.
 - Đối chiếu Zoom Developer Docs hiện hành và lưu bằng chứng spike trước khi chốt triển khai. [Web SDK](https://developers.zoom.us/docs/meeting-sdk/web/) · [Component View](https://developers.zoom.us/docs/meeting-sdk/web/component-view/) · [Get started](https://developers.zoom.us/docs/meeting-sdk/web/get-started/) · [Authorization](https://developers.zoom.us/docs/meeting-sdk/auth/) · [Credentials](https://developers.zoom.us/docs/meeting-sdk/get-credentials/)
 
+Technical Spike meeting nội bộ đã đóng theo bằng chứng live S1–S4 do người dùng xác nhận. React/React DOM 18.3.1 và Zoom Meeting SDK 6.10.5 đã được phê duyệt. Confidential OAuth production và Zoom identity binding có checkpoint riêng. [Hồ sơ Feature 006](specs/006-telemedicine-consultation/technical-spike.md)
+
 ### Giai đoạn 2 — AI thật và nghiệm thu KPI
 
 | Feature | Phạm vi và phụ thuộc |

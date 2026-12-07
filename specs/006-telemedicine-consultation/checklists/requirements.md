@@ -34,4 +34,4 @@
 ## Notes
 
 - 16/16 mục chất lượng đặc tả đạt. Ba quyết định nghiệp vụ được chốt ngày 2026-12-07.
-- Gate live S1–S4 chờ điều kiện tài khoản và xử lý tương thích SDK theo báo cáo Spike. SC-005 giữ nguyên mục tiêu nghiên cứu MT3 và chưa có kết quả đo.
+- Người dùng xác nhận consent, host start, participant join, media hai chiều, chia sẻ, leave/rejoin và fallback. S4 cleanup live khi đổi ca/gỡ SDK và gắn lại đã được người dùng xác nhận. Checkpoint confidential OAuth/identity production vẫn cần bằng chứng riêng. Xem [Technical Spike](../technical-spike.md). SC-005 giữ nguyên mục tiêu nghiên cứu MT3 và chưa có kết quả đo.
