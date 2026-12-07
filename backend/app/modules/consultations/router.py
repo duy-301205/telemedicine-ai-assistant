@@ -106,7 +106,20 @@ def begin_zoom(
                 },
             }
         },
-        **_errors(400, 403, 503),
+        **{
+            status: {
+                **response,
+                "headers": {
+                    "Cache-Control": {
+                        "schema": {"type": "string", "const": "no-store"}
+                    },
+                    "Referrer-Policy": {
+                        "schema": {"type": "string", "const": "no-referrer"}
+                    },
+                },
+            }
+            for status, response in _errors(400, 403, 503).items()
+        },
     },
     openapi_extra={
         "security": [],

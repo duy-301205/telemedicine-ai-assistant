@@ -34,6 +34,15 @@ Ghi revision/tree, cấu hình và kết quả ở từng gate. Chuyển giao co
 3. Trước khi nghiệm thu Zoom production, chạy một luồng confidential HTTPS thật bằng Zoom user đã bind, rồi thử identity không khớp. Chứng minh backend đọc GET /users/me, so đúng user/account, chỉ lấy ZAK của đúng identity, và participant vẫn không nhận ZAK. Ghi kết quả đã khử dữ liệu, chỉ dùng môi trường thử. Bằng chứng PKCE hiện có vẫn thuộc Spike, không thay thế phép thử này.
 ### Cấu hình Zoom backend cho T021
 
+**OAuth trong Playwright T016.** Chạy backend cô lập với `ZOOM_ADAPTER_MODE=mock`
+và dữ liệu tổng hợp. Với `BrowserContext` của test, đăng ký interception cho
+`https://zoom.us/oauth/authorize?*` trước khi nhấn nút ủy quyền. Kiểm tra mock
+client ID, lấy `state` từ URL và trả redirect đến callback đã cấu hình với
+`state` và code tổng hợp của mock fixture. Trình duyệt phải gửi cookie callback
+thật và backend phải chạy các kiểm tra quyền, state và identity bình thường.
+Chặn các request Zoom bên ngoài khác trong bài test OAuth. Bỏ interception khi
+kết thúc context. Luồng live dùng cấu hình HTTPS và không dùng interception.
+
 - Đặt `ZOOM_OAUTH_CLIENT_ID`, `ZOOM_OAUTH_CLIENT_SECRET`, `ZOOM_SDK_CLIENT_ID` và `ZOOM_SDK_CLIENT_SECRET` trong môi trường backend.
 - Đăng ký `ZOOM_OAUTH_REDIRECT_URI` bằng URL HTTPS công khai của ứng dụng với path `/api/medical-record/consultations/zoom-oauth/callback`. Cấu hình reverse proxy để bỏ query khỏi access log của callback.
 - `ZOOM_ROOM_REGISTRY_JSON` là JSON object ánh xạ alias sang `doctorId` (UUID Telemedicine), `meetingNumber` (chuỗi chữ số), `accountId`, `hostUserId` và `passcode`. Chỉ cấu hình phòng Zoom tạo sẵn và xác minh chủ sở hữu trước khi gắn alias.

@@ -38,6 +38,21 @@ def test_consultation_lifecycle_openapi_matches_contract(operation_id):
     )
     contract = json.loads(contract_path.read_text(encoding="utf-8"))
     runtime = create_app(enable_auth=True).openapi()
+
+    def dereference(value):
+        if "$ref" not in value:
+            return value
+        target = contract
+        for part in value["$ref"].removeprefix("#/").split("/"):
+            target = target[part]
+        return target
+
+    def parameters(entries):
+        return {
+            (entry["in"], entry["name"].lower()): entry.get("required", False)
+            for entry in map(dereference, entries)
+        }
+
     for path, methods in contract["paths"].items():
         for method, operation in methods.items():
             if not isinstance(operation, dict):
@@ -49,6 +64,15 @@ def test_consultation_lifecycle_openapi_matches_contract(operation_id):
             actual = runtime["paths"][path][method]
             assert actual["operationId"] == name
             assert set(actual["responses"]) == set(operation["responses"])
+            assert parameters(actual.get("parameters", [])) == parameters(
+                methods.get("parameters", []) + operation.get("parameters", [])
+            )
+            for status, response in operation["responses"].items():
+                expected_headers = dereference(response).get("headers", {})
+                runtime_headers = actual["responses"][status].get("headers", {})
+                assert set(map(str.lower, expected_headers)) <= set(
+                    map(str.lower, runtime_headers)
+                ), status
             if name == "completeConsultationZoomAuthorization":
                 assert actual["security"] == []
             else:
