@@ -276,7 +276,7 @@ def test_export_confirmed_pdf_json_headers_audit_and_snapshot_consistency(
 
 
 def test_export_confirmed_authorization_cross_case_and_revocation(
-    report_db, report_case, auth_config, auth_clock
+    report_db, report_case, auth_config, auth_clock, monkeypatch
 ):
     app = create_app(enable_auth=True)
     app.state.database_engine = report_db
@@ -373,6 +373,24 @@ def test_export_confirmed_authorization_cross_case_and_revocation(
 
     # Member doctor can export before revocation, then is denied after revocation.
     assert http.request("GET", export_url, access=member_doc.token).status_code == 200
+    from app.modules.consultations import report_service
+
+    original_projection = report_service._export_projection
+    reads = 0
+
+    def changed_projection(*args):
+        nonlocal reads
+        reads += 1
+        projection = original_projection(*args)
+        if reads == 2:
+            return projection.model_copy(update={"sourceFingerprint": "a" * 64})
+        return projection
+
+    with monkeypatch.context() as patch:
+        patch.setattr(report_service, "_export_projection", changed_projection)
+        conflict = http.request("GET", export_url, access=member_doc.token)
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "CONFIRMED_EXPORT_CHANGED"
     with report_db.begin() as connection:
         connection.execute(
             MedicalCaseMember.__table__.delete().where(

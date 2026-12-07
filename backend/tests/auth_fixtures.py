@@ -82,6 +82,8 @@ def auth_db_engine(test_database_url):
         finally:
             engine.dispose()
             with admin_engine.begin() as connection:
+                # Schema cleanup on emulated PostgreSQL can exceed the app timeout.
+                connection.execute(text("SET LOCAL statement_timeout = '30s'"))
                 connection.execute(DropSchema(schema, cascade=True))
     finally:
         admin_engine.dispose()

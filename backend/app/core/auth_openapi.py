@@ -39,6 +39,16 @@ _REPORT_OPERATIONS = {
     "exportReportVersion",
 }
 _DOCTOR_REPORT_OPERATIONS = {
+    "issueConsultationJoinConfig",
+    "beginConsultationZoomAuthorization",
+    "createConsultation",
+    "updateConsultationPreparation",
+    "startConsultation",
+    "saveConsultationOutcome",
+    "completeConsultation",
+    "listConsultations",
+    "getConsultation",
+    "exportConfirmedDoctorReport",
     "getDoctorReportWorkspace",
     "saveDoctorReportDraft",
     "confirmDoctorReport",
@@ -97,6 +107,8 @@ def _parameter(name: str, *, required: bool = False, **schema):
 
 
 def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
+    if operation == "exportConfirmedDoctorReport" and status == "409":
+        return ("CONFIRMED_EXPORT_CHANGED",)
     if operation in _DOCTOR_REPORT_OPERATIONS:
         if status == "404":
             return ("NOT_FOUND",)
@@ -105,6 +117,12 @@ def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
         if status == "409":
             return (
                 "DOCTOR_DRAFT_CHANGED",
+                "CONSULTATION_CHANGED",
+                "CONSULTATION_STATE_CONFLICT",
+                "CONSULTATION_UNFINISHED_EXISTS",
+                "ZOOM_MEETING_NOT_READY",
+                "ZOOM_MEETING_NOT_CONFIGURED",
+                "ZOOM_HOST_AUTH_REQUIRED",
                 "CONFIRMED_CURRENT_CHANGED",
                 "DOCTOR_REPORT_SOURCE_STALE",
                 "IDEMPOTENCY_KEY_CONFLICT",

@@ -4,22 +4,259 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request, Response
+from fastapi.responses import RedirectResponse
+from starlette.exceptions import HTTPException
 
 from app.modules.authentication.router import RequestAuth, _errors
-from app.modules.consultations import report_service
+from app.modules.consultations import report_service, service, zoom_service
 from app.modules.consultations.schemas import (
+    CompleteWrite,
     ConfirmedDetail,
     ConfirmedHistory,
     ConfirmWrite,
+    ConsultationCreate,
+    ConsultationDoctor,
+    ConsultationHistory,
+    ConsultationRead,
     DoctorWorkspace,
     Draft,
     DraftWrite,
+    JoinRequest,
+    OutcomeWrite,
+    PreparationWrite,
+    RevisionWrite,
+    ZoomHostAuthorizationStart,
+    ZoomJoinConfig,
 )
+from app.modules.consultations.zoom_oauth import CALLBACK_PATH
 from app.modules.reports.schemas import ExportFormat
 
 router = APIRouter(prefix="/api/medical-record/cases/{caseId}/doctor-reports")
+consultation_router = APIRouter(
+    prefix="/api/medical-record/cases/{caseId}/consultations"
+)
 _READ_ERRORS = _errors(401, 403, 404, 422, 503)
 _WRITE_ERRORS = _errors(401, 403, 404, 409, 422, 503)
+zoom_callback_router = APIRouter()
+
+
+@consultation_router.post(
+    "/{consultationId}/join-config",
+    operation_id="issueConsultationJoinConfig",
+    responses=_WRITE_ERRORS,
+)
+def issue_join(
+    caseId: UUID,
+    consultationId: UUID,
+    payload: JoinRequest,
+    request: Request,
+    auth: RequestAuth,
+) -> ZoomJoinConfig:
+    return zoom_service.issue_join(auth, request, caseId, consultationId, payload)
+
+
+@consultation_router.post(
+    "/{consultationId}/zoom-authorization",
+    operation_id="beginConsultationZoomAuthorization",
+    responses={
+        200: {"headers": {"Set-Cookie": {"schema": {"type": "string"}}}},
+        **_WRITE_ERRORS,
+    },
+)
+def begin_zoom(
+    caseId: UUID,
+    consultationId: UUID,
+    request: Request,
+    response: Response,
+    auth: RequestAuth,
+) -> ZoomHostAuthorizationStart:
+    result, cookie = zoom_service.begin(auth, request, caseId, consultationId)
+    response.set_cookie(
+        zoom_service.COOKIE,
+        cookie,
+        path=CALLBACK_PATH,
+        max_age=300,
+        secure=True,
+        httponly=True,
+        samesite="lax",
+    )
+    return result
+
+
+@zoom_callback_router.get(
+    CALLBACK_PATH,
+    operation_id="completeConsultationZoomAuthorization",
+    status_code=303,
+    response_class=RedirectResponse,
+    responses={
+        303: {
+            "headers": {
+                "Cache-Control": {"schema": {"type": "string", "const": "no-store"}},
+                "Location": {"schema": {"type": "string", "pattern": "^/[^/]"}},
+                "Referrer-Policy": {
+                    "schema": {"type": "string", "const": "no-referrer"}
+                },
+            }
+        },
+        **_errors(400, 403, 503),
+    },
+    openapi_extra={
+        "security": [],
+        "parameters": [
+            {
+                "name": name,
+                "in": "query",
+                "required": name == "state",
+                "schema": {"type": "string", "minLength": 1, "maxLength": 4096},
+            }
+            for name in ("state", "code", "error")
+        ],
+    },
+)
+def zoom_callback(request: Request) -> RedirectResponse:
+    params = {}
+    for name in ("state", "code", "error"):
+        values = request.query_params.getlist(name)
+        if len(values) > 1 or (values and not 1 <= len(values[0]) <= 4096):
+            raise HTTPException(400, "ZOOM_OAUTH_INVALID")
+        params[name] = values[0] if values else None
+    if not params["state"] or bool(params["code"]) == bool(params["error"]):
+        raise HTTPException(400, "ZOOM_OAUTH_INVALID")
+    case_id = zoom_service.complete_callback(
+        params["state"],
+        request.cookies.get(zoom_service.COOKIE),
+        params["code"],
+        params["error"],
+    )
+    response = RedirectResponse(
+        f"/medical-record/cases/{case_id}",
+        status_code=303,
+        headers={"Referrer-Policy": "no-referrer"},
+    )
+    response.delete_cookie(
+        zoom_service.COOKIE,
+        path=CALLBACK_PATH,
+        secure=True,
+        httponly=True,
+        samesite="lax",
+    )
+    return response
+
+
+@consultation_router.post(
+    "", operation_id="createConsultation", status_code=201, responses=_WRITE_ERRORS
+)
+def createConsultation(
+    caseId: UUID,
+    payload: ConsultationCreate,
+    request: Request,
+    auth: RequestAuth,
+    key: Annotated[UUID, Header(alias="Idempotency-Key")],
+) -> ConsultationDoctor:
+    return service.mutate(
+        auth, request, caseId, "CREATE_CONSULTATION", payload, str(key)
+    )
+
+
+@consultation_router.put(
+    "/{consultationId}/preparation",
+    operation_id="updateConsultationPreparation",
+    status_code=200,
+    responses=_WRITE_ERRORS,
+)
+def updateConsultationPreparation(
+    caseId: UUID,
+    consultationId: UUID,
+    payload: PreparationWrite,
+    request: Request,
+    auth: RequestAuth,
+    key: Annotated[UUID, Header(alias="Idempotency-Key")],
+) -> ConsultationDoctor:
+    return service.mutate(
+        auth, request, caseId, "UPDATE_PREPARATION", payload, str(key), consultationId
+    )
+
+
+@consultation_router.post(
+    "/{consultationId}/start",
+    operation_id="startConsultation",
+    status_code=200,
+    responses=_WRITE_ERRORS,
+)
+def startConsultation(
+    caseId: UUID,
+    consultationId: UUID,
+    payload: RevisionWrite,
+    request: Request,
+    auth: RequestAuth,
+    key: Annotated[UUID, Header(alias="Idempotency-Key")],
+) -> ConsultationDoctor:
+    return service.mutate(
+        auth, request, caseId, "START_CONSULTATION", payload, str(key), consultationId
+    )
+
+
+@consultation_router.put(
+    "/{consultationId}/outcome",
+    operation_id="saveConsultationOutcome",
+    status_code=200,
+    responses=_WRITE_ERRORS,
+)
+def saveConsultationOutcome(
+    caseId: UUID,
+    consultationId: UUID,
+    payload: OutcomeWrite,
+    request: Request,
+    auth: RequestAuth,
+    key: Annotated[UUID, Header(alias="Idempotency-Key")],
+) -> ConsultationDoctor:
+    return service.mutate(
+        auth, request, caseId, "SAVE_OUTCOME", payload, str(key), consultationId
+    )
+
+
+@consultation_router.post(
+    "/{consultationId}/complete",
+    operation_id="completeConsultation",
+    status_code=200,
+    responses=_WRITE_ERRORS,
+)
+def completeConsultation(
+    caseId: UUID,
+    consultationId: UUID,
+    payload: CompleteWrite,
+    request: Request,
+    auth: RequestAuth,
+    key: Annotated[UUID, Header(alias="Idempotency-Key")],
+) -> ConsultationDoctor:
+    return service.mutate(
+        auth,
+        request,
+        caseId,
+        "COMPLETE_CONSULTATION",
+        payload,
+        str(key),
+        consultationId,
+    )
+
+
+@consultation_router.get("", operation_id="listConsultations", responses=_READ_ERRORS)
+def list_consultations(
+    caseId: UUID,
+    auth: RequestAuth,
+    beforeSequence: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> ConsultationHistory:
+    return service.history(auth, caseId, before_sequence=beforeSequence, limit=limit)
+
+
+@consultation_router.get(
+    "/{consultationId}", operation_id="getConsultation", responses=_READ_ERRORS
+)
+def get_consultation(
+    caseId: UUID, consultationId: UUID, auth: RequestAuth
+) -> ConsultationRead:
+    return service.get_consultation(auth, caseId, consultationId)
 
 
 @router.get("", operation_id="getDoctorReportWorkspace", responses=_READ_ERRORS)

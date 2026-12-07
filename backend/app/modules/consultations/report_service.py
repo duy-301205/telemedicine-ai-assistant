@@ -649,7 +649,7 @@ def export_confirmed(
                 _export_projection(connection, case_id, confirmed_report_id)
                 != projection
             ):
-                _http(409, "DOCTOR_REPORT_EXPORT_CHANGED")
+                _http(409, "CONFIRMED_EXPORT_CHANGED")
             write_audit(
                 connection,
                 action="DOCTOR_REPORT_EXPORTED",

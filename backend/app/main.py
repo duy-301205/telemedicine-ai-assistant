@@ -15,6 +15,7 @@ from app.db.probe import create_database_engine
 from app.modules.audit.router import router as audit_router
 from app.modules.authentication.router import router as auth_router
 from app.modules.cases.router import router as cases_router
+from app.modules.consultations.router import consultation_router, zoom_callback_router
 from app.modules.consultations.router import router as doctor_report_router
 from app.modules.documents.router import router as documents_router
 from app.modules.extraction.router import router as extraction_router
@@ -79,6 +80,8 @@ def create_app(*, enable_auth: bool = False) -> FastAPI:
         application.include_router(xray_router)
         application.include_router(report_router)
         application.include_router(doctor_report_router)
+        application.include_router(consultation_router)
+        application.include_router(zoom_callback_router)
         install_auth_openapi(application)
     return application
 
@@ -120,6 +123,7 @@ def main() -> None:
 
     config = uvicorn.Config(
         "app.main:app",
+        access_log=False,
         host="127.0.0.1",
         port=8000,
         workers=1,
