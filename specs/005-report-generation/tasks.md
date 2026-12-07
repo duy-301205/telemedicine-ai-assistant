@@ -2,7 +2,7 @@
 
 **Input** [Spec](spec.md) · [Plan](plan.md) · [Data model](data-model.md) · [Research](research.md) · [OpenAPI](contracts/report-generation.openapi.json) · [Quickstart](quickstart.md)
 
-**Branch** `codex/update`. Một working tree, mỗi người thực hiện một batch tại một thời điểm. Codex chịu trách nhiệm Backend, AI, DB và API. Antigravity đóng góp generator Mock và export theo DTO đã khóa dưới review của Codex, rồi chủ trì frontend. Review độc lập do Reviewer thực hiện. Batch 1 T001–T003 đã hoàn tất. Batch 2 T004–T005 đã hoàn tất. Batch 3 T006–T007 và Batch 4 T008–T010 đã hoàn tất. Batch 5 T011–T012 và Batch 6 T013–T014 đã hoàn tất. T014 PASS, Batch 7 T015–T018 và T019 đã hoàn tất. T020/T021 hoàn tất với verdict GO. T022 PASS, T023 chờ người dùng nghiệm thu. Các batch sau theo thứ tự phụ thuộc. Checkbox ghi hoàn thành có bằng chứng.
+**Branch** `codex/update`. Một working tree, mỗi người thực hiện một batch tại một thời điểm. Codex chịu trách nhiệm Backend, AI, DB và API. Antigravity đóng góp generator Mock và export theo DTO đã khóa dưới review của Codex, rồi chủ trì frontend. Review độc lập do Reviewer thực hiện. Batch 1 T001–T003 đã hoàn tất. Batch 2 T004–T005 đã hoàn tất. Batch 3 T006–T007 và Batch 4 T008–T010 đã hoàn tất. Batch 5 T011–T012 và Batch 6 T013–T014 đã hoàn tất. T014 PASS, Batch 7 T015–T018 và T019 đã hoàn tất. T020/T021 hoàn tất với verdict GO. T022 PASS, T023 chờ xác nhận nghiệm thu G1–G6. PR #23 đã merge. Các batch sau theo thứ tự phụ thuộc. Checkbox ghi hoàn thành có bằng chứng.
 
 ## Phase 1 — Setup
 
@@ -191,3 +191,8 @@ Reviewer dùng HEAD chứa T019, code Feature 005 khớp d20c353. Xem diff từ 
 - [Playwright 146488863789](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/47777710816/job/146488863789) 13 PASS, 0 FAIL, 0 SKIP. 12 backend-on gồm onboarding và Report E2E, 1 readiness backend-off. Private storage mode 700, hard links và cleanup đạt trên hosted Linux.
 - Tổng 896 PASS (777 + 106 + 13), không cộng thêm Linux private-storage step trùng. GitHub REST trả Branch not protected và không có ruleset hiệu lực cho main, ba job là gate theo policy dự án.
 - Evidence cục bộ này chỉ đổi PROJECT.md và tasks.md sau CI. Revision nghiệm thu T023 là PR head 72251c6 / tree 82ff49d…; commit bằng chứng cục bộ chưa được run này kiểm thử trực tiếp. T023/T024 vẫn mở. Nghiệm thu Web + Mock theo quickstart G1–G6; KPI MT1–MT3 cần đánh giá nghiên cứu riêng.
+
+### Xác minh merge Feature 005 — 2026-12-07
+
+- GitHub ghi nhận PR #23 MERGED tại 9a22f94dc2bfecb31eda36a935d275c05b789d9d lúc 15:21 UTC+7. Hai parent là dcfcf07d76ab280b1e5f93dd1e761ce987d82cc3 và 72251c6298fe307d36bc6408aa25e43c80f9767a. Tree 82ff49d1e6fd810029c7ba6b55de4ccf8ce154c9 trùng tree Required CI. Bằng chứng cục bộ tại 421b55a được giữ riêng.
+- Review GO, F-005-01/F-005-02 CLOSED và T022 PASS theo hồ sơ trên. Người dùng đã duyệt và thông báo hoàn tất merge. Chưa có xác nhận riêng về nghiệm thu G1–G6 hoặc hình thức bằng chứng được chấp thuận. T023 còn mở, T024 đã đối chiếu revision/CI/review và còn chờ T023. Không chạy lại regression để xác nhận merge. KPI nghiên cứu chưa được đánh giá.
