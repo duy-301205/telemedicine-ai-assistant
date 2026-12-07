@@ -47,3 +47,10 @@ kết thúc context. Luồng live dùng cấu hình HTTPS và không dùng inter
 - Đăng ký `ZOOM_OAUTH_REDIRECT_URI` bằng URL HTTPS công khai của ứng dụng với path `/api/medical-record/consultations/zoom-oauth/callback`. Cấu hình reverse proxy để bỏ query khỏi access log của callback.
 - `ZOOM_ROOM_REGISTRY_JSON` là JSON object ánh xạ alias sang `doctorId` (UUID Telemedicine), `meetingNumber` (chuỗi chữ số), `accountId`, `hostUserId` và `passcode`. Chỉ cấu hình phòng Zoom tạo sẵn và xác minh chủ sở hữu trước khi gắn alias.
 - Cấp scope `user:read:user` và `user:read:zak`. Consent và grant ZAK dùng RAM của một worker, có hạn tối đa 5 phút. Restart yêu cầu consent lại. Thu hồi quyền chặn cấp credential mới. Zoom quản lý người đã tham gia và liên kết đã phát.
+
+### Bàn giao T013–T016
+
+- Dùng [OpenAPI Feature 006](contracts/telemedicine-consultation.openapi.json) cho typed client. API dưới `/api/medical-record`: 6 operation báo cáo bác sĩ và export, 7 operation lifecycle và 3 operation Zoom. Khởi động backend và migrate theo phần Chuẩn bị.
+- Dùng bearer Telemedicine và gửi đúng Origin cùng `X-CSRF-Protection: 1` cho mutation. Gửi UUID `Idempotency-Key` theo contract, dùng lại cùng key và payload khi retry. Khi gặp 409 hoặc commit chưa rõ, đọc lại workspace trước khi tiếp tục. Dùng cursor exclusive của lịch sử và tải PDF/JSON qua authenticated blob.
+- Chỉ hiển thị thao tác theo quyền và trạng thái do API trả. Báo cáo ghim giữ nguyên sau khi bắt đầu. Rời Zoom hoặc unmount SDK không thay đổi trạng thái hội chẩn.
+- Dùng đúng union host, participant và link. Xử lý `ZOOM_HOST_AUTH_REQUIRED` bằng luồng consent và không lưu credential trong frontend. Dùng interception mock ở trên cho T016. Live Confidential HTTPS và mobile fallback tiếp tục theo T021–T022.

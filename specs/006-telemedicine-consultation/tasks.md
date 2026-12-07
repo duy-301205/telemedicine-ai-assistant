@@ -111,12 +111,23 @@
 
 **Purpose**: Chốt toàn bộ Backend, OpenAPI parity và migration trước khi mở Frontend.
 
-- [ ] T012 **Codex · Backend Completion Gate** — Xác minh và ghi bằng chứng tại `specs/006-telemedicine-consultation/tasks.md` theo [Quickstart](quickstart.md):
+- [x] T012 **Codex · Backend Completion Gate** — Xác minh và ghi bằng chứng tại `specs/006-telemedicine-consultation/tasks.md` theo [Quickstart](quickstart.md):
   - Migration `0006 → 0007` upgrade, `alembic current --check-heads`, downgrade trống, từ chối downgrade khi có dữ liệu/audit 006 và re-upgrade trên PostgreSQL 17.9.
   - Runtime OpenAPI 3.1 parity cho đủ **16 operations** và **232 internal references** trong [telemedicine-consultation.openapi.json](contracts/telemedicine-consultation.openapi.json).
   - Concurrency/constraint tests, D1–D6 authorization, audit metadata, Vietnamese PDF export portability và Mock Zoom adapter tests.
   - Chạy Ruff (`check` + `format --check`), `uv run --locked pytest -k "doctor_report or consultation or zoom"` và affected regression 002–005 trên PostgreSQL 17.9.
   - Bàn giao revision/tree, lệnh, kết quả và contract đã khóa cho Antigravity. **Frontend production (`T013`–`T016`) chỉ mở khi T012 PASS.** **Phụ thuộc** T011. **Trace** FR-001–008, NFR-001–004, SC-001–004, G1–G5.
+
+---
+
+**T012 — Backend Completion Gate PASS**
+
+- Revision baseline `de67e5676f8c2bc208a056c35e1ed677d05a6f23`. PostgreSQL 17.9 ARM64 theo OCI index pinned. Fresh Alembic upgrade và `current --check-heads` xác nhận `0007_doctor_report_consultation`. Suite targeted `-k "doctor_report or consultation or zoom"`: 58 passed, 777 deselected, 0 failed/skipped/errors.
+- Remediation `b2b4020dfaca1369396f2426f14b0fb652215931`: thêm mô tả header phản hồi lỗi OAuth callback. Suite OpenAPI/transport đạt 19 passed. Đối chiếu 16 operations về path, method, status, security, tham số và response headers. Phân giải 232 internal references. Ruff check, Ruff format check và diff check đạt.
+- [Draft PR #25](https://github.com/duy-301205/telemedicine-ai-assistant/pull/25) · [Full-stack CI 47885299792](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/47885299792). PR head `5a69f730bf0fe8582e91043849dac9dc465bd490`, CI checkout `47ceb13d07731304ca37977a2e85149f3c9d4c0c`, cùng tree `72a603be181fe9615a94ded20157cad0ef4bd5bc`.
+- Hosted Ubuntu 24.04 x64. PostgreSQL 17.9 từ OCI index `sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641`. Fresh migration lên `0007_doctor_report_consultation (head)`. Ruff, format và Linux storage đều đạt. Full Backend **835 pass**, Vitest **106 pass**, Playwright **13 pass**. Kết quả cuối mỗi job có 0 failed, skipped và errors.
+- Run đầu phát hiện 3 assertion phụ thuộc phạm vi cũ. Commit `5a69f73` tách các operation Feature 006 đã khai báo khỏi kiểm kê Feature 003 và đối chiếu đúng constraint ở migration 0004. Kiểm thử lại cục bộ đạt 29 contract và 5 migration. Ở run cuối, test X-ray viewer lỗi một lần và đạt khi chạy lại Frontend ở attempt 2 trên cùng SHA/tree.
+- Bàn giao [Quickstart](quickstart.md) cho Antigravity T013–T016. Các checkpoint T018 và T020–T024 giữ nguyên.
 
 ---
 
