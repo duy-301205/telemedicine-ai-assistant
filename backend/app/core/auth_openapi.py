@@ -31,6 +31,12 @@ _CASE_OPERATIONS = {
 }
 _DOCUMENT_OPERATIONS = {"uploadDocument", "readDocumentContent"}
 _EXTRACTION_OPERATIONS = {"getExtraction", "processExtraction"}
+_REPORT_OPERATIONS = {
+    "getReportWorkspace",
+    "generateReport",
+    "listReportHistory",
+    "getReportVersion",
+}
 _XRAY_OPERATIONS = {
     "readXrayAnalysis",
     "processXrayAnalysis",
@@ -83,6 +89,17 @@ def _parameter(name: str, *, required: bool = False, **schema):
 
 
 def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
+    if operation in _REPORT_OPERATIONS:
+        if status == "404":
+            return ("NOT_FOUND",)
+        if status == "503":
+            return ("SERVICE_UNAVAILABLE", "REPORT_UNAVAILABLE")
+        if status == "409":
+            return (
+                "REPORT_SOURCE_CHANGED",
+                "REPORT_CURRENT_CHANGED",
+                "REPORT_NO_VALID_SOURCE",
+            )
     if operation in _XRAY_OPERATIONS:
         if status == "404":
             return ("NOT_FOUND",)
@@ -214,6 +231,7 @@ def install_auth_openapi(app: FastAPI) -> None:
                         | _DOCUMENT_OPERATIONS
                         | _EXTRACTION_OPERATIONS
                         | _XRAY_OPERATIONS
+                        | _REPORT_OPERATIONS
                     )
                 ):
                     _describe_operation(method, operation)

@@ -162,6 +162,7 @@ class AuditLog(AuthBase):
         Column("case_id", Uuid),
         Column("xray_image_id", Uuid),
         Column("previous_xray_image_id", Uuid),
+        Column("report_version_id", Uuid),
         CheckConstraint(
             "actor_kind IN ('USER', 'OPERATOR', 'SYSTEM')", name="ck_audit_actor_kind"
         ),
@@ -178,11 +179,17 @@ class AuditLog(AuthBase):
             "'PASSWORD_CHANGED', 'PASSWORD_RESET', 'BOOTSTRAP', 'USER_CREATED', 'USER_UPDATED', "
             "'ROLE_CHANGED', 'USER_LOCKED', 'USER_UNLOCKED', 'ACCESS_DENIED', "
             "'CASE_CREATED', 'CASE_ACCESS_GRANTED', 'CASE_ACCESS_REVOKED', "
-            "'XRAY_UPLOAD', 'XRAY_REPLACE', 'XRAY_CONTENT_READ', 'XRAY_ANALYZE', 'XRAY_RETRY')",
+            "'XRAY_UPLOAD', 'XRAY_REPLACE', 'XRAY_CONTENT_READ', 'XRAY_ANALYZE', 'XRAY_RETRY', "
+            "'REPORT_GENERATE', 'REPORT_REGENERATE', 'REPORT_EXPORT', 'REPORT_ACCESS_DENIED')",
             name="ck_audit_action",
         ),
         CheckConstraint(
             "outcome IN ('SUCCESS', 'FAILURE', 'DENIED')", name="ck_audit_outcome"
+        ),
+        CheckConstraint(
+            "report_version_id IS NULL OR action IN ('REPORT_GENERATE', 'REPORT_REGENERATE', "
+            "'REPORT_EXPORT', 'REPORT_ACCESS_DENIED')",
+            name="ck_audit_report_version_action",
         ),
         Index("ix_audit_logs_time", text("occurred_at DESC"), text("id DESC")),
     )

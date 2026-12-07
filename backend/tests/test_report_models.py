@@ -28,7 +28,9 @@ def apply_report(connection, *, downgrade=False):
         "script_location", str(Path(__file__).resolve().parents[1] / "migrations")
     )
     scripts = ScriptDirectory.from_config(config)
-    assert scripts.get_heads() == ["0005_report_generation"]
+    assert "0005_report_generation" in {
+        item.revision for item in scripts.walk_revisions()
+    }
     revision = scripts.get_revision("0005_report_generation")
     assert revision.down_revision == "0004_xray_management"
     with Operations.context(MigrationContext.configure(connection)):
