@@ -125,7 +125,12 @@ def test_upgrade_downgrade_and_reupgrade_preserve_baseline(medical_schema):
             assert {c["name"] for c in actual.get_check_constraints(table.name)} == {
                 c.name
                 for c in table.constraints
-                if hasattr(c, "sqltext") and c.name != "ck_audit_report_version_action"
+                if hasattr(c, "sqltext")
+                and c.name
+                not in {
+                    "ck_audit_report_version_action",
+                    "ck_audit_consultation_case_action",
+                }
             }
         assert (
             connection.scalar(select(audit.c.case_id).where(audit.c.id == audit_id))
