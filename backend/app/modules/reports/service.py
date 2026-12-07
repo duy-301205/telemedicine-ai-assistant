@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Connection, RowMapping
@@ -18,9 +19,11 @@ from app.modules.reports.authorization import (
     authorized_report_mutation,
     require_report_case,
 )
+from app.modules.reports.export import DEFAULT_REPORT_RENDERER, ReportExportError
 from app.modules.reports.generator import DEFAULT_REPORT_GENERATOR, NoValidSourceError
 from app.modules.reports.schemas import (
     Evidence,
+    ExportFormat,
     GenerateRequest,
     Generator,
     History,
@@ -376,4 +379,47 @@ def generate(
         raise error from None
     except HTTPException as error:
         _audit_failure(auth, action, error)
+        raise
+
+
+def _export_projection(
+    connection: Connection, case_id: UUID, report_id: UUID
+) -> ReportDocument:
+    row = _version(connection, case_id, report_id)
+    snapshot = project_sources(connection, case_id)
+    return _detail(row, None, snapshot, DEFAULT_REPORT_GENERATOR.identity).report
+
+
+def export_version(
+    auth: RequestAuthorization, case_id: UUID, report_id: UUID, format: ExportFormat
+) -> bytes:
+    """Render outside DB locks and release bytes only after authorization and audit commit."""
+    try:
+        with auth.service.engine.connect().execution_options(
+            isolation_level="REPEATABLE READ"
+        ) as connection:
+            require_report_case(auth, connection, case_id, export=True)
+            projection = _export_projection(connection, case_id, report_id)
+        try:
+            data = DEFAULT_REPORT_RENDERER.render(projection, format)
+        except (ReportExportError, ValidationError):
+            raise HTTPException(503, "REPORT_EXPORT_FAILED") from None
+
+        with authorized_report_mutation(auth, case_id) as (mutation, _):
+            connection = mutation.connection
+            if _export_projection(connection, case_id, report_id) != projection:
+                raise HTTPException(409, "REPORT_EXPORT_CHANGED")
+            write_audit(
+                connection,
+                action="REPORT_EXPORT",
+                outcome="SUCCESS",
+                occurred_at=auth.service.clock(),
+                actor_user_id=mutation.actor.user_id,
+                case_id=case_id,
+                report_version_id=report_id,
+            )
+            auth.record_mutation_activity(mutation)
+        return data
+    except HTTPException as error:
+        _audit_failure(auth, "REPORT_EXPORT", error)
         raise

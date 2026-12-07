@@ -36,6 +36,7 @@ _REPORT_OPERATIONS = {
     "generateReport",
     "listReportHistory",
     "getReportVersion",
+    "exportReportVersion",
 }
 _XRAY_OPERATIONS = {
     "readXrayAnalysis",
@@ -89,6 +90,11 @@ def _parameter(name: str, *, required: bool = False, **schema):
 
 
 def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
+    if operation == "exportReportVersion":
+        if status == "409":
+            return ("REPORT_EXPORT_CHANGED",)
+        if status == "503":
+            return ("SERVICE_UNAVAILABLE", "REPORT_EXPORT_FAILED")
     if operation in _REPORT_OPERATIONS:
         if status == "404":
             return ("NOT_FOUND",)

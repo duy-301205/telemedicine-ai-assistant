@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Response
 from app.modules.authentication.router import RequestAuth, _errors
 from app.modules.reports import service
 from app.modules.reports.schemas import (
+    ExportFormat,
     GenerateRequest,
     History,
     ReportDetail,
@@ -51,3 +52,38 @@ def list_history(
 @router.get("/{reportId}", operation_id="getReportVersion", responses=_READ_ERRORS)
 def get_version(caseId: UUID, reportId: UUID, auth: RequestAuth) -> ReportDetail:
     return service.get_version(auth, caseId, reportId)
+
+
+@router.get(
+    "/{reportId}/export/{format}",
+    operation_id="exportReportVersion",
+    response_class=Response,
+    responses={
+        200: {
+            "headers": {
+                "Content-Disposition": {"required": True, "schema": {"type": "string"}}
+            },
+            "content": {
+                "application/pdf": {"schema": {"type": "string", "format": "binary"}},
+                "application/json": {
+                    "schema": {"$ref": "#/components/schemas/ReportDocument"}
+                },
+            },
+        },
+        **_errors(401, 403, 404, 409, 422, 503),
+    },
+)
+def export_version(
+    caseId: UUID,
+    reportId: UUID,
+    format: ExportFormat,
+    auth: RequestAuth,
+) -> Response:
+    data = service.export_version(auth, caseId, reportId, format)
+    return Response(
+        content=data,
+        media_type="application/pdf" if format == "pdf" else "application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="report-{reportId}.{format}"',
+        },
+    )

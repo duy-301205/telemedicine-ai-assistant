@@ -36,6 +36,7 @@ OPERATIONS = {
     "generateReport",
     "listReportHistory",
     "getReportVersion",
+    "exportReportVersion",
 }
 
 
