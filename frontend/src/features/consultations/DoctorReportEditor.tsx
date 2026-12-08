@@ -597,6 +597,7 @@ export function DoctorReportEditor({
                             type="button"
                             size="sm"
                             variant={current.mode === 'keep_ai' ? 'primary' : 'secondary'}
+                            disabled={loading || !workspace?.canEdit}
                             onClick={() => {
                               saveKeyRef.current = null;
                               setDirty(true);
@@ -612,6 +613,7 @@ export function DoctorReportEditor({
                             type="button"
                             size="sm"
                             variant={current.mode === 'edit_doctor' ? 'primary' : 'secondary'}
+                            disabled={loading || !workspace?.canEdit}
                             onClick={() => {
                               saveKeyRef.current = null;
                               setDirty(true);
@@ -630,6 +632,7 @@ export function DoctorReportEditor({
                             type="button"
                             size="sm"
                             variant={current.mode === 'exclude' ? 'danger' : 'secondary'}
+                            disabled={loading || !workspace?.canEdit}
                             onClick={() => {
                               saveKeyRef.current = null;
                               setDirty(true);
@@ -659,6 +662,7 @@ export function DoctorReportEditor({
                               className="tm-textarea"
                               rows={3}
                               value={current.replacement}
+                              disabled={loading || !workspace?.canEdit}
                               onChange={(event) => {
                                 saveKeyRef.current = null;
                                 setDirty(true);
@@ -690,6 +694,7 @@ export function DoctorReportEditor({
                     rows={3}
                     placeholder="Nhập ghi chú đối chiếu lâm sàng của bác sĩ..."
                     value={notes}
+                    disabled={loading || !workspace?.canEdit}
                     onChange={(event) => {
                       saveKeyRef.current = null;
                       setDirty(true);
@@ -702,7 +707,7 @@ export function DoctorReportEditor({
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={!workspace?.canEdit || savingDraft || confirming}
+                    disabled={loading || !workspace?.canEdit || savingDraft || confirming}
                     onClick={() => void handleSaveDraft()}
                   >
                     {savingDraft ? 'Đang lưu nháp...' : 'Lưu nháp bác sĩ'}
