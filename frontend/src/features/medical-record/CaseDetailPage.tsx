@@ -30,13 +30,21 @@ import { CaseMembers } from './CaseMembers';
 import { DocumentUpload } from './DocumentUpload';
 import { PdfViewer } from './PdfViewer';
 import { StructuredRecordPanel } from './StructuredRecordPanel';
-import { getReportVersion, type Evidence } from '../reports/api';
+import {
+  getReportVersion,
+  getReportWorkspace,
+  type Evidence,
+  type ReportDetail,
+} from '../reports/api';
 import { resolveCitationNavigation, resolveXrayNavigation } from '../reports/evidence';
 import { ReportWorkspace, type ReportNavigationContext } from '../reports/ReportWorkspace';
+import { ConsultationWorkspace } from '../consultations/ConsultationWorkspace';
+import { DoctorReportEditor } from '../consultations/DoctorReportEditor';
 import { getCurrentXrayImage, getXrayAnalysis, type XrayLabel } from '../xray/api';
 import { XrayWorkspace } from '../xray/XrayWorkspace';
 
-type CaseWorkspaceTab = 'record' | 'xray' | 'report' | 'overview' | 'members';
+type CaseWorkspaceTab =
+  'record' | 'xray' | 'report' | 'doctor-report' | 'consultation' | 'overview' | 'members';
 
 function formatShortCaseId(id: string): string {
   return id.length <= 14 ? id : `${id.slice(0, 8)}…${id.slice(-4)}`;
@@ -107,6 +115,8 @@ export function CaseDetailPage() {
       { id: 'record', label: 'Hồ sơ bệnh án', icon: <IconClipboard /> },
       { id: 'xray', label: 'Ảnh X-quang', icon: <IconActivity /> },
       { id: 'report', label: 'Báo cáo hội chẩn', icon: <IconClipboard /> },
+      { id: 'doctor-report', label: 'Duyệt & Xác nhận', icon: <IconClipboard /> },
+      { id: 'consultation', label: 'Hội chẩn trực tuyến', icon: <IconUsers /> },
       { id: 'overview', label: 'Tổng quan ca', icon: <IconInfo /> },
     ];
     if (visibleCase?.can_manage_access) {
@@ -478,6 +488,26 @@ export function CaseDetailPage() {
         </div>
       )}
 
+      {activeTab === 'doctor-report' && (
+        <div role="tabpanel" id="tabpanel-doctor-report" aria-labelledby="tab-doctor-report">
+          <DoctorReportTabPanel
+            key={`doctor-report-${visibleCase.id}`}
+            caseId={visibleCase.id}
+            onCaseLostAccess={handleCaseLostAccess}
+          />
+        </div>
+      )}
+
+      {activeTab === 'consultation' && (
+        <div role="tabpanel" id="tabpanel-consultation" aria-labelledby="tab-consultation">
+          <ConsultationWorkspace
+            key={`consultation-${visibleCase.id}`}
+            caseId={visibleCase.id}
+            onCaseLostAccess={handleCaseLostAccess}
+          />
+        </div>
+      )}
+
       {activeTab === 'overview' && (
         <div role="tabpanel" id="tabpanel-overview" aria-labelledby="tab-overview">
           <div className="tm-container-narrow">
@@ -533,5 +563,90 @@ export function CaseDetailPage() {
         </div>
       )}
     </div>
+  );
+}
+
+interface DoctorReportTabPanelProps {
+  caseId: string;
+  onCaseLostAccess: () => void;
+}
+
+function DoctorReportTabPanel({ caseId, onCaseLostAccess }: DoctorReportTabPanelProps) {
+  const { status: authStatus, authorizedRequest } = useAuth();
+  const [aiReport, setAiReport] = useState<ReportDetail | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated') {
+      return undefined;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          setLoadError(null);
+          const ws = await authorizedRequest((token) =>
+            getReportWorkspace(token, caseId, { signal: controller.signal, userActivity: true }),
+          );
+          if (!mountedRef.current || controller.signal.aborted) {
+            return;
+          }
+          if (!ws.current) {
+            setAiReport(null);
+            return;
+          }
+          const detail = await authorizedRequest((token) =>
+            getReportVersion(token, caseId, ws.current!.id, {
+              signal: controller.signal,
+              userActivity: true,
+            }),
+          );
+          if (!mountedRef.current || controller.signal.aborted) {
+            return;
+          }
+          setAiReport(detail);
+          return;
+        } catch (err: unknown) {
+          if (!mountedRef.current || controller.signal.aborted) {
+            return;
+          }
+          if (err instanceof ApiClientError && err.status === 404) {
+            onCaseLostAccess();
+            return;
+          }
+          if (err instanceof ApiClientError && err.status === 503 && attempt === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 350));
+            if (!mountedRef.current || controller.signal.aborted) {
+              return;
+            }
+            continue;
+          }
+          setLoadError('Không thể tải báo cáo AI sơ bộ để duyệt. Vui lòng thử lại.');
+          return;
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [authStatus, authorizedRequest, caseId, onCaseLostAccess, reloadToken]);
+
+  if (loadError) {
+    return <ErrorState message={loadError} onRetry={() => setReloadToken((prev) => prev + 1)} />;
+  }
+
+  return (
+    <DoctorReportEditor
+      caseId={caseId}
+      selectedAiReport={aiReport}
+      onCaseLostAccess={onCaseLostAccess}
+    />
   );
 }
