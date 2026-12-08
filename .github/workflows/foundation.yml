@@ -208,6 +208,11 @@ jobs:
           AUTH_JWT_ISSUER: telemedicine-ci
           AUTH_JWT_AUDIENCE: telemedicine-ci
           E2E_ADMIN_EMAIL: admin.e2e@example.com
+          E2E_CONSULTATION_HOST_EMAIL: consultation.e2e@example.com
+          E2E_CONSULTATION_MEETING_KEY: ci-room
+          ZOOM_ADAPTER_MODE: mock
+          ZOOM_OAUTH_REDIRECT_URI: http://127.0.0.1:5173/api/medical-record/consultations/zoom-oauth/callback
+          ZOOM_ROOM_REGISTRY_JSON: '{"ci-room":{"doctorId":"8e10dd7d-0987-4fe3-8b25-6018c2c14f00","meetingNumber":"123456789","accountId":"zoom-acc-1","hostUserId":"zoom-host-1","passcode":"synthetic"}}'
         run: |
           set -euo pipefail
           logs="$(mktemp -d "${RUNNER_TEMP}/foundation-e2e.XXXXXX")"
@@ -265,6 +270,7 @@ jobs:
           export E2E_ADMIN_PASSWORD="Adm!a9$(openssl rand -hex 24)"
           export E2E_SYNTHETIC_TEMP_PASSWORD="Tmp!a9$(openssl rand -hex 24)"
           export E2E_SYNTHETIC_NEW_PASSWORD="New!a9$(openssl rand -hex 24)"
+          export E2E_CONSULTATION_HOST_PASSWORD="$E2E_SYNTHETIC_NEW_PASSWORD"
           secrets=("$FOUNDATION_CANARY" "$CI_DB_PASSWORD" "$AUTH_JWT_KEY_HEX" "$AUTH_RATE_HMAC_KEY_HEX"
                    "$E2E_ADMIN_INITIAL_PASSWORD" "$E2E_ADMIN_PASSWORD"
                    "$E2E_SYNTHETIC_TEMP_PASSWORD" "$E2E_SYNTHETIC_NEW_PASSWORD")
@@ -295,6 +301,30 @@ jobs:
             uv run --locked alembic current --check-heads
             DEV_ADMIN_EMAIL="$E2E_ADMIN_EMAIL" DEV_ADMIN_PASSWORD="$E2E_ADMIN_INITIAL_PASSWORD" \
               uv run --locked python dev_bootstrap.py
+            uv run --locked python - <<'PY'
+          import json
+          import os
+          from datetime import UTC, datetime
+          from uuid import UUID
+
+          from app.core.config import load_database_url
+          from app.db.auth_models import User
+          from app.db.probe import create_database_engine
+          from app.modules.authentication.credentials import hash_new_password
+
+          room = json.loads(os.environ["ZOOM_ROOM_REGISTRY_JSON"])[os.environ["E2E_CONSULTATION_MEETING_KEY"]]
+          email = os.environ["E2E_CONSULTATION_HOST_EMAIL"]
+          now = datetime.now(UTC)
+          engine = create_database_engine(load_database_url())
+          with engine.begin() as connection:
+              connection.execute(User.__table__.insert().values(
+                  id=UUID(room["doctorId"]), email=email, display_name="Synthetic Zoom host",
+                  role="DOCTOR", status="ACTIVE", must_change_password=False,
+                  password_hash=hash_new_password(os.environ["E2E_CONSULTATION_HOST_PASSWORD"], email=email),
+                  created_at=now, updated_at=now,
+              ))
+          engine.dispose()
+          PY
             exec .venv/bin/python -m app.main
           ) > "$logs/backend.log" 2>&1 &
           backend_pid=$!

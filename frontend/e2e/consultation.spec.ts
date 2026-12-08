@@ -94,11 +94,15 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
   page,
 }) => {
   requireAdminCredentials();
+  if (process.env.CI) {
+    expect(MEETING_KEY, 'CI must exercise the mock Zoom lifecycle').not.toBe('');
+  }
   test.setTimeout(240_000);
 
   // Intercept Zoom OAuth authorize URL strictly in test infrastructure to avoid external network requests.
-  await page.route('https://zoom.us/oauth/authorize**', async (route) => {
+  await page.route(/^https:\/\/zoom\.us\/oauth\/authorize\?/, async (route) => {
     const url = new URL(route.request().url());
+    expect(url.searchParams.get('client_id')).toBe('mock-zoom-oauth-client');
     const state = url.searchParams.get('state') ?? '';
     const redirectUri = url.searchParams.get('redirect_uri') ?? '';
     const callbackUrl = new URL(redirectUri);
@@ -244,19 +248,25 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
 
     // Desktop 1280px no horizontal overflow check + screenshot
     await page.setViewportSize({ width: 1280, height: 800 });
-    const desktopOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    );
-    expect(desktopOverflow).toBe(false);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      )
+      .toBeLessThanOrEqual(0);
     await saveScreenshot(page, 'consultation-workspace-desktop.png');
 
     // Mobile 390px fallback & no horizontal overflow check + screenshot
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.getByText(/Màn hình hẹp \/ thiết bị di động/i)).toBeVisible();
-    const mobileOverflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    );
-    expect(mobileOverflow).toBe(false);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      )
+      .toBeLessThanOrEqual(0);
     await saveScreenshot(page, 'consultation-workspace-mobile.png');
     await page.setViewportSize({ width: 1280, height: 800 });
 

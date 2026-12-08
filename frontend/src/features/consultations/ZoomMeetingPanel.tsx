@@ -40,7 +40,7 @@ type SdkRuntimeStatus = 'idle' | 'loading' | 'joined' | 'error' | 'left';
 
 function computeContainerSize(container: HTMLElement | null): { width: number; height: number } {
   const rawWidth = container?.clientWidth ?? 640;
-  const width = Math.max(260, Math.min(rawWidth || 640, 1120));
+  const width = Math.max(1, Math.min(rawWidth, 1120));
   const height = Math.max(320, Math.min(Math.round(width * 0.62), 540));
   return { width, height };
 }
@@ -167,13 +167,7 @@ export function ZoomMeetingPanel({
       try {
         const sdkModule = await loadZoomSdk();
         if (cancelled || !mountedRef.current || activeScopeRef.current !== expectedScope) {
-          if (sdkModule.destroyClient) {
-            try {
-              sdkModule.destroyClient();
-            } catch {
-              // Ignore teardown errors for stale loads.
-            }
-          }
+          // Importing the singleton does not create a client owned by this effect.
           return;
         }
         const rootElement = sdkContainerRef.current;
@@ -209,7 +203,7 @@ export function ZoomMeetingPanel({
           },
         });
         if (cancelled || !mountedRef.current || activeScopeRef.current !== expectedScope) {
-          cleanupSdk();
+          if (clientRef.current === client) cleanupSdk();
           return;
         }
 
@@ -225,7 +219,7 @@ export function ZoomMeetingPanel({
 
         await client.join(joinParams);
         if (cancelled || !mountedRef.current || activeScopeRef.current !== expectedScope) {
-          cleanupSdk();
+          if (clientRef.current === client) cleanupSdk();
           return;
         }
         setSdkState((prev) => ({
@@ -235,8 +229,8 @@ export function ZoomMeetingPanel({
           error: null,
         }));
       } catch {
-        cleanupSdk();
         if (!cancelled && mountedRef.current && activeScopeRef.current === expectedScope) {
+          cleanupSdk();
           setSdkState((prev) => ({
             ...prev,
             scopeKey: expectedScope,
