@@ -99,6 +99,45 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
   }
   test.setTimeout(240_000);
 
+  // Serve a mock module only to this browser context. OAuth and join config
+  // continue through the real backend.
+  await page.route(/\/node_modules\/\.vite\/deps\/@zoom_meetingsdk_embedded\.js(?:\?|$)/, (route) =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `export default {
+        createClient() {
+          return {
+            async init({zoomAppRoot}) {
+              const stage = document.createElement('div');
+              stage.dataset.testid = 'mock-zoom-initialized';
+              stage.style.width = '100%';
+              stage.style.minHeight = '180px';
+              zoomAppRoot.append(stage);
+            },
+            async join() {},
+            async leaveMeeting() {}
+          };
+        },
+        destroyClient() { document.querySelector('[data-testid="mock-zoom-initialized"]')?.remove(); }
+      };`,
+    }),
+  );
+  await page.route(/^https:\/\/[^/]*\.zoom\.us\//, (route) => route.abort());
+  await page.route('https://zoom.us/**', (route) => route.abort());
+
+  async function assertNoOverflow(width: number, phase: string) {
+    const dimensions = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+      viewportWidth: window.innerWidth,
+    }));
+    console.log(
+      `Consultation layout ${phase} ${width}px: ${dimensions.scrollWidth}/${dimensions.clientWidth}`,
+    );
+    expect(dimensions.viewportWidth).toBe(width);
+    expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
+  }
+
   // Intercept Zoom OAuth authorize URL strictly in test infrastructure to avoid external network requests.
   await page.route(/^https:\/\/zoom\.us\/oauth\/authorize\?/, async (route) => {
     const url = new URL(route.request().url());
@@ -241,6 +280,11 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
     });
 
     await page.getByRole('tab', { name: 'Hội chẩn trực tuyến' }).click();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await assertNoOverflow(1280, 'before SDK');
+    await page.getByRole('button', { name: 'Mở phòng họp Zoom trong trang' }).click();
+    await expect(page.getByTestId('mock-zoom-initialized')).toBeVisible();
+    await expect(page.getByText('SDK: Đang kết nối')).toBeVisible();
     await page.getByRole('button', { name: 'Lấy Meeting Link dự phòng' }).click();
     await expect(page.getByRole('link', { name: 'Mở Zoom Meeting Link' })).toBeVisible({
       timeout: 20_000,
@@ -256,6 +300,7 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
       )
       .toBeLessThanOrEqual(0);
     await saveScreenshot(page, 'consultation-workspace-desktop.png');
+    await assertNoOverflow(1280, 'mock SDK initialized');
 
     // Mobile 390px fallback & no horizontal overflow check + screenshot
     await page.setViewportSize({ width: 390, height: 844 });
@@ -268,6 +313,10 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
       )
       .toBeLessThanOrEqual(0);
     await saveScreenshot(page, 'consultation-workspace-mobile.png');
+    await assertNoOverflow(390, 'mock SDK initialized');
+    await page.getByRole('button', { name: 'Rời khung Zoom (giữ phiên hội chẩn)' }).click();
+    await expect(page.getByTestId('mock-zoom-initialized')).toHaveCount(0);
+    await assertNoOverflow(390, 'after SDK cleanup');
     await page.setViewportSize({ width: 1280, height: 800 });
 
     // Save outcome & complete consultation
