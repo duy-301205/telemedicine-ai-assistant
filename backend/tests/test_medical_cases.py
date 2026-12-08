@@ -75,7 +75,7 @@ def _create(send, actor, doctor=None):
         201,
     )
     data = response.json()
-    assert set(data) == {"id", "created_at"}
+    assert set(data) == {"id", "created_at", "case_code"}
     return data["id"], f"{_CASES}/{data['id']}"
 
 
@@ -99,8 +99,31 @@ def test_case_creation_scope_and_pagination(scenario):
         ("staff", staff_path, False),
     ):
         detail = expect(send(actor, "GET", path), 200).json()
-        assert set(detail) == {"id", "created_at", "document", "can_manage_access"}
+        assert set(detail) == {
+            "id",
+            "created_at",
+            "case_code",
+            "document",
+            "can_manage_access",
+        }
         assert detail["document"] is None and detail["can_manage_access"] is can_manage
+        result = expect(
+            send(
+                actor, "GET", _CASES, params={"case_code": detail["case_code"].lower()}
+            ),
+            200,
+        ).json()
+        assert [item["id"] for item in result["items"]] == [detail["id"]]
+        assert result["items"][0]["case_code"] == detail["case_code"]
+        assert (
+            expect(
+                send(
+                    "doctor", "GET", _CASES, params={"case_code": detail["case_code"]}
+                ),
+                200,
+            ).json()["items"]
+            == []
+        )
     document = MedicalDocument.__table__
     with engine.begin() as connection:
         connection.execute(

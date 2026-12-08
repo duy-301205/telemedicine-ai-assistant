@@ -27,7 +27,15 @@ _cases = MedicalCase.__table__
 _members = MedicalCaseMember.__table__
 _documents = MedicalDocument.__table__
 _users = User.__table__
-_summary = (_cases.c.id, _cases.c.created_at)
+_summary = (_cases.c.id, _cases.c.created_at, _cases.c.case_number)
+
+
+def _case_summary(row):
+    return {
+        "id": row["id"],
+        "created_at": row["created_at"],
+        "case_code": f"MC{row['case_number']:03d}",
+    }
 
 
 def _case_cursor(cursor: str) -> tuple[datetime, UUID]:
@@ -41,7 +49,12 @@ def _case_cursor(cursor: str) -> tuple[datetime, UUID]:
     raise HTTPException(422, detail="VALIDATION_ERROR")
 
 
-def list_cases(auth: RequestAuthorization, limit: int, cursor: str | None):
+def list_cases(
+    auth: RequestAuthorization,
+    limit: int,
+    cursor: str | None,
+    case_code: str | None = None,
+):
     actor = auth.require(Permission.ACCOUNT)
     require_case_role(actor)
     query = (
@@ -54,6 +67,11 @@ def list_cases(auth: RequestAuthorization, limit: int, cursor: str | None):
         query = query.where(
             tuple_(_cases.c.created_at, _cases.c.id) < _case_cursor(cursor)
         )
+    if case_code is not None:
+        case_number = int(case_code[2:])
+        if not 1 <= case_number <= 2**63 - 1:
+            raise HTTPException(422, detail="VALIDATION_ERROR")
+        query = query.where(_cases.c.case_number == case_number)
     with auth.service.engine.connect() as connection:
         rows = connection.execute(query).mappings().all()
     items = rows[:limit]
@@ -62,7 +80,10 @@ def list_cases(auth: RequestAuthorization, limit: int, cursor: str | None):
         last = items[-1]
         next_cursor = f"{last['created_at'].isoformat()}|{last['id']}"
     auth.record_successful_activity(Permission.ACCOUNT)
-    return {"items": items, "next_cursor": next_cursor}
+    return {
+        "items": [_case_summary(item) for item in items],
+        "next_cursor": next_cursor,
+    }
 
 
 def create_case(auth: RequestAuthorization, doctor_id: UUID | None):
@@ -105,7 +126,7 @@ def create_case(auth: RequestAuthorization, doctor_id: UUID | None):
             occurred_at=now,
         )
         auth.record_mutation_activity(mutation)
-    return case
+    return _case_summary(case)
 
 
 def get_case(auth: RequestAuthorization, case_id: UUID):
@@ -150,8 +171,7 @@ def get_case(auth: RequestAuthorization, case_id: UUID):
         }
     auth.record_successful_activity(Permission.ACCOUNT)
     return {
-        "id": case["id"],
-        "created_at": case["created_at"],
+        **_case_summary(case),
         "can_manage_access": case["can_manage_access"],
         "document": document,
     }

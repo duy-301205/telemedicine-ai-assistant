@@ -395,8 +395,8 @@ export function CaseDetailPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       <PageHeader
-        title={`Ca bệnh ${formatShortCaseId(visibleCase.id)}`}
-        subtitle={`Mã ca: ${visibleCase.id} · Tạo lúc ${new Date(visibleCase.created_at).toLocaleString('vi-VN')}`}
+        title={`Ca bệnh ${visibleCase.case_code ?? formatShortCaseId(visibleCase.id)}`}
+        subtitle={`Tạo lúc ${new Date(visibleCase.created_at).toLocaleString('vi-VN')}`}
         badges={
           <>
             <Badge variant={visibleCase.can_manage_access ? 'primary' : 'neutral'}>
@@ -519,7 +519,7 @@ export function CaseDetailPage() {
               <CardBody>
                 <dl className="tm-dl">
                   <dt>Mã ca bệnh</dt>
-                  <dd className="tm-mono">{visibleCase.id}</dd>
+                  <dd className="tm-mono">{visibleCase.case_code ?? visibleCase.id}</dd>
 
                   <dt>Thời điểm tạo</dt>
                   <dd>{new Date(visibleCase.created_at).toLocaleString('vi-VN')}</dd>

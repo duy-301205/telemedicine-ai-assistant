@@ -20,6 +20,7 @@
             "schema": {"type": "integer","minimum": 1,"maximum": 100,"default": 25}
           },
           {"name": "cursor","in": "query","schema": {"type": "string","maxLength": 512}},
+          {"name": "case_code","in": "query","description": "Tìm đúng mã hiển thị, ví dụ MC001, trong phạm vi ca được cấp quyền.","schema": {"type": "string","pattern": "^[Mm][Cc][0-9]{1,19}$"}},
           {"$ref": "#/components/parameters/UserActivity"}
         ],
         "responses": {
@@ -526,8 +527,8 @@
       "CaseSummary": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id","created_at"],
-        "properties": {"id": {"type": "string","format": "uuid"},"created_at": {"type": "string","format": "date-time"}}
+        "required": ["id","created_at","case_code"],
+        "properties": {"id": {"type": "string","format": "uuid"},"created_at": {"type": "string","format": "date-time"},"case_code": {"type": "string","pattern": "^MC[0-9]{3,19}$"}}
       },
       "CaseList": {
         "type": "object",
@@ -541,10 +542,11 @@
       "CaseDetail": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id","created_at","document","can_manage_access"],
+        "required": ["id","created_at","case_code","document","can_manage_access"],
         "properties": {
           "id": {"type": "string","format": "uuid"},
           "created_at": {"type": "string","format": "date-time"},
+          "case_code": {"type": "string","pattern": "^MC[0-9]{3,19}$"},
           "document": {
             "oneOf": [{"$ref": "#/components/schemas/Document"},{"type": "object","nullable": true,"enum": [null]}]
           },

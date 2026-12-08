@@ -12,6 +12,7 @@ from app.modules.cases import service
 router = APIRouter(prefix="/api/medical-record")
 Limit = Annotated[int, Query(ge=1, le=100)]
 CaseCursor = Annotated[str, Query(max_length=512)]
+CaseCodeQuery = Annotated[str, Query(pattern=r"^[Mm][Cc][0-9]{1,19}$")]
 _CASE_ERRORS = _errors(401, 403, 404, 422, 500, 503)
 _MEMBERSHIP_ERRORS = _errors(401, 403, 404, 409, 422, 500, 503)
 
@@ -27,6 +28,7 @@ class CreateCase(StrictBody):
 class CaseSummary(StrictBody):
     id: UUID
     created_at: datetime
+    case_code: Annotated[str, Field(pattern=r"^MC[0-9]{3,19}$")]
 
 
 class CaseList(StrictBody):
@@ -88,8 +90,13 @@ async def _require_empty_body(request: Request) -> None:
     response_model=CaseList,
     responses=_errors(401, 403, 422, 500, 503),
 )
-def list_cases(auth: RequestAuth, limit: Limit = 25, cursor: CaseCursor | None = None):
-    return service.list_cases(auth, limit, cursor)
+def list_cases(
+    auth: RequestAuth,
+    limit: Limit = 25,
+    cursor: CaseCursor | None = None,
+    case_code: CaseCodeQuery | None = None,
+):
+    return service.list_cases(auth, limit, cursor, case_code)
 
 
 @router.post(

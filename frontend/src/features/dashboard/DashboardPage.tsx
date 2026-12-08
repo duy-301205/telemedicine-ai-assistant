@@ -368,7 +368,7 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
                 <tr key={item.id}>
                   <td>
                     <Link to={`/medical-record/cases/${item.id}`} className="tm-mono">
-                      {item.id}
+                      {item.case_code ?? item.id}
                     </Link>
                   </td>
                   <td>{formatTimestamp(item.created_at)}</td>
