@@ -215,6 +215,13 @@
 
 ---
 
+### Bàn giao kiểm thử tổng hợp theo quyết định người dùng (2026-12-08)
+
+- Người dùng chấp nhận bỏ qua các bước T021–T022 còn lại để bắt đầu kiểm thử tổng hợp Feature 001–006 trên `http://localhost:5173`. Quyết định này áp dụng cho bàn giao kiểm thử local. Các checkbox kỹ thuật bên trên phản ánh bằng chứng nghiệm thu còn thiếu.
+- T021 đã quan sát confidential OAuth trả kết quả đủ để tra `account_id` và `id` của Zoom host qua HTTPS loopback. Trên workspace tích hợp, người dùng tạo phiên từ báo cáo đã xác nhận, gắn phòng và mở Zoom nhúng với host role 1. Còn thiếu evidence live riêng về từ chối identity mismatch và participant role 0 không nhận ZAK. Hai trường hợp có evidence tự động từ T020.
+- T022 đã quan sát Zoom Component View trong workspace và người dùng xác nhận đã thấy thanh điều khiển mic/camera. Còn thiếu evidence live về audio/video hai chiều, chia sẻ màn hình, layout ở zoom mặc định, cleanup trong phiên và Meeting Link fallback trên thiết bị mobile mục tiêu.
+- Frontend và readiness tại `localhost:5173` trả 200. Docker phục vụ PostgreSQL, còn frontend Vite và backend chạy local. Zoom Mock có bằng chứng của Playwright T020. Live Zoom dùng profile HTTPS T021 riêng. T023 chờ lượt kiểm thử tổng hợp của người dùng. T024 chờ xác nhận nghiệm thu và quyết định merge. MT3 thuộc Feature 009.
+
 ## Dependencies & Execution Order
 
 `T001 → T002 → T003 → T004 → T005 → T006 → T007 → T008 → T009 → T010 → T011 → T012 (Backend Completion Gate PASS) → T013 → T014 → T015 → T016 → T017 → T018 → T019 → T020 → T021 (Mandatory OAuth/Identity Checkpoint) → T022 → T023 → T024`.
