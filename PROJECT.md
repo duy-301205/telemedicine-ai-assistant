@@ -48,6 +48,8 @@ Giai đoạn Web dùng dữ liệu tổng hợp và Mock AI Provider, giữ inte
 
 ### Quyết định phạm vi Feature 006 — Zoom nhúng
 
+Backend Completion Gate T012 đã đạt trên hosted Linux x64. Antigravity có thể bắt đầu T013–T016 trên Draft PR #25. Xem revision, bằng chứng CI và các checkpoint còn lại trong [tasks.md](specs/006-telemedicine-consultation/tasks.md) và hướng dẫn tích hợp trong [quickstart.md](specs/006-telemedicine-consultation/quickstart.md).
+
 Người dùng phê duyệt ngày 2026-12-06. Luồng chính dùng Zoom Meeting SDK for Web — Component View để nhúng cuộc họp trực tiếp vào website Telemedicine. Workspace hỗ trợ camera, microphone và chia sẻ màn hình, đồng thời cho người có quyền xem hồ sơ bệnh án, ảnh X-quang và báo cáo. Zoom Meeting Link dùng làm phương án dự phòng.
 
 Định hướng kỹ thuật gồm React + TypeScript, `@zoom/meetingsdk` và `ZoomMtgEmbedded`. FastAPI xác minh quyền trước khi cấp Meeting SDK JWT. Dùng Zoom OAuth, REST API và ZAK theo nhu cầu đã xác minh. PostgreSQL lưu metadata cuộc họp và môi trường triển khai dùng HTTPS. Zoom Client Secret chỉ ở backend. Không ghi hình, tự động gửi dữ liệu bệnh án sang Zoom hoặc xây dựng WebRTC riêng.
@@ -58,6 +60,8 @@ Khi bắt đầu Feature 006, thực hiện Technical Spike trước khi chốt 
 - Thử quyền tham gia và bắt đầu cuộc họp, yêu cầu host/ZAK, giới hạn tài khoản và giấy phép, cùng điều kiện Zoom xét duyệt ứng dụng tham gia cuộc họp bên ngoài tài khoản.
 - Kiểm tra camera, microphone, chia sẻ màn hình, vòng đời SDK và cleanup, tương thích desktop/mobile và fallback bằng Meeting Link. Zoom mô tả Component View dành cho desktop, vì vậy cần ghi rõ kết quả kiểm chứng và cách dùng fallback trên mobile.
 - Đối chiếu Zoom Developer Docs hiện hành và lưu bằng chứng spike trước khi chốt triển khai. [Web SDK](https://developers.zoom.us/docs/meeting-sdk/web/) · [Component View](https://developers.zoom.us/docs/meeting-sdk/web/component-view/) · [Get started](https://developers.zoom.us/docs/meeting-sdk/web/get-started/) · [Authorization](https://developers.zoom.us/docs/meeting-sdk/auth/) · [Credentials](https://developers.zoom.us/docs/meeting-sdk/get-credentials/)
+
+Technical Spike meeting nội bộ đã đóng theo bằng chứng live S1–S4 do người dùng xác nhận. React/React DOM 18.3.1 và Zoom Meeting SDK 6.10.5 đã được phê duyệt. Confidential OAuth production và Zoom identity binding có checkpoint riêng. [Hồ sơ Feature 006](specs/006-telemedicine-consultation/technical-spike.md)
 
 ### Giai đoạn 2 — AI thật và nghiệm thu KPI
 

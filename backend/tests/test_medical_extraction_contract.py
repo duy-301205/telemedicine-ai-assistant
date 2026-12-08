@@ -16,7 +16,13 @@ from tests.test_case_authorization import (
     auth_schema,
     medical_schema,
 )
-from tests.test_medical_case_contract import _DOCUMENT, _enum, _resolve, live
+from tests.test_medical_case_contract import (
+    _CONSULTATION_OPERATIONS,
+    _DOCUMENT,
+    _enum,
+    _resolve,
+    live,
+)
 from tests.test_medical_cases import _create, scenario, setup
 from tests.test_medical_document_contract import _upload, pdf_bytes, root
 
@@ -83,6 +89,7 @@ def test_all_twelve_medical_record_operations_registered(live):
         and "/reports" not in path
         for method in item
         if method in {"get", "post", "put", "delete"}
+        and (path, method) not in _CONSULTATION_OPERATIONS
     }
     expected_ops = {
         (path, method)

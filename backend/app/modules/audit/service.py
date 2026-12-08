@@ -40,6 +40,20 @@ XRAY_ACTIONS = frozenset(
 REPORT_ACTIONS = frozenset(
     {"REPORT_GENERATE", "REPORT_REGENERATE", "REPORT_EXPORT", "REPORT_ACCESS_DENIED"}
 )
+CONSULTATION_ACTIONS = frozenset(
+    {
+        "DOCTOR_REPORT_DRAFT_SAVED",
+        "DOCTOR_REPORT_CONFIRMED",
+        "DOCTOR_REPORT_EXPORTED",
+        "CONSULTATION_CREATED",
+        "CONSULTATION_LINKED",
+        "CONSULTATION_STARTED",
+        "CONSULTATION_JOIN_ALLOWED",
+        "CONSULTATION_JOIN_DENIED",
+        "CONSULTATION_OUTCOME_SAVED",
+        "CONSULTATION_COMPLETED",
+    }
+)
 OUTCOMES = frozenset({"SUCCESS", "FAILURE", "DENIED"})
 REASONS = frozenset(
     {
@@ -173,7 +187,7 @@ def write_audit(
     if not connection.in_transaction():
         raise AuditWriteError()
     if (
-        action not in ACTIONS | XRAY_ACTIONS | REPORT_ACTIONS
+        action not in ACTIONS | XRAY_ACTIONS | REPORT_ACTIONS | CONSULTATION_ACTIONS
         or outcome not in OUTCOMES
         or actor_kind not in {"USER", "OPERATOR", "SYSTEM"}
         or (actor_kind != "USER" and actor_user_id is not None)
@@ -194,7 +208,13 @@ def write_audit(
         refs.update(case_id=case_id, report_version_id=report_version_id)
     elif report_version_id is not None:
         raise AuditWriteError()
-    if case_id is not None and action not in XRAY_ACTIONS | REPORT_ACTIONS:
+    if action in CONSULTATION_ACTIONS:
+        if case_id is None:
+            raise AuditWriteError()
+        refs["case_id"] = case_id
+    if case_id is not None and action not in (
+        XRAY_ACTIONS | REPORT_ACTIONS | CONSULTATION_ACTIONS
+    ):
         raise AuditWriteError()
     event_id = uuid4()
     try:
@@ -229,7 +249,7 @@ def warn_audit_failure(*, action: str, revocation_committed: bool = False) -> No
         extra={
             "correlation_id": str(uuid4()),
             "audit_action": action
-            if action in ACTIONS | XRAY_ACTIONS | REPORT_ACTIONS
+            if action in ACTIONS | XRAY_ACTIONS | REPORT_ACTIONS | CONSULTATION_ACTIONS
             else "UNKNOWN",
             "revocation_committed": revocation_committed,
         },

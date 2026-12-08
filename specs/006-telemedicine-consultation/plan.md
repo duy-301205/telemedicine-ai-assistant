@@ -8,20 +8,20 @@
 
 **Baseline** — f5bf7714db39b2c6de79197a2e71eb65c5fa8aae, tree 8e27a8f02dd6bb333e38cb51dac66cae3aa2d0c2. Feature 005 COMPLETE, Alembic baseline 0006_report_audit.
 
-**Trạng thái** — Thiết kế core hoàn tất để review. Thiết kế phụ thuộc Zoom tạm thời và chờ bằng chứng Spike. Chưa READY FOR TASKS.
+**Trạng thái** — Spike S1–S4 đã đóng trong phạm vi meeting nội bộ. Dependency được phê duyệt. Dependency Regression Gate trên Hosted Linux x64 CI (Run `47820272978`, PostgreSQL 17.9 pinned) đã **PASS**. Thiết kế đã chốt để lập `tasks.md` và chạy Analyze. Production OAuth và identity binding có điều kiện kiểm chứng riêng trước release.
 
 ## Summary
 
-Mở rộng Modular Monolith bằng luồng nháp riêng theo tác giả, xác nhận bất biến có lịch sử và hội chẩn ghim đúng bản xác nhận. Telemedicine giữ trạng thái nghiệp vụ độc lập. Zoom Component View và Meeting Link phục vụ tham gia cuộc họp qua lớp tích hợp hẹp, với kiểu dữ liệu, cơ chế provisioning, host authorization và phiên bản SDK chỉ khóa sau Spike.
+Mở rộng Modular Monolith bằng luồng nháp riêng theo tác giả, xác nhận bất biến có lịch sử và hội chẩn ghim đúng bản xác nhận. Telemedicine giữ trạng thái nghiệp vụ độc lập. Zoom Component View và Meeting Link phục vụ tham gia cuộc họp qua lớp tích hợp hẹp cho linked meeting nội bộ tạo sẵn, xác thực host riêng và cấp SDK JWT từ backend.
 
 ## Technical Context
 
 | Mục | Baseline / quyết định |
 | --- | --- |
 | Backend | Python 3.12, uv, FastAPI, SQLAlchemy Core và PostgreSQL 17.9. Tái dùng guard 002, D1–D6, cách đọc nguồn/fingerprint và renderer của 005 khi phù hợp. |
-| Frontend | React 19, TypeScript 5.9, Vite 8, Node 22.17.1/npm 10.9.2. Tái dùng CaseDetailPage, Design System, viewer và điều hướng bằng chứng 003–005. |
+| Frontend | React/DOM 18.3.1, @types/react 18.3.32, @types/react-dom 18.3.7 và Zoom SDK 6.10.5 pin chính xác đã được người dùng duyệt. TypeScript 5.9, Vite 8, Node 22.17.1/npm 10.9.2. Tái dùng CaseDetailPage, Design System, viewer và điều hướng bằng chứng 003–005. |
 | Storage | PostgreSQL quản lý bản duyệt, phiên, kết quả và audit. PDF/X-quang tiếp tục ở storage riêng theo 003–004, chỉ lưu liên kết cùng ca. |
-| Integrations | Zoom Web Meeting SDK Component View, fallback bằng Meeting Link. Chế độ internal và liên kết meeting tạo sẵn là hướng mặc định cần kiểm chứng. REST/OAuth, ZAK và quyền tài khoản còn phụ thuộc Spike. Thử npm strict trong scratch trả ERESOLVE vì SDK 6.10.5 khai báo React/React DOM 18.3.1 trong khi lockfile dự án ghim 19.3.1. Scratch dùng React/React DOM 18.3.1 đã qua cài đặt strict, TypeScript, Vite build và browser smoke cho createClient. Cần xác minh hướng tương thích production và kiểm live trước khi chốt pin hoặc thay dependency. |
+| Integrations | ZoomMtgEmbedded Component View lazy-loaded trong một React runtime; Meeting Link fallback. Meeting tạo sẵn trong cùng Zoom account, gắn bằng alias registry server. Dùng OAuth để lấy ZAK host. Phạm vi chưa cần REST tạo meeting. |
 | Testing | Pytest/PostgreSQL, Ruff, Vitest, Playwright, GitHub Actions. Dữ liệu tổng hợp và adapter Zoom giả lập trong CI. |
 | Performance | Giữ điều kiện MT3 theo PROJECT. Ngoài đo nghiên cứu, ghi hiệu năng Mock riêng và gắn revision/môi trường. |
 | Scope | Web + Mock AI. Một phiên chưa hoàn tất mỗi ca, nhiều phiên lịch sử. Không thêm hạ tầng phân tán cho nghiệp vụ này. |
@@ -31,11 +31,11 @@ Mở rộng Modular Monolith bằng luồng nháp riêng theo tác giả, xác n
 | Nguyên tắc | Trước và sau thiết kế |
 | --- | --- |
 | I–IV, X | Giữ PROJECT, KPI, ba nhãn, nguồn Mock và vai trò hỗ trợ. Lưu bản AI nguyên vẹn, nội dung bác sĩ có tác giả, citation chỉ thừa kế cho nhận định còn nguyên căn cứ. Đánh giá phần mềm, Live Zoom, nghiên cứu và chuyên gia được ghi riêng. |
-| V | Tái dùng D1–D6 và kho riêng. Hạn chế dữ liệu gửi Zoom, dùng fixture tổng hợp, không đưa secret/credential vào Git, log hoặc audit. Kiểm chứng giới hạn thu hồi ở Spike. |
+| V | Tái dùng D1–D6 và kho riêng. Hạn chế dữ liệu gửi Zoom, dùng fixture tổng hợp, không đưa secret/credential vào Git, log hoặc audit. Spike đã ghi nhận giới hạn thu hồi với credential/link đã cấp và người đã vào Zoom. |
 | VI–VII | Chốt contract và parity tại Backend Completion Gate. Chỉ thực hiện task đã giao và Ready sau Tasks/Analyze. User duyệt phạm vi và reviewer độc lập cấp verdict. |
 | VIII–IX | Mở rộng phần trực tiếp phụ thuộc 002–005. Tái sử dụng guard, transaction, viewer và renderer. Kiểm chứng phương án họp liên kết trước khi cân nhắc OAuth/REST hoặc thay đổi kiến trúc. |
 
-Kết quả rà thiết kế core đáp ứng các nguyên tắc. Gate tích hợp Zoom còn phụ thuộc bằng chứng, không phải sai lệch constitution.
+Thiết kế core và S1–S4 của meeting nội bộ đáp ứng các nguyên tắc theo bằng chứng đã ghi. Production confidential OAuth và identity binding vẫn là checkpoint tích hợp riêng, không phải sai lệch constitution.
 
 ## Project Structure
 
@@ -52,7 +52,7 @@ Kết quả rà thiết kế core đáp ứng các nguyên tắc. Gate tích h�
 
 ## Phase 0 — Research và Technical Spike
 
-[Research](research.md) quyết định phần độc lập nhà cung cấp. [Technical Spike](technical-spike.md) là nguồn evidence cho version pin, account/license, internal/external, host, join, cleanup, fallback và privacy. Kết quả Live Zoom là điều kiện khóa thiết kế provisioning và cấu hình join chính thức. Nếu linked meeting không đạt, ghi use case thiếu và tác động của REST trước khi trình duyệt thay đổi liên quan quyền/chi phí.
+[Research](research.md) quyết định phần độc lập nhà cung cấp. [Technical Spike](technical-spike.md) là nguồn evidence cho version pin, account/license, internal/external, host, join, cleanup, fallback và privacy. S1–S4 của linked meeting nội bộ đã đóng theo bằng chứng live và xác nhận người dùng. Giữ giới hạn của credential đã phát và người đã vào Zoom. Production OAuth trên HTTPS và scope nhận diện host vẫn cần kiểm; không suy ra từ loopback PKCE của scratch.
 
 ## Phase 1 — Data, API và giao dịch
 
@@ -60,12 +60,14 @@ Kết quả rà thiết kế core đáp ứng các nguyên tắc. Gate tích h�
 - **Confirm** — Tái kiểm session/role rồi khóa ca theo thứ tự hiện hành. Trong cùng transaction đối chiếu nháp, confirmed head kỳ vọng, report version hiện hành và fingerprint nguồn. Tạo bản bất biến, đổi head và ghi audit atomically. Hai xác nhận cùng head chỉ một thành công. AI regenerate không sửa bản xác nhận lịch sử. Export render ngoài đoạn giữ khóa, rồi tái kiểm projection/quyền trước khi phát tệp.
 - **Consultation** — PREPARING → IN_PROGRESS → COMPLETED. Một unfinished/session per case được chặn ở tầng DB và có lỗi nghiệp vụ. Re-pin có chủ ý khi PREPARING và nguồn mới đã được xác nhận. Bắt đầu kiểm quyền chủ trì, phiên bản đã ghim và dữ kiện meeting theo phương án được duyệt. Sau bắt đầu, report pin bất biến. Hoàn tất ghi kết quả và chuyển trạng thái cùng transaction. Chủ trì mất quyền không kích hoạt chuyển quyền hoặc đổi trạng thái tự động.
 - **Retry** — Mutations có precondition và khóa idempotency theo operation/tài nguyên/người gọi với digest payload. Kiểm quyền kể cả replay. Cùng khóa và payload trả lại kết quả đã commit, khác payload báo xung đột. Với unknown commit, đọc lại trên transaction mới bằng định danh/khóa cũ trước khi retry. Không tái phát credential tạm đã hết hạn theo cơ chế replay.
-- **Zoom** — Endpoint cấp cấu hình bảo vệ như mutation, kiểm quyền cả nhúng và fallback, quyết định host từ actor/meeting ownership phía máy chủ. Không cấp join trước khi nghiệp vụ cho phép, hoặc cho STAFF. Tái kiểm quyền, trạng thái và liên kết trước phát kết quả nếu có I/O bên ngoài. Bất kỳ external side effect nào phải nằm ngoài DB transaction. Nếu REST được chọn, lưu intent/correlation trước khi gọi, đối chiếu external record khi mất phản hồi hoặc commit lỗi, không blind retry giai đoạn tạo. Trường hợp Zoom không hỗ trợ đối soát an toàn cần quy trình xử lý orphan/timeout và được duyệt trước implementation.
-- **Contract** — OpenAPI 3.1 giữ quy ước path/case scope, lỗi 401/403/404/409 và validation theo 002–005, CSRF khi ghi/cấp quyền, no-store và audit metadata. Payload Zoom, cách gắn meeting và cấp quyền host còn provisional. [OpenAPI](contracts/telemedicine-consultation.openapi.json) · [Data model](data-model.md)
+- **Zoom room** — Vận hành xác minh trước room nội bộ và own host, cấu hình alias, room ID, Zoom account/host IDs, mapping Telemedicine doctor, revision cấu hình và passcode phía server. PUT preparation chỉ nhận alias, khóa sau start. Metadata đọc chỉ có trạng thái, không phát link hoặc credential. Fallback dùng HTTPS participant link đúng room, bỏ query/fragment. Host quản lý fallback bằng phiên Zoom đã đăng nhập.
+- **Host authorization** — Dùng Authorization Code của confidential General app trên public HTTPS origin đã cấp phép. Luồng PKCE loopback scratch chứng minh consent, không dùng .env role hoặc guard local làm xác thực production. POST consent kiểm bearer/session, D1–D6 và Origin/CSRF, tạo state một lần, cookie callback HttpOnly/Secure/SameSite=Lax. Callback GET xác minh cookie và session đã liên kết với state, không kỳ vọng browser mang bearer header. Bind actor/ca/phiên/meeting/config revision; tái kiểm trước và sau các cuộc gọi ngoài DB transaction. Redirect nội bộ cố định từ state, query OAuth bị redact tại proxy và app. Trình duyệt điều hướng cấp cao từ URL server dựng, không dùng form redirect cross-origin.
+- **Credentials** — Telemedicine JWT cấp quyền ứng dụng. OAuth access token dùng ở backend để kiểm danh tính qua GET /users/me (scope user:read:user đã xác minh từ tài liệu hiện hành, cần cấp trên app dev phù hợp) và lấy ZAK qua GET /users/me/zak (scope user:read:zak). So Zoom user/account với binding do vận hành xác minh trước khi lấy ZAK. Bỏ access/refresh token sau use case. Grant ZAK lưu RAM ngắn hạn theo session/actor/room, hết hạn hoặc bị vô hiệu hóa khi mất quyền/đổi room/restart; dùng một backend worker cho prototype cho tới khi có cơ chế ephemeral store được duyệt. SDK JWT server ký theo room và role; host role 1 nhận ZAK còn hiệu lực, participant role 0 không nhận ZAK. Issue theo từng lượt, no-store và không replay. Trả mã ZOOM_HOST_AUTH_REQUIRED khi hết hạn, hướng dẫn consent lại. Không gửi PHI tự động. Quyền thu hồi chỉ chặn phát mới tại Telemedicine; quyền đã cấp và người đã join còn phụ thuộc Zoom, không tự tuyên bố cưỡng chế.
+- **Contract** — OpenAPI 3.1 mô tả binding, embedded host/participant, link fallback và hai operation khởi tạo OAuth/callback. Bản chốt thiết kế. Kiểm chứng OAuth production trên HTTPS và identity binding là điều kiện nghiệm thu tích hợp Zoom. Tái kiểm quyền/phiên và audit chỉ metadata. [OpenAPI](contracts/telemedicine-consultation.openapi.json) · [Data model](data-model.md)
 
 ## Phase 1 — Frontend và xác minh
 
-Editor hiển thị nguồn AI bất biến cạnh nội dung bác sĩ, có draft save, conflict, stale, confirm và lịch sử. Confirmed viewer và export hiển thị version/provenance. Workspace gồm preparation, panel cuộc họp, dữ liệu ca/ROI/báo cáo/checklist, ghi chú, kết quả và nút kết thúc. Khi SDK thiếu hỗ trợ, mở Meeting Link được cấp theo quyền với đường quay về ca. Loại bỏ callback cũ theo session, ca, report version, consultation ID, meeting lifecycle và operation identity. Release camera/mic khi unmount/đổi ca, xử lý quyền browser và lỗi an toàn. Giới hạn mobile/resize theo Spike.
+Editor hiển thị nguồn AI bất biến cạnh nội dung bác sĩ, có draft save, conflict, stale, confirm và lịch sử. Confirmed viewer và export hiển thị version/provenance. Workspace gồm preparation, panel cuộc họp, dữ liệu ca/ROI/báo cáo/checklist, ghi chú, kết quả và nút kết thúc. Khi SDK thiếu hỗ trợ, mở Meeting Link được cấp theo quyền với đường quay về ca. Loại bỏ callback cũ theo session, ca, report version, consultation ID, meeting lifecycle và operation identity. Release camera/mic khi unmount/đổi ca, xử lý quyền browser và lỗi an toàn. Live Spike ghi nhận horizontal overflow và panel tràn container. Trong Frontend planning, giới hạn panel theo chiều rộng workspace, cho grid/flex co bằng min-width: 0, đo kích thước container để resize SDK và chuyển bố cục ở breakpoint hẹp. Acceptance trên desktop và viewport hẹp phải kiểm không có horizontal scroll ngoài ý muốn và các Zoom controls nằm trong panel hoặc có đường mở fallback rõ ràng. Component View hướng desktop; trên mobile dùng Meeting Link. Kiểm StrictMode, leave/destroy, unmount/remount, đổi ca và logout. Phải giải phóng thiết bị, bỏ trạng thái SDK cũ và giữ các viewer, Design System hoạt động. Đóng tab Zoom không tự động chuyển trạng thái nghiệp vụ hội chẩn. Gate áp dụng dependency chạy full frontend trên PostgreSQL 17.9. Required hosted CI vẫn bắt buộc tại mốc nghiệm thu.
 
 | Trace | Bằng chứng dự kiến |
 | --- | --- |
@@ -81,4 +83,4 @@ Backend Completion Gate yêu cầu migration upgrade/downgrade, constraint và c
 
 - **Codex khoảng 50% effort** — DB/migration, contract, transaction, case/session authorization, backend core, phần server Zoom, CI và bàn giao gate.
 - **Antigravity khoảng 50% effort** — Batch backend phù hợp là test/renderer PDF/JSON và adapter fixture dưới contract Codex, sau đó editor, workspace, tích hợp Zoom frontend, Vitest và Playwright. Điều chỉnh effort tại Tasks khi biết phạm vi Zoom. Frontend production bắt đầu sau Backend Completion Gate. PoC scratch thuộc Spike.
-- **Prerequisite còn mở** — tài khoản Zoom được cấp quyền, test meeting và credentials dev trong môi trường cô lập, cách giải quyết peer conflict có bằng chứng, S1–S4 có evidence, chốt các trường provisional và người dùng duyệt Plan. Chưa phát sinh quyết định nghiệp vụ mới. Chỉ trình duyệt thêm nếu phải dùng REST, quyền/giấy phép ngoài điều kiện prototype, hoặc thay phạm vi do Spike.
+- **Gate trước Tasks** — Spike nội bộ đã đóng và dependency đã duyệt. Chỉ chạy Tasks sau khi full frontend regression trên PostgreSQL 17.9 đạt. Xác nhận production OAuth confidential và scope/identity thật là checkpoint tích hợp trước release, cần task và bằng chứng riêng. Không dùng kết quả PKCE để gắn PASS cho checkpoint này.

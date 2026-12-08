@@ -10,6 +10,18 @@ CONTRACT = (
     / "specs/003-medical-record/contracts/medical-record.openapi.json"
 )
 _DOCUMENT = json.loads(CONTRACT.read_text(encoding="utf-8"))
+_CONSULTATION_DOCUMENT = json.loads(
+    (
+        CONTRACT.parents[2]
+        / "006-telemedicine-consultation/contracts/telemedicine-consultation.openapi.json"
+    ).read_text(encoding="utf-8")
+)
+_CONSULTATION_OPERATIONS = {
+    (path, method)
+    for path, item in _CONSULTATION_DOCUMENT["paths"].items()
+    for method in item
+    if method in {"get", "post", "put", "delete"}
+}
 _CASE_OPERATIONS = {
     (path, method): (item, operation)
     for path, item in _DOCUMENT["paths"].items()
@@ -67,6 +79,7 @@ def test_case_route_surface(live):
         and "/reports" not in path
         for method in item
         if method in {"get", "post", "put", "delete"}
+        and (path, method) not in _CONSULTATION_OPERATIONS
     }
     assert paths == set(_CASE_OPERATIONS)
     assert not any(

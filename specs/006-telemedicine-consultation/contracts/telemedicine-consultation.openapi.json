@@ -3,7 +3,7 @@
   "info": {
     "title": "Telemedicine — Doctor Report & Consultation",
     "version": "0.6.0-draft",
-    "description": "Thiết kế lõi để review. Kế thừa session guard 002, Origin/CSRF và D1–D6. 404 cho tài nguyên khuất quyền, 403 cho actor thuộc ca thiếu quyền thao tác. Mọi phản hồi no-store. Audit metadata. Cấu hình liên kết Zoom, response join và adapter readiness chờ Spike."
+    "description": "Thiết kế sau Spike nội bộ. Confidential OAuth và identity binding cần kiểm thử riêng tại checkpoint tích hợp. Kế thừa session guard 002, Origin/CSRF và D1–D6. 404 cho tài nguyên khuất quyền, 403 cho actor thuộc ca thiếu quyền thao tác. Mọi phản hồi no-store. Audit chỉ metadata."
   },
   "security": [
     {
@@ -610,7 +610,7 @@
       "put": {
         "operationId": "updateConsultationPreparation",
         "summary": "Cập nhật bản ghim khi chuẩn bị",
-        "description": "Chỉ DOCTOR phụ trách hợp lệ. Chỉ PREPARING, có revision khớp và bản xác nhận hiện hành đủ điều kiện.",
+        "description": "Chỉ DOCTOR phụ trách hợp lệ. Chỉ PREPARING, revision khớp và bản xác nhận hiện hành đủ điều kiện. Khi cung cấp meetingKey, server xác minh alias tồn tại, thuộc host đã cấu hình và giữ cố định sau start.",
         "x-trace": [
           "FR-005",
           "NFR-001",
@@ -689,7 +689,7 @@
       "post": {
         "operationId": "startConsultation",
         "summary": "Mở hội chẩn nghiệp vụ",
-        "description": "Chỉ DOCTOR phụ trách hợp lệ. PREPARING, revision khớp, bản ghim hiện hành, nguồn hợp lệ và meeting readiness hợp lệ do adapter xác minh. Quyền Zoom cấp riêng.",
+        "description": "Chỉ DOCTOR phụ trách hợp lệ. PREPARING, revision khớp, bản ghim hiện hành, nguồn hợp lệ và có liên kết meeting đã xác minh theo server registry. Quyền host Zoom cấp riêng. Trạng thái nghiệp vụ không suy ra Zoom đã bắt đầu.",
         "x-trace": [
           "FR-005",
           "NFR-001",
@@ -768,7 +768,7 @@
       "post": {
         "operationId": "issueConsultationJoinConfig",
         "summary": "Cấp quyền tham gia nhúng hoặc fallback",
-        "description": "DOCTOR phụ trách hoặc thành viên còn quyền và phiên IN_PROGRESS. Host do server suy ra. Tái kiểm theo từng lượt cấp và trước phát. Không replay credential. Success payload, handshake và TTL chờ Spike. Trả 503 khi adapter chưa sẵn sàng.",
+        "description": "Chỉ DOCTOR phụ trách hoặc thành viên còn quyền và phiên IN_PROGRESS. Role và meeting do server suy ra, tái kiểm quyền và liên kết trước phát. Embedded host cần ZAK theo session, actor, ca, phiên và meeting. Trả 409 ZOOM_HOST_AUTH_REQUIRED nếu thiếu/hết hạn. Participant role 0 không nhận ZAK. LINK chỉ trả URL Zoom participant đã được kiểm, bỏ query và fragment. Không replay credential.",
         "x-trace": [
           "FR-006",
           "NFR-001",
@@ -776,7 +776,7 @@
           "NFR-003",
           "NFR-004"
         ],
-        "x-design-status": "PROVISIONAL_SPIKE_BLOCKED",
+        "x-design-status": "DESIGN_FINAL_PENDING_PRODUCTION_AUTH_VERIFICATION",
         "parameters": [
           {
             "$ref": "#/components/parameters/Origin"
@@ -797,10 +797,17 @@
         },
         "responses": {
           "200": {
-            "description": "Phản hồi dành trước. Schema Zoom-specific bổ sung sau Spike.",
+            "description": "Credential ngắn hạn hoặc link participant. Chỉ giữ trong bộ nhớ phía client.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/NoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoomJoinConfig"
+                }
               }
             }
           },
@@ -977,6 +984,163 @@
           },
           "422": {
             "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/cases/{caseId}/consultations/{consultationId}/zoom-authorization": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CaseId"
+        },
+        {
+          "$ref": "#/components/parameters/ConsultationId"
+        },
+        {
+          "$ref": "#/components/parameters/UserActivity"
+        }
+      ],
+      "post": {
+        "operationId": "beginConsultationZoomAuthorization",
+        "summary": "Khởi tạo consent của bác sĩ chủ trì",
+        "description": "Chỉ chủ trì đủ quyền ở PREPARING hoặc IN_PROGRESS, meeting đã gắn. Tạo một state ngắn hạn ràng buộc session, actor, ca, phiên, meeting và cookie callback. Trả URL cố định của Zoom để client thực hiện top-level navigation. Không nhận return URL tùy ý.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "x-trace": [
+          "FR-005",
+          "FR-006",
+          "NFR-001",
+          "NFR-002",
+          "NFR-003"
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorization URL dành cho browser, no-store.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Cookie ràng buộc callback, HttpOnly, Secure, SameSite=Lax và chỉ scope callback."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoomHostAuthorizationStart"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/api/medical-record/consultations/zoom-oauth/callback": {
+      "get": {
+        "operationId": "completeConsultationZoomAuthorization",
+        "summary": "Nhận callback Zoom OAuth và kiểm host",
+        "security": [],
+        "description": "Callback browser không có bearer header. Xác minh và tiêu thụ state một lần cùng cookie và session Telemedicine còn hiệu lực; kiểm lại actor/ca/phiên/meeting trước và sau I/O. Dùng OAuth access token ngắn hạn phía server để kiểm Zoom user/account, lấy ZAK và giữ grant trong RAM. Redirect 303 về đường dẫn nội bộ cố định được suy từ state hợp lệ. Không đưa code, token, ZAK hoặc nội dung nhà cung cấp vào URL đích, log hoặc audit.",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        ],
+        "x-trace": [
+          "FR-006",
+          "NFR-001",
+          "NFR-002",
+          "NFR-003",
+          "NFR-004"
+        ],
+        "responses": {
+          "303": {
+            "description": "Quay về workspace nội bộ sau kết quả đã được khử thông tin nhạy cảm.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^/[^/]"
+                }
+              },
+              "Referrer-Policy": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-referrer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "State/cookie không hợp lệ, đã dùng hoặc hết hạn.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
@@ -1176,7 +1340,7 @@
         }
       },
       "Conflict": {
-        "description": "Đọc lại trạng thái trước khi thử tiếp. Mã: DOCTOR_DRAFT_CHANGED, CONFIRMED_CURRENT_CHANGED, DOCTOR_REPORT_SOURCE_STALE, CONSULTATION_CHANGED, CONSULTATION_UNFINISHED_EXISTS, CONSULTATION_STATE_CONFLICT, ZOOM_MEETING_NOT_READY, IDEMPOTENCY_KEY_CONFLICT, CONFIRMED_EXPORT_CHANGED.",
+        "description": "Đọc lại trạng thái trước khi thử tiếp. Mã: DOCTOR_DRAFT_CHANGED, CONFIRMED_CURRENT_CHANGED, DOCTOR_REPORT_SOURCE_STALE, CONSULTATION_CHANGED, CONSULTATION_UNFINISHED_EXISTS, CONSULTATION_STATE_CONFLICT, ZOOM_MEETING_NOT_READY, IDEMPOTENCY_KEY_CONFLICT, CONFIRMED_EXPORT_CHANGED, ZOOM_MEETING_NOT_CONFIGURED, ZOOM_HOST_AUTH_REQUIRED.",
         "headers": {
           "Cache-Control": {
             "$ref": "#/components/headers/NoStore"
@@ -1679,12 +1843,24 @@
                 "type": "null"
               }
             ]
+          },
+          "meetingKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "linked",
           "observation",
-          "observedAt"
+          "observedAt",
+          "meetingKey"
         ],
         "description": "Chỉ cho DOCTOR. Trạng thái quan sát không đổi trạng thái nghiệp vụ. Không chứa thông tin tham gia."
       },
@@ -1855,13 +2031,18 @@
           "confirmedReportId": {
             "type": "string",
             "format": "uuid"
+          },
+          "meetingKey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "description": "Alias họp nội bộ đã được vận hành xác minh và cấu hình phía server. Bỏ trường để giữ liên kết hiện tại."
           }
         },
         "required": [
           "expectedRevision",
           "confirmedReportId"
         ],
-        "description": "Chỉ PREPARING. Yêu cầu rõ ràng để đổi bản ghim sang bản hiện hành đủ điều kiện. Cấu hình cuộc họp đang chờ Spike."
+        "description": "Chỉ PREPARING. Đổi bản ghim có chủ ý và tùy chọn gắn meetingKey theo registry phía server. Cùng revision và thu hồi OAuth grant cũ khi liên kết thay đổi."
       },
       "RevisionWrite": {
         "type": "object",
@@ -1965,6 +2146,157 @@
           "mode"
         ],
         "description": "Client chỉ chọn cách tham gia. Backend xác định cuộc họp và quyền host/participant."
+      },
+      "ZoomJoinConfig": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ZoomHostJoin"
+          },
+          {
+            "$ref": "#/components/schemas/ZoomParticipantJoin"
+          },
+          {
+            "$ref": "#/components/schemas/ZoomLinkJoin"
+          }
+        ]
+      },
+      "ZoomHostJoin": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "EMBEDDED"
+          },
+          "meetingNumber": {
+            "type": "string",
+            "pattern": "^[0-9]{9,11}$"
+          },
+          "signature": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "passcode": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Tên synthetic/phù hợp runtime, không chứa dữ liệu bệnh án."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Thời hạn sử dụng trả về. Với host lấy mốc sớm hơn giữa signature và ZAK."
+          },
+          "actorRole": {
+            "type": "string",
+            "const": "HOST"
+          },
+          "zak": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "mode",
+          "meetingNumber",
+          "signature",
+          "passcode",
+          "displayName",
+          "expiresAt",
+          "actorRole",
+          "zak"
+        ]
+      },
+      "ZoomParticipantJoin": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "EMBEDDED"
+          },
+          "meetingNumber": {
+            "type": "string",
+            "pattern": "^[0-9]{9,11}$"
+          },
+          "signature": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "passcode": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Tên synthetic/phù hợp runtime, không chứa dữ liệu bệnh án."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Thời hạn sử dụng trả về. Với host lấy mốc sớm hơn giữa signature và ZAK."
+          },
+          "actorRole": {
+            "type": "string",
+            "const": "PARTICIPANT"
+          }
+        },
+        "required": [
+          "mode",
+          "meetingNumber",
+          "signature",
+          "passcode",
+          "displayName",
+          "expiresAt",
+          "actorRole"
+        ]
+      },
+      "ZoomLinkJoin": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "const": "LINK"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://(?:[A-Za-z0-9-]+\\.)?zoom\\.us/j/[0-9]{9,11}$"
+          }
+        },
+        "required": [
+          "mode",
+          "url"
+        ]
+      },
+      "ZoomHostAuthorizationStart": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "authorizationUrl": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://zoom\\.us/oauth/authorize\\?"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "authorizationUrl",
+          "expiresAt"
+        ]
       }
     }
   }

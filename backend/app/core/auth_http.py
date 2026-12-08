@@ -18,9 +18,23 @@ from app.core.auth_config import AuthConfigurationError, load_auth_config
 _MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
 _SESSION_PATHS = {"/api/auth/refresh", "/api/auth/logout"}
 _MEDICAL_PREFIX = "/api/medical-record"
+_ZOOM_CALLBACK = "/api/medical-record/consultations/zoom-oauth/callback"
 _PROTECTED_PREFIXES = ("/api/auth", "/api/admin", _MEDICAL_PREFIX)
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 _ERRORS = {
+    "ZOOM_OAUTH_INVALID": (400, "The Zoom callback is invalid or expired."),
+    "ZOOM_HOST_AUTH_REQUIRED": (409, "Authorize the Zoom host before joining."),
+    "CONSULTATION_CHANGED": (409, "Reload the current consultation."),
+    "CONSULTATION_STATE_CONFLICT": (
+        409,
+        "The consultation state does not allow this action.",
+    ),
+    "CONSULTATION_UNFINISHED_EXISTS": (
+        409,
+        "An unfinished consultation already exists.",
+    ),
+    "ZOOM_MEETING_NOT_READY": (409, "Link a meeting before proceeding."),
+    "ZOOM_MEETING_NOT_CONFIGURED": (409, "The meeting configuration is unavailable."),
     "VALIDATION_ERROR": (422, "Invalid request."),
     "CSRF_REJECTED": (403, "Request origin could not be verified."),
     "AUTHENTICATION_REQUIRED": (401, "Authentication is required."),
@@ -69,6 +83,23 @@ _ERRORS = {
     "REPORT_EXPORT_CHANGED": (409, "Report export context changed. Reload the report."),
     "REPORT_UNAVAILABLE": (503, "The report is temporarily unavailable."),
     "REPORT_EXPORT_FAILED": (503, "The report could not be exported."),
+    "CONFIRMED_EXPORT_CHANGED": (
+        409,
+        "Confirmed report export context changed. Reload the report.",
+    ),
+    "DOCTOR_DRAFT_CHANGED": (409, "The doctor draft changed. Reload the workspace."),
+    "CONFIRMED_CURRENT_CHANGED": (
+        409,
+        "The current confirmed report changed. Reload the workspace.",
+    ),
+    "DOCTOR_REPORT_SOURCE_STALE": (
+        409,
+        "The AI report or its source changed. Review the current source.",
+    ),
+    "IDEMPOTENCY_KEY_CONFLICT": (
+        409,
+        "This idempotency key was already used for a different request.",
+    ),
     "NOT_FOUND": (404, "Resource not found."),
     "METHOD_NOT_ALLOWED": (405, "Method not allowed."),
 }
@@ -136,11 +167,20 @@ class AuthHTTPMiddleware:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
-                MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+                headers = MutableHeaders(scope=message)
+                headers["Cache-Control"] = "no-store"
+                if scope["path"].rstrip("/") == _ZOOM_CALLBACK:
+                    headers["Referrer-Policy"] = "no-referrer"
             await send(message)
 
         try:
             request = Request(scope)
+            if (
+                scope["path"] != _ZOOM_CALLBACK
+                and scope["path"].rstrip("/") == _ZOOM_CALLBACK
+            ):
+                await auth_error("ZOOM_OAUTH_INVALID")(scope, receive, no_store)
+                return
             if request.method in _MUTATIONS:
                 config = getattr(request.app.state, "auth_config", None)
                 if config is None:

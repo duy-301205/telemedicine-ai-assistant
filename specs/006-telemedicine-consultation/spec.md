@@ -44,6 +44,8 @@ Chủ trì lưu ghi chú và kết quả vào ca rồi kết thúc hội chẩn.
 
 ### Edge Cases
 
+- Workspace desktop giữ Zoom panel trong container, không gây horizontal overflow và giữ các viewer/Design System hoạt động. Đổi ca, unmount hoặc logout phải cleanup SDK. Mobile dùng Meeting Link theo giới hạn Component View. Đóng tab Zoom không tự kết thúc nghiệp vụ hội chẩn.
+
 - Nguồn đổi trước xác nhận hoặc bắt đầu. Báo stale, yêu cầu duyệt lại trước khi mở phiên. Phiên đã mở giữ bản đã ghim và hiện cảnh báo. Không chuyển citation sang nguồn mới.
 - Zoom chưa rõ trạng thái, token hết hạn hoặc host bị từ chối. Báo lý do an toàn, chỉ cấp lại quyền theo kiểm tra hiện tại. Đóng tab hoặc rời Zoom không suy ra cuộc họp đã kết thúc.
 - Quyền bị thu hồi chặn yêu cầu mới và dọn dữ liệu khi ứng dụng phát hiện. Thành viên đã vào Zoom hoặc đã nhận link chịu chính sách Zoom trong phạm vi Spike xác minh. Xử lý chủ trì mất quyền theo D006-03.
