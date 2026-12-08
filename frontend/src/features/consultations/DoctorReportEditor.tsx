@@ -510,7 +510,7 @@ export function DoctorReportEditor({
             title="Duyệt & chỉnh sửa báo cáo của bác sĩ"
             subtitle={
               selectedAiReport
-                ? `Đối chiếu bản AI sơ bộ v${selectedAiReport.report.version} (${selectedAiReport.report.id})`
+                ? `Đối chiếu bản AI sơ bộ v${selectedAiReport.report.version}`
                 : 'Chọn hoặc tạo báo cáo AI sơ bộ để bắt đầu duyệt.'
             }
             actions={
@@ -761,7 +761,7 @@ export function DoctorReportEditor({
           <Card>
             <CardHeader
               title="Lịch sử bản xác nhận"
-              subtitle="Chọn phiên bản để xem snapshot hoặc xuất PDF/JSON."
+              subtitle="Chọn phiên bản để xem chi tiết hoặc xuất PDF/JSON."
             />
             <CardBody>
               {confirmedHistory.length === 0 ? (

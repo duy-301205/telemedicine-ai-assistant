@@ -146,7 +146,7 @@ export function ConfirmedReportViewer({
     <Card>
       <CardHeader
         title={`Bản bác sĩ xác nhận v${summary.version}`}
-        subtitle={`Mã bản xác nhận: ${summary.id} · Xác nhận lúc ${new Date(summary.confirmedAt).toLocaleString('vi-VN')}`}
+        subtitle={`Xác nhận lúc ${new Date(summary.confirmedAt).toLocaleString('vi-VN')}`}
         actions={
           <div className="tm-report-badges">
             <Badge variant={summary.isCurrent ? 'success' : 'neutral'}>
@@ -220,12 +220,16 @@ export function ConfirmedReportViewer({
 
           <dl className="tm-dl">
             <dt>Bác sĩ xác nhận</dt>
-            <dd className="tm-mono">{summary.confirmedBy}</dd>
+            <dd className="tm-mono" title={summary.confirmedBy}>
+              {summary.confirmedBy.length <= 14
+                ? summary.confirmedBy
+                : `${summary.confirmedBy.slice(0, 8)}…${summary.confirmedBy.slice(-4)}`}
+            </dd>
             <dt>Bản AI tham chiếu</dt>
-            <dd className="tm-mono">{summary.aiReportId}</dd>
-            <dt>Nháp nguồn</dt>
-            <dd className="tm-mono">
-              {detail.draftId} (rev {detail.draftRevision})
+            <dd className="tm-mono" title={summary.aiReportId}>
+              {summary.aiReportId.length <= 14
+                ? summary.aiReportId
+                : `${summary.aiReportId.slice(0, 8)}…${summary.aiReportId.slice(-4)}`}
             </dd>
           </dl>
 

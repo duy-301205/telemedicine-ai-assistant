@@ -453,7 +453,7 @@ export function ConsultationWorkspace({
     <Card>
       <CardHeader
         title={`Phiên hội chẩn #${doctorView.summary.sequence}`}
-        subtitle={`Chủ trì: ${formatShortId(doctorView.hostDoctorId)} · Revision ${doctorView.revision}`}
+        subtitle={`Chủ trì: ${formatShortId(doctorView.hostDoctorId)}`}
         actions={
           <div className="tm-report-badges">
             <Badge variant={STATE_META[doctorView.summary.state].variant}>
@@ -467,16 +467,9 @@ export function ConsultationWorkspace({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           <dl className="tm-consultation-meta-strip">
             <div className="tm-consultation-meta-item">
-              <dt>Mã phiên hội chẩn</dt>
-              <dd className="tm-mono" title={doctorView.summary.id}>
-                {formatShortId(doctorView.summary.id)}
-              </dd>
-            </div>
-            <div className="tm-consultation-meta-item">
               <dt>Báo cáo xác nhận được ghim</dt>
               <dd className="tm-mono" title={doctorView.confirmedReport.id}>
-                v{doctorView.confirmedReport.version} (
-                {formatShortId(doctorView.confirmedReport.id)})
+                v{doctorView.confirmedReport.version}
               </dd>
             </div>
             <div className="tm-consultation-meta-item">
@@ -747,7 +740,7 @@ export function ConsultationWorkspace({
           <Card>
             <CardHeader
               title="Mở phiên hội chẩn mới"
-              subtitle="Mỗi ca bệnh chỉ có tối đa một phiên chưa hoàn tất (PREPARING hoặc IN_PROGRESS)."
+              subtitle="Mỗi ca bệnh chỉ mở một phiên hội chẩn tại một thời điểm."
             />
             <CardBody>
               {!currentConfirmed ? (
@@ -862,10 +855,7 @@ export function ConsultationWorkspace({
         )}
 
         <Card>
-          <CardHeader
-            title="Lịch sử phiên hội chẩn"
-            subtitle="Chọn phiên để xem chi tiết hoặc tham gia."
-          />
+          <CardHeader title="Lịch sử phiên hội chẩn" />
           <CardBody>
             {historyItems.length === 0 ? (
               <EmptyState message="Chưa có phiên hội chẩn nào." />

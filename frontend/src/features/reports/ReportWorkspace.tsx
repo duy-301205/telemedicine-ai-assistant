@@ -682,7 +682,7 @@ export function ReportWorkspace({
             <Card data-testid="report-document-card">
               <CardHeader
                 title={`Báo cáo sơ bộ v${detail.report.version}`}
-                subtitle={`ID: ${detail.report.id} · Tạo lúc ${new Date(detail.report.createdAt).toLocaleString('vi-VN')} · ${detail.report.generator.id} v${detail.report.generator.version}`}
+                subtitle={`Tạo lúc ${new Date(detail.report.createdAt).toLocaleString('vi-VN')} · ${detail.report.generator.id} v${detail.report.generator.version}`}
                 actions={
                   isDoctor ? (
                     <div className="tm-report-toolbar-actions">
@@ -883,7 +883,7 @@ export function ReportWorkspace({
           </Card>
 
           <Card>
-            <CardHeader title="Lịch sử phiên bản" subtitle="Sắp xếp mới nhất trước" />
+            <CardHeader title="Lịch sử phiên bản" />
             <CardBody>
               {historyItems.length === 0 ? (
                 <p className="tm-text-muted tm-report-small">Chưa có phiên bản đã lưu.</p>
