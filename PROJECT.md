@@ -48,6 +48,8 @@ Giai đoạn Web dùng dữ liệu tổng hợp và Mock AI Provider, giữ inte
 
 ### Quyết định phạm vi Feature 006 — Zoom nhúng
 
+T017 đã đạt kiểm tra tích hợp trên Draft PR #26 và sẵn sàng bàn giao T018 cho reviewer độc lập. Xem SHA được kiểm thử, số đo responsive với SDK mock và kết quả CI trong [tasks.md](specs/006-telemedicine-consultation/tasks.md).
+
 Backend Completion Gate T012 đã đạt trên hosted Linux x64. Antigravity có thể bắt đầu T013–T016 trên Draft PR #25. Xem revision, bằng chứng CI và các checkpoint còn lại trong [tasks.md](specs/006-telemedicine-consultation/tasks.md) và hướng dẫn tích hợp trong [quickstart.md](specs/006-telemedicine-consultation/quickstart.md).
 
 Người dùng phê duyệt ngày 2026-12-06. Luồng chính dùng Zoom Meeting SDK for Web — Component View để nhúng cuộc họp trực tiếp vào website Telemedicine. Workspace hỗ trợ camera, microphone và chia sẻ màn hình, đồng thời cho người có quyền xem hồ sơ bệnh án, ảnh X-quang và báo cáo. Zoom Meeting Link dùng làm phương án dự phòng.

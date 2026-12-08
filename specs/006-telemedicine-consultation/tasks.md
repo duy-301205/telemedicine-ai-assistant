@@ -156,7 +156,7 @@
 
 - [x] T016 [US1] [US2] [US3] **Antigravity** — Viết và chạy real-stack Playwright E2E trong `frontend/e2e/consultation.spec.ts` (cập nhật `frontend/playwright.config.ts` nếu cần) dùng Mock Zoom adapter, kiểm chứng: US1 (draft/confirm/stale/conflict/export), US2 (create/prepare/re-pin/start/join host & participant/fallback/RBAC D1–D6/cleanup khi đổi ca & logout/no horizontal overflow trên desktop & 390px), US3 (notes/outcome/complete/history/retry), cùng affected E2E 002–005. Ghi revision/tree và kết quả chạy. **Phụ thuộc** T015. **Trace** FR-001–008, NFR-001–004, SC-001–004, G1–G5. *(Đã xong: `admin-onboarding.setup.ts`, `readiness.spec.ts` online, `consultation.spec.ts` PASS 4/4, 1 skipped `real backend stopped` trên PostgreSQL 17.9 + FastAPI `ZOOM_ADAPTER_MODE=mock` + Vite dev server; Desktop 1280px & Mobile 390px overflow=false)*
 
-- [ ] T017 **Codex** — Tích hợp suite Feature 006 (Backend pytest, Frontend Vitest, Playwright E2E với Mock Zoom adapter) vào `.github/workflows/foundation.yml` giữ nguyên 3 Required CI jobs (`Backend`, `Frontend`, `Playwright E2E`) trên PostgreSQL 17.9 pinned (`sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641`). **Phụ thuộc** T016. **Trace** FR-001–008, NFR-001–004, SC-001–004.
+- [x] T017 **Codex** — Tích hợp suite Feature 006 (Backend pytest, Frontend Vitest, Playwright E2E với Mock Zoom adapter) vào `.github/workflows/foundation.yml` giữ nguyên 3 Required CI jobs (`Backend`, `Frontend`, `Playwright E2E`) trên PostgreSQL 17.9 pinned (`sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641`). **Phụ thuộc** T016. **Trace** FR-001–008, NFR-001–004, SC-001–004.
 
 ---
 
@@ -164,12 +164,14 @@
 
 **Purpose**: Đánh giá độc lập trước khi chạy Final Required CI và nghiệm thu Live Zoom.
 
-**T017 — Evidence hiện có, chờ Playwright trên revision tích hợp**
+**T017 — Integration verification PASS**
 
-- Baseline `4d55a4b`, tree `014d5b020d3bc3f790bb5af9d69551391b0b4aeb`. Revision remediation `6733eba6f9bf55dc52fa2db03450721209faf523`, tree `d6427ca0362d0e59a2f046398d90f7f679f25bee`.
-- T013: kiểm client, headers, export, 409/503 và AbortSignal. T014: nháp, stale/conflict, xác nhận bất biến và export lịch sử. T015: lifecycle, RBAC, mock Zoom/OAuth, mobile fallback và cleanup đổi ca. Thêm regression import SDK cũ hoàn tất sau khi ca mới đã join. Targeted Vitest 11/11 và typecheck, ESLint, Prettier trên file đã sửa, diff check đạt.
-- F-001: test baseline tính `scrollWidth > innerWidth`, nên false nghĩa là không overflow. Assertion mới so trực tiếp scrollWidth với clientWidth tại 1280/390. Layout browser trên revision mới, đặc biệt SDK initialized, vẫn chờ xác minh.
-- T016/T017: CI seed host tổng hợp và phòng mock, bắt buộc chạy nhánh Zoom E2E. OAuth intercept xác nhận mock client ID. PR #25 đã merge tại T012 nên push revision T017 không kích hoạt workflow chỉ chạy trên pull_request. Chưa có bằng chứng Playwright trên revision tích hợp, giữ T017 pending.
+- [Draft PR #26](https://github.com/duy-301205/telemedicine-ai-assistant/pull/26) · [Full-stack CI 48003392569](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/48003392569). PR head `622fa16e6ade275d3ade0f722e14aff2601ff3c5`, CI checkout `c38b20e1114a11d1bf2014a1eb40a8acb8294648`, cùng tree `7e10a47160928947d9bcb4a1561f5e7cde6e8683`.
+- Ubuntu 24.04 x64, PostgreSQL 17.9 OCI index `sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641`, Alembic head `0007_doctor_report_consultation`. Backend 835 pass, Vitest 117 pass, Playwright 14 pass gồm offline readiness. 0 fail/skip/error. Static checks và production build đạt.
+- F-001: Playwright đo `scrollWidth/clientWidth` trước SDK 1280/1280, sau khởi tạo SDK mock 1280/1280 và 390/390, sau cleanup 390/390. Kiểm fallback và nút rời SDK. Đây là SDK mock trên browser với FastAPI thật cho OAuth/join config. Live layout thuộc T022.
+- F-002: giữ regression import SDK cũ hoàn tất muộn sau khi ca mới join, chỉ tạo một client và teardown khi unmount. Suite workspace kiểm case switching, local leave và luồng OAuth. CI dùng room registry và host tổng hợp, intercept OAuth trên browser và chặn request Zoom thật.
+- Run `48002697411` phát hiện editor có thể nhận thao tác trước khi workspace tải xong, khiến phản hồi ban đầu ghi đè thay đổi. `622fa16` khoá editor khi tải workspace. 3/3 targeted Vitest và full CI trên revision đã sửa đạt.
+- Sẵn sàng bàn giao T018 độc lập. T020 vẫn là Final Required CI.
 
 - [ ] T018 **Reviewer độc lập** — Review độc lập toàn bộ code Backend/Frontend, OpenAPI 16-op parity, migration `0007`, D1–D6, idempotency/concurrency, Zoom OAuth/ZAK security, SDK cleanup/layout (`no horizontal overflow`), 002–005 regression và traceability; ghi revision và từng finding cùng verdict (GO/NO-GO) vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T017. **Trace** NFR-001–004, SC-001–004.
 
