@@ -3,8 +3,10 @@
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from pypdf import PdfReader
 from sqlalchemy import select
 
@@ -12,7 +14,9 @@ from app.db.auth_models import AuditLog
 from app.db.medical_record_models import MedicalCaseMember
 from app.main import create_app
 from app.modules.authorization.dependencies import Role
-from app.modules.consultations.schemas import ConfirmedDetail
+from app.modules.consultations import report_service
+from app.modules.consultations.schemas import ConfirmedDetail, DoctorContent
+from app.modules.reports.export import ReportExportError
 from tests.auth_fixtures import AuthHTTP
 from tests.test_doctor_report_api import (
     auth_clock,
@@ -275,9 +279,8 @@ def test_export_confirmed_pdf_json_headers_audit_and_snapshot_consistency(
     assert all(row["actor_user_id"] == owner for row in audits)
 
 
-def test_export_confirmed_authorization_cross_case_and_revocation(
-    report_db, report_case, auth_config, auth_clock, monkeypatch
-):
+@pytest.fixture
+def confirmed_export(report_db, report_case, auth_config, auth_clock):
     app = create_app(enable_auth=True)
     app.state.database_engine = report_db
     app.state.auth_config = auth_config
@@ -311,7 +314,14 @@ def test_export_confirmed_authorization_cross_case_and_revocation(
         json={"expectedDraftRevision": 1, "expectedCurrentConfirmedReportId": None},
         headers={"Idempotency-Key": str(uuid4())},
     ).json()["summary"]["id"]
+    return http, base, confirmed_id
 
+
+def test_export_confirmed_authorization_cross_case_and_revocation(
+    report_db, report_case, auth_config, auth_clock, monkeypatch, confirmed_export
+):
+    http, base, confirmed_id = confirmed_export
+    case, owner, doctor = report_case
     with report_db.begin() as connection:
         staff_id = insert_user(connection, role=Role.STAFF)
         member_doctor_id = insert_user(connection, role=Role.DOCTOR)
@@ -373,8 +383,6 @@ def test_export_confirmed_authorization_cross_case_and_revocation(
 
     # Member doctor can export before revocation, then is denied after revocation.
     assert http.request("GET", export_url, access=member_doc.token).status_code == 200
-    from app.modules.consultations import report_service
-
     original_projection = report_service._export_projection
     reads = 0
 
@@ -391,17 +399,53 @@ def test_export_confirmed_authorization_cross_case_and_revocation(
         conflict = http.request("GET", export_url, access=member_doc.token)
     assert conflict.status_code == 409
     assert conflict.json()["code"] == "CONFIRMED_EXPORT_CHANGED"
+    with report_db.begin() as connection:
+        connection.execute(
+            MedicalCaseMember.__table__.delete().where(
+                MedicalCaseMember.__table__.c.case_id == case,
+                MedicalCaseMember.__table__.c.user_id == member_doctor_id,
+            )
+        )
+    assert http.request("GET", export_url, access=member_doc.token).status_code == 404
 
-    from types import SimpleNamespace
 
-    from app.modules.consultations.schemas import DoctorContent
-    from app.modules.reports.export import ReportExportError
+@pytest.mark.parametrize(
+    ("failure", "expected_phases"),
+    [
+        ("initial_projection", ["initial_projection"]),
+        ("final_projection", ["initial_projection", "render", "final_projection"]),
+        ("renderer_validation", ["initial_projection", "render"]),
+        ("renderer_error", ["initial_projection", "render"]),
+    ],
+)
+def test_export_confirmed_failures_are_sanitized_and_unaudited(
+    report_db, report_case, confirmed_export, monkeypatch, failure, expected_phases
+):
+    http, base, confirmed_id = confirmed_export
+    case, _, doctor = report_case
+    export_url = f"{base}/confirmed/{confirmed_id}/export/pdf"
+    internal_detail = "synthetic internal clinical content"
+    original_projection = report_service._export_projection
+    original_render = report_service.DEFAULT_CONFIRMED_REPORT_RENDERER.render
+    phases = []
 
-    def fail_render(*args):
-        raise ReportExportError("synthetic internal render detail")
+    def build_projection(*args):
+        phase = "final_projection" if phases else "initial_projection"
+        phases.append(phase)
+        if failure == phase:
+            DoctorContent.model_validate({"edits": internal_detail})
+        return original_projection(*args)
 
-    def invalid_projection(*args):
-        DoctorContent.model_validate({"edits": "synthetic internal input"})
+    def render(*args):
+        if failure == "renderer_error":
+            phases.append("render")
+            raise ReportExportError(internal_detail)
+        if failure == "renderer_validation":
+            phases.append("render")
+            DoctorContent.model_validate({"edits": internal_detail})
+        data = original_render(*args)
+        phases.append("render")
+        return data
 
     audit = AuditLog.__table__
 
@@ -412,6 +456,7 @@ def test_export_confirmed_authorization_cross_case_and_revocation(
                     select(audit.c.id).where(
                         audit.c.case_id == case,
                         audit.c.action == "DOCTOR_REPORT_EXPORTED",
+                        audit.c.outcome == "SUCCESS",
                     )
                 )
                 .scalars()
@@ -419,24 +464,16 @@ def test_export_confirmed_authorization_cross_case_and_revocation(
             )
 
     before = export_audits()
-    for render in (fail_render, invalid_projection):
-        with monkeypatch.context() as patch:
-            patch.setattr(
-                report_service,
-                "DEFAULT_CONFIRMED_REPORT_RENDERER",
-                SimpleNamespace(render=render),
-            )
-            response = http.request("GET", export_url, access=member_doc.token)
-        assert response.status_code == 503
-        assert response.headers["cache-control"] == "no-store"
-        assert response.json()["code"] == "REPORT_EXPORT_FAILED"
-        assert "synthetic internal" not in response.text
+    monkeypatch.setattr(report_service, "_export_projection", build_projection)
+    monkeypatch.setattr(
+        report_service,
+        "DEFAULT_CONFIRMED_REPORT_RENDERER",
+        SimpleNamespace(render=render),
+    )
+    response = http.request("GET", export_url, access=doctor.token)
+    assert phases == expected_phases
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["code"] == "REPORT_EXPORT_FAILED"
+    assert internal_detail not in response.text
     assert export_audits() == before
-    with report_db.begin() as connection:
-        connection.execute(
-            MedicalCaseMember.__table__.delete().where(
-                MedicalCaseMember.__table__.c.case_id == case,
-                MedicalCaseMember.__table__.c.user_id == member_doctor_id,
-            )
-        )
-    assert http.request("GET", export_url, access=member_doc.token).status_code == 404
