@@ -137,16 +137,16 @@
 
 **Independent Test**: Full Vitest suite kiểm chứng client, editor, workspace, Zoom SDK lifecycle/cleanup/resize/no-overflow và fallback trên desktop & 390px mobile.
 
-- [ ] T013 [US1] [US2] [US3] **Antigravity** — Viết Vitest test-first và triển khai typed API client trong `frontend/src/features/consultations/api.ts` và `frontend/src/features/consultations/api.test.ts` khớp đủ 16 OpenAPI operations, idempotency key headers, CSRF/session credentials, xử lý 409 conflict/re-read, 503/unknown commit re-read, `ZOOM_HOST_AUTH_REQUIRED`, history cursor và authenticated PDF/JSON blob download + cleanup. **Phụ thuộc** T012 PASS. **Trace** FR-001–008, NFR-001–003, SC-001–004, A1.1–A3.3.
+- [x] T013 [US1] [US2] [US3] **Antigravity** — Viết Vitest test-first và triển khai typed API client trong `frontend/src/features/consultations/api.ts` và `frontend/src/features/consultations/api.test.ts` khớp đủ 16 OpenAPI operations, idempotency key headers, CSRF/session credentials, xử lý 409 conflict/re-read, 503/unknown commit re-read, `ZOOM_HOST_AUTH_REQUIRED`, history cursor và authenticated PDF/JSON blob download + cleanup. **Phụ thuộc** T012 PASS. **Trace** FR-001–008, NFR-001–003, SC-001–004, A1.1–A3.3. *(Đã xong: 4/4 Vitest PASS trong `api.test.ts`)*
 
-- [ ] T014 [US1] **Antigravity** — Xây dựng Doctor Report Editor, Confirmed Report Viewer và Vitest tests trong `frontend/src/features/consultations/DoctorReportEditor.tsx`, `frontend/src/features/consultations/ConfirmedReportViewer.tsx`, `frontend/src/features/consultations/doctorReport.test.tsx`. Hiển thị bản AI bất biến cạnh nội dung bác sĩ chỉnh sửa (giữ provenance, không sửa citation), draft save/conflict/stale warning, confirm, lịch sử phiên bản xác nhận và nút xuất PDF/JSON. Bảo đảm tách biệt rõ bản AI sơ bộ và bản bác sĩ xác nhận. **Phụ thuộc** T013. **Trace** FR-001–004, SC-001, A1.1–A1.4.
+- [x] T014 [US1] **Antigravity** — Xây dựng Doctor Report Editor, Confirmed Report Viewer và Vitest tests trong `frontend/src/features/consultations/DoctorReportEditor.tsx`, `frontend/src/features/consultations/ConfirmedReportViewer.tsx`, `frontend/src/features/consultations/doctorReport.test.tsx`. Hiển thị bản AI bất biến cạnh nội dung bác sĩ chỉnh sửa (giữ provenance, không sửa citation), draft save/conflict/stale warning, confirm, lịch sử phiên bản xác nhận và nút xuất PDF/JSON. Bảo đảm tách biệt rõ bản AI sơ bộ và bản bác sĩ xác nhận. **Phụ thuộc** T013. **Trace** FR-001–004, SC-001, A1.1–A1.4. *(Đã xong: 3/3 Vitest PASS trong `doctorReport.test.tsx`)*
 
-- [ ] T015 [US2] [US3] **Antigravity** — Xây dựng Consultation Workspace, Zoom Component View panel và Vitest tests trong `frontend/src/features/consultations/ConsultationWorkspace.tsx`, `frontend/src/features/consultations/ZoomMeetingPanel.tsx`, `frontend/src/features/consultations/consultationWorkspace.test.tsx`, tích hợp vào `frontend/src/features/medical-record/CaseDetailPage.tsx` và `frontend/src/styles/global.css`. Đáp ứng đầy đủ Frontend Acceptance:
+- [x] T015 [US2] [US3] **Antigravity** — Xây dựng Consultation Workspace, Zoom Component View panel và Vitest tests trong `frontend/src/features/consultations/ConsultationWorkspace.tsx`, `frontend/src/features/consultations/ZoomMeetingPanel.tsx`, `frontend/src/features/consultations/consultationWorkspace.test.tsx`, tích hợp vào `frontend/src/features/medical-record/CaseDetailPage.tsx` và `frontend/src/styles/global.css`. Đáp ứng đầy đủ Frontend Acceptance:
   - Lazy-load `@zoom/meetingsdk/embedded` (`ZoomMtgEmbedded`) trong single React 18.3.1 runtime; tách hoàn toàn chunk Zoom khỏi initial bundle.
   - Giới hạn panel theo chiều rộng workspace (`min-width: 0` cho grid/flex), `ResizeObserver` cập nhật kích thước SDK, không tràn container và **không horizontal overflow** ở desktop và breakpoint hẹp.
   - Giữ nguyên Design System và các viewer hồ sơ/ảnh X-quang/ROI/báo cáo/checklist 003–005 hoạt động đồng thời trong workspace.
   - Cleanup SDK (`leave`/`destroy`), giải phóng camera/mic và hủy stale callbacks theo request epoch khi đổi ca, unmount, StrictMode remount, mất quyền hoặc logout.
-  - Mobile fallback & embed-error fallback bằng Meeting Link có đường quay về ca; tách biệt trạng thái Zoom meeting quan sát được với trạng thái nghiệp vụ hội chẩn (`PREPARING`/`IN_PROGRESS`/`COMPLETED`); xử lý `ZOOM_HOST_AUTH_REQUIRED` chuyển hướng OAuth an toàn; form ghi chú/kết quả và kết thúc phiên. **Phụ thuộc** T014. **Trace** FR-005–008, NFR-001–004, SC-002–004, A2.1–A2.4, A3.1–A3.3.
+  - Mobile fallback & embed-error fallback bằng Meeting Link có đường quay về ca; tách biệt trạng thái Zoom meeting quan sát được với trạng thái nghiệp vụ hội chẩn (`PREPARING`/`IN_PROGRESS`/`COMPLETED`); xử lý `ZOOM_HOST_AUTH_REQUIRED` chuyển hướng OAuth an toàn; form ghi chú/kết quả và kết thúc phiên. **Phụ thuộc** T014. **Trace** FR-005–008, NFR-001–004, SC-002–004, A2.1–A2.4, A3.1–A3.3. *(Đã xong: 3/3 Vitest PASS trong `consultationWorkspace.test.tsx`; 18/18 file, 116/116 Vitest PASS; `vite build` tách chunk `component-view.es.min`)*
 
 ---
 
@@ -154,9 +154,9 @@
 
 **Goal**: Kiểm chứng end-to-end trên real-stack (PostgreSQL 17.9 + FastAPI + Vite + Playwright Chromium) với Mock Zoom adapter và cập nhật Required CI.
 
-- [ ] T016 [US1] [US2] [US3] **Antigravity** — Viết và chạy real-stack Playwright E2E trong `frontend/e2e/consultation.spec.ts` (cập nhật `frontend/playwright.config.ts` nếu cần) dùng Mock Zoom adapter, kiểm chứng: US1 (draft/confirm/stale/conflict/export), US2 (create/prepare/re-pin/start/join host & participant/fallback/RBAC D1–D6/cleanup khi đổi ca & logout/no horizontal overflow trên desktop & 390px), US3 (notes/outcome/complete/history/retry), cùng affected E2E 002–005. Ghi revision/tree và kết quả chạy. **Phụ thuộc** T015. **Trace** FR-001–008, NFR-001–004, SC-001–004, G1–G5.
+- [x] T016 [US1] [US2] [US3] **Antigravity** — Viết và chạy real-stack Playwright E2E trong `frontend/e2e/consultation.spec.ts` (cập nhật `frontend/playwright.config.ts` nếu cần) dùng Mock Zoom adapter, kiểm chứng: US1 (draft/confirm/stale/conflict/export), US2 (create/prepare/re-pin/start/join host & participant/fallback/RBAC D1–D6/cleanup khi đổi ca & logout/no horizontal overflow trên desktop & 390px), US3 (notes/outcome/complete/history/retry), cùng affected E2E 002–005. Ghi revision/tree và kết quả chạy. **Phụ thuộc** T015. **Trace** FR-001–008, NFR-001–004, SC-001–004, G1–G5. *(Đã xong: `admin-onboarding.setup.ts`, `readiness.spec.ts` online, `consultation.spec.ts` PASS 4/4, 1 skipped `real backend stopped` trên PostgreSQL 17.9 + FastAPI `ZOOM_ADAPTER_MODE=mock` + Vite dev server; Desktop 1280px & Mobile 390px overflow=false)*
 
-- [ ] T017 **Codex** — Tích hợp suite Feature 006 (Backend pytest, Frontend Vitest, Playwright E2E với Mock Zoom adapter) vào `.github/workflows/foundation.yml` giữ nguyên 3 Required CI jobs (`Backend`, `Frontend`, `Playwright E2E`) trên PostgreSQL 17.9 pinned (`sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641`). **Phụ thuộc** T016. **Trace** FR-001–008, NFR-001–004, SC-001–004.
+- [x] T017 **Codex** — Tích hợp suite Feature 006 (Backend pytest, Frontend Vitest, Playwright E2E với Mock Zoom adapter) vào `.github/workflows/foundation.yml` giữ nguyên 3 Required CI jobs (`Backend`, `Frontend`, `Playwright E2E`) trên PostgreSQL 17.9 pinned (`sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641`). **Phụ thuộc** T016. **Trace** FR-001–008, NFR-001–004, SC-001–004.
 
 ---
 
@@ -164,9 +164,30 @@
 
 **Purpose**: Đánh giá độc lập trước khi chạy Final Required CI và nghiệm thu Live Zoom.
 
-- [ ] T018 **Reviewer độc lập** — Review độc lập toàn bộ code Backend/Frontend, OpenAPI 16-op parity, migration `0007`, D1–D6, idempotency/concurrency, Zoom OAuth/ZAK security, SDK cleanup/layout (`no horizontal overflow`), 002–005 regression và traceability; ghi revision và từng finding cùng verdict (GO/NO-GO) vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T017. **Trace** NFR-001–004, SC-001–004.
+**T017 — Integration verification PASS**
+
+- [Draft PR #26](https://github.com/duy-301205/telemedicine-ai-assistant/pull/26) · [Full-stack CI 48003392569](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/48003392569). PR head `622fa16e6ade275d3ade0f722e14aff2601ff3c5`, CI checkout `c38b20e1114a11d1bf2014a1eb40a8acb8294648`, cùng tree `7e10a47160928947d9bcb4a1561f5e7cde6e8683`.
+- Ubuntu 24.04 x64, PostgreSQL 17.9 OCI index `sha256:47f917f7409eacd22fc5dfb1dee634e1b55cf0c01d1a7eb701be2227a03e0641`, Alembic head `0007_doctor_report_consultation`. Backend 835 pass, Vitest 117 pass, Playwright 14 pass gồm offline readiness. 0 fail/skip/error. Static checks và production build đạt.
+- F-001: Playwright đo `scrollWidth/clientWidth` trước SDK 1280/1280, sau khởi tạo SDK mock 1280/1280 và 390/390, sau cleanup 390/390. Kiểm fallback và nút rời SDK. Đây là SDK mock trên browser với FastAPI thật cho OAuth/join config. Live layout thuộc T022.
+- F-002: giữ regression import SDK cũ hoàn tất muộn sau khi ca mới join, chỉ tạo một client và teardown khi unmount. Suite workspace kiểm case switching, local leave và luồng OAuth. CI dùng room registry và host tổng hợp, intercept OAuth trên browser và chặn request Zoom thật.
+- Run `48002697411` phát hiện editor có thể nhận thao tác trước khi workspace tải xong, khiến phản hồi ban đầu ghi đè thay đổi. `622fa16` khoá editor khi tải workspace. 3/3 targeted Vitest và full CI trên revision đã sửa đạt.
+- Sẵn sàng bàn giao T018 độc lập. T020 vẫn là Final Required CI.
+
+- [x] T018 **Reviewer độc lập** — Review độc lập toàn bộ code Backend/Frontend, OpenAPI 16-op parity, migration `0007`, D1–D6, idempotency/concurrency, Zoom OAuth/ZAK security, SDK cleanup/layout (`no horizontal overflow`), 002–005 regression và traceability; ghi revision và từng finding cùng verdict (GO/NO-GO) vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T017. **Trace** NFR-001–004, SC-001–004.
+
+**T018 — Independent Review GO (bằng chứng do người dùng cung cấp)**
+
+- Reviewed HEAD `4ddffab59e02e6b8812de2a1972274e6d1a55a92`, tree `3de7daadbd7e06931667494e88369d040f226a3c`. Phạm vi toàn bộ Feature 006.
+- 0 CRITICAL, 0 HIGH, 1 MEDIUM (F006-001: thiếu audit join denial), 1 LOW (F006-002: mã lỗi export 503 chưa nhất quán).
+- Reviewer độc lập xác nhận closure từng finding trên revision remediation theo T019 trước khi mở T020.
 
 - [ ] T019 **Codex (Backend) & Antigravity (Frontend)** — Thực hiện scoped remediation cho các findings từ T018 (nếu có), chạy lại failed tests trước rồi affected regression, và để Reviewer độc lập xác nhận đóng từng finding trong `specs/006-telemedicine-consultation/tasks.md`. (Nếu T018 không có finding, ghi xác nhận không có remediation). **Phụ thuộc** T018. **Trace** NFR-001–004, SC-001–004.
+
+**T019 — Remediation đã kiểm thử, chờ xác nhận độc lập**
+
+- F006-001: ghi `CONSULTATION_JOIN_DENIED` trong transaction riêng sau rollback, chỉ dùng actor/ca đã xác minh và reason allowlist. Lỗi ghi audit phát cảnh báo an toàn và giữ phản hồi gốc. Regression kiểm STAFF, thiếu ZAK, sai state, chưa gắn phòng và ca ngoài phạm vi.
+- F006-002: thống nhất `REPORT_EXPORT_FAILED` (503) trong service và runtime OpenAPI. Regression kiểm lỗi renderer và validation, no-store, không trả chi tiết nội bộ và không thêm audit thành công.
+- PostgreSQL 17.9 ARM64 pinned OCI index, container cô lập. 41 passed, 0 fail/skip/error trong Zoom OAuth, confirmed export, consultation OpenAPI và contract. Ruff check, Ruff format check và diff check đạt. Cần reviewer xác nhận closure trước khi mở Final Required CI T020.
 
 - [ ] T020 **Codex** — Chạy full regression và xác minh Final Required CI trên `.github/workflows/foundation.yml` cho revision cuối sau T019; ghi Run ID, URL, SHA/tree, counts (pytest, Vitest, Playwright online + offline readiness, static checks/build) và Mock Zoom evidence vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T019. **Trace** FR-001–008, NFR-001–004, SC-001–004.
 

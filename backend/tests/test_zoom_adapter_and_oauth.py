@@ -13,7 +13,7 @@ from sqlalchemy import event, select
 from starlette.exceptions import HTTPException
 
 from app.db.auth_models import AuditLog, User
-from app.db.consultation_models import ConsultationMeeting
+from app.db.consultation_models import Consultation, ConsultationMeeting
 from app.db.medical_record_models import MedicalCaseMember
 from app.main import create_app
 from app.modules.authorization.dependencies import Role
@@ -614,3 +614,80 @@ def test_oauth_state_expiry_error_param_and_revocation_during_oauth(
     )
     assert after_rebind.status_code == 409
     assert after_rebind.json()["code"] == "ZOOM_HOST_AUTH_REQUIRED"
+
+
+def test_join_denial_audit_is_scoped_and_survives_rollback(
+    report_db, report_case, auth_config, auth_clock, monkeypatch
+):
+    _, http, case, owner, doctor, consultation_id = _setup_in_progress_consultation(
+        report_db, report_case, auth_config, auth_clock, monkeypatch
+    )
+    path = (
+        f"/api/medical-record/cases/{case}/consultations/{consultation_id}/join-config"
+    )
+    with report_db.begin() as connection:
+        staff_id = insert_user(connection, role="STAFF")
+        members = MedicalCaseMember.__table__
+        connection.execute(
+            members.insert().values(
+                case_id=case,
+                user_id=staff_id,
+                granted_by_user_id=owner,
+                granted_at=auth_clock(),
+            )
+        )
+    staff = _request(report_db, auth_config, auth_clock, staff_id)
+
+    def check(token, status, code, *, url=path):
+        response = http.request("POST", url, access=token, json={"mode": "EMBEDDED"})
+        assert (response.status_code, response.json()["code"]) == (status, code)
+
+    check(staff.token, 403, "ACCESS_DENIED")
+    check(doctor.token, 409, "ZOOM_HOST_AUTH_REQUIRED")
+    check(doctor.token, 404, "NOT_FOUND", url=path.replace(str(case), str(uuid4())))
+    consultations = Consultation.__table__
+    meetings = ConsultationMeeting.__table__
+    with report_db.begin() as connection:
+        connection.execute(
+            consultations.update()
+            .where(consultations.c.id == consultation_id)
+            .values(
+                state="COMPLETED",
+                completed_at=auth_clock(),
+            )
+        )
+    check(doctor.token, 409, "CONSULTATION_STATE_CONFLICT")
+    with report_db.begin() as connection:
+        connection.execute(
+            consultations.update()
+            .where(consultations.c.id == consultation_id)
+            .values(
+                state="IN_PROGRESS",
+                completed_at=None,
+            )
+        )
+        connection.execute(
+            meetings.delete().where(meetings.c.consultation_id == consultation_id)
+        )
+    check(doctor.token, 409, "ZOOM_MEETING_NOT_READY")
+
+    audit = AuditLog.__table__
+    with report_db.connect() as connection:
+        rows = (
+            connection.execute(
+                select(audit).where(audit.c.action == "CONSULTATION_JOIN_DENIED")
+            )
+            .mappings()
+            .all()
+        )
+    assert len(rows) == 4
+    assert {(row["actor_user_id"], row["reason_code"]) for row in rows} == {
+        (staff_id, "ACCESS_DENIED"),
+        (owner, "ZOOM_HOST_AUTH_REQUIRED"),
+        (owner, "CONSULTATION_STATE_CONFLICT"),
+        (owner, "ZOOM_MEETING_NOT_READY"),
+    }
+    assert all(row["case_id"] == case and row["outcome"] == "DENIED" for row in rows)
+    assert all(
+        row["target_user_id"] is None and row["operator_ref"] is None for row in rows
+    )

@@ -25,6 +25,7 @@ export default defineConfig({
         '**/medical-record.spec.ts',
         '**/xray-management.spec.ts',
         '**/report-generation.spec.ts',
+        '**/consultation.spec.ts',
       ],
       dependencies: ['admin-onboarding'],
       use: { ...devices['Desktop Chrome'] },

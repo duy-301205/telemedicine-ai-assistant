@@ -14,13 +14,17 @@ from uuid import UUID
 from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from app.db.consultation_models import Consultation, ConsultationMeeting
-from app.modules.audit.service import write_audit
+from app.modules.audit.service import AuditWriteError, warn_audit_failure, write_audit
 from app.modules.authorization.dependencies import RequestAuthorization, Role
 from app.modules.cases.authorization import authorized_case_mutation
-from app.modules.consultations.authorization import authorized_consultation_mutation
+from app.modules.consultations.authorization import (
+    authorized_consultation_mutation,
+    require_origin_csrf,
+)
 from app.modules.consultations.mock_zoom_adapter import MockZoomAdapter
 from app.modules.consultations.schemas import (
     ZoomHostAuthorizationStart,
@@ -270,13 +274,56 @@ def complete_callback(state, cookie, code, error):
         raise
 
 
+_JOIN_DENIAL_REASONS = {
+    "ACCESS_DENIED": 403,
+    "CONSULTATION_STATE_CONFLICT": 409,
+    "ZOOM_MEETING_NOT_READY": 409,
+    "ZOOM_MEETING_NOT_CONFIGURED": 409,
+    "ZOOM_HOST_AUTH_REQUIRED": 409,
+}
+
+
+@contextmanager
+def _authorized_join(auth, request, case_id):
+    require_origin_csrf(request)
+    scope = None
+    try:
+        with authorized_case_mutation(auth, case_id) as (mutation, case):
+            scope = (mutation.actor.user_id, case["id"])
+            if mutation.actor.role is not Role.DOCTOR:
+                raise HTTPException(403, "ACCESS_DENIED")
+            yield mutation, case
+    except HTTPException as error:
+        if (
+            scope is not None
+            and isinstance(error.detail, str)
+            and _JOIN_DENIAL_REASONS.get(error.detail) == error.status_code
+        ):
+            # The business transaction has rolled back and released its locks.
+            actor_id, verified_case_id = scope
+            try:
+                with auth.service.engine.begin() as connection:
+                    write_audit(
+                        connection,
+                        action="CONSULTATION_JOIN_DENIED",
+                        outcome="DENIED",
+                        occurred_at=auth.service.clock(),
+                        actor_user_id=actor_id,
+                        case_id=verified_case_id,
+                        reason_code=error.detail,
+                    )
+            except (AuditWriteError, SQLAlchemyError):
+                warn_audit_failure(action="CONSULTATION_JOIN_DENIED")
+        raise
+
+
 def issue_join(auth, request, case_id, consultation_id, payload):
-    with authorized_consultation_mutation(auth, request, case_id) as (mutation, access):
+    with _authorized_join(auth, request, case_id) as (mutation, case):
         actor = mutation.actor
         host, binding, room = _context(
             mutation.connection,
             actor,
-            access.case,
+            case,
             case_id,
             consultation_id,
         )

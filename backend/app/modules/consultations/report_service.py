@@ -636,10 +636,7 @@ def export_confirmed(
         ) as connection:
             require_doctor_case(auth, connection, case_id)
             projection = _export_projection(connection, case_id, confirmed_report_id)
-        try:
-            data = DEFAULT_CONFIRMED_REPORT_RENDERER.render(projection, format)
-        except (ReportExportError, ValidationError):
-            _http(503, "DOCTOR_REPORT_EXPORT_FAILED")
+        data = DEFAULT_CONFIRMED_REPORT_RENDERER.render(projection, format)
 
         with authorized_case_mutation(auth, case_id) as (mutation, _):
             if mutation.actor.role is not Role.DOCTOR:
@@ -662,6 +659,8 @@ def export_confirmed(
         return data
     except HTTPException:
         raise
+    except (ReportExportError, ValidationError):
+        _http(503, "REPORT_EXPORT_FAILED")
     except (AuditWriteError, SQLAlchemyError):
         _http(503, "SERVICE_UNAVAILABLE")
 
