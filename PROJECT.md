@@ -48,7 +48,7 @@ Giai đoạn Web dùng dữ liệu tổng hợp và Mock AI Provider, giữ inte
 
 ### Quyết định phạm vi Feature 006 — Zoom nhúng
 
-T017 đã đạt kiểm tra tích hợp trên Draft PR #26 và sẵn sàng bàn giao T018 cho reviewer độc lập. Xem SHA được kiểm thử, số đo responsive với SDK mock và kết quả CI trong [tasks.md](specs/006-telemedicine-consultation/tasks.md).
+T019 và T020 đã hoàn tất trên Draft PR #26. Reviewer độc lập chốt GO, đóng F006-001 và F006-002. Final Required CI đạt 840 pytest, 117 Vitest và 14 Playwright với Zoom Mock. Người dùng chấp nhận chuyển sang kiểm thử tổng hợp Feature 001–006 tại `http://localhost:5173` và hoãn phần kiểm chứng Live Zoom còn thiếu của T021–T022. Kết quả đã quan sát, giới hạn của lượt live và trạng thái nghiệm thu nằm trong [tasks.md](specs/006-telemedicine-consultation/tasks.md).
 
 Backend Completion Gate T012 đã đạt trên hosted Linux x64. Antigravity có thể bắt đầu T013–T016 trên Draft PR #25. Xem revision, bằng chứng CI và các checkpoint còn lại trong [tasks.md](specs/006-telemedicine-consultation/tasks.md) và hướng dẫn tích hợp trong [quickstart.md](specs/006-telemedicine-consultation/quickstart.md).
 

@@ -514,7 +514,7 @@ export function CaseDetailPage() {
             <Card>
               <CardHeader
                 title="Thông tin ca bệnh"
-                subtitle="Metadata ca bệnh và tài liệu tổng hợp theo hợp đồng API hiện hành."
+                subtitle="Tổng quan định danh và tài liệu đính kèm của ca bệnh."
               />
               <CardBody>
                 <dl className="tm-dl">
