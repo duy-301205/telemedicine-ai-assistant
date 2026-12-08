@@ -91,7 +91,7 @@ function AdminDashboard() {
   const lockedInSample = recentUsers.filter((u) => u.status === 'LOCKED').length;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <div className="tm-dashboard">
       <PageHeader
         title="Tổng quan hệ thống"
         subtitle={`Xin chào ${user?.display_name ?? ''}. Quản lý tài khoản nội bộ, nhật ký kiểm toán và trạng thái kết nối nền tảng.`}

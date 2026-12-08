@@ -56,6 +56,10 @@ const defaultNavigateExternal = (url: string) => {
   window.location.assign(url);
 };
 
+function formatShortId(id: string): string {
+  return id.length <= 14 ? id : `${id.slice(0, 8)}…${id.slice(-4)}`;
+}
+
 export function ConsultationWorkspace({
   caseId,
   onCaseLostAccess,
@@ -443,460 +447,468 @@ export function ConsultationWorkspace({
       ? selectedConsultation
       : null;
 
-  return (
-    <div className="tm-consultation-shell">
-      <div className="tm-consultation-grid">
-        <div className="tm-consultation-main">
-          {actionError && (
-            <Alert variant="danger">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <span>{actionError}</span>
-                {needsHostOAuth && doctorView?.canManage && (
-                  <div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="primary"
-                      disabled={busyAction !== null}
-                      onClick={() => void handleStartHostOAuth()}
-                    >
-                      Ủy quyền tài khoản Zoom chủ trì (OAuth)
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </Alert>
-          )}
+  const isLiveInProgress = doctorView?.summary.state === 'IN_PROGRESS';
 
-          {actionSuccess && <Alert variant="success">{actionSuccess}</Alert>}
+  const summaryCard = doctorView && (
+    <Card>
+      <CardHeader
+        title={`Phiên hội chẩn #${doctorView.summary.sequence}`}
+        subtitle={`Chủ trì: ${formatShortId(doctorView.hostDoctorId)} · Revision ${doctorView.revision}`}
+        actions={
+          <div className="tm-report-badges">
+            <Badge variant={STATE_META[doctorView.summary.state].variant}>
+              {STATE_META[doctorView.summary.state].label}
+            </Badge>
+            <Badge variant="neutral">Báo cáo ghim: v{doctorView.confirmedReport.version}</Badge>
+          </div>
+        }
+      />
+      <CardBody>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <dl className="tm-consultation-meta-strip">
+            <div className="tm-consultation-meta-item">
+              <dt>Mã phiên hội chẩn</dt>
+              <dd className="tm-mono" title={doctorView.summary.id}>
+                {formatShortId(doctorView.summary.id)}
+              </dd>
+            </div>
+            <div className="tm-consultation-meta-item">
+              <dt>Báo cáo xác nhận được ghim</dt>
+              <dd className="tm-mono" title={doctorView.confirmedReport.id}>
+                v{doctorView.confirmedReport.version} (
+                {formatShortId(doctorView.confirmedReport.id)})
+              </dd>
+            </div>
+            <div className="tm-consultation-meta-item">
+              <dt>Phòng Zoom liên kết</dt>
+              <dd>
+                {doctorView.meeting.linked
+                  ? `${doctorView.meeting.meetingKey ?? 'Đã gắn'} (Zoom: ${doctorView.meeting.observation})`
+                  : 'Chưa gắn phòng Zoom'}
+              </dd>
+            </div>
+          </dl>
 
-          {isDoctor && !activeUnfinished && (
-            <Card>
-              <CardHeader
-                title="Mở phiên hội chẩn mới"
-                subtitle="Mỗi ca bệnh chỉ có tối đa một phiên chưa hoàn tất (PREPARING hoặc IN_PROGRESS)."
-              />
-              <CardBody>
-                {!currentConfirmed ? (
-                  <EmptyState message="Cần có ít nhất một bản báo cáo bác sĩ xác nhận hiện hành (ở tab Báo cáo hội chẩn) trước khi tạo phiên." />
-                ) : (
-                  <div className="tm-report-badges">
-                    <span className="tm-muted">
-                      Bản xác nhận hiện hành: <strong>v{currentConfirmed.version}</strong>
-                    </span>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      disabled={busyAction !== null || currentConfirmed.source.stale}
-                      onClick={() =>
-                        void runMutation(
-                          'create',
-                          (token, key) =>
-                            createConsultation(
-                              token,
-                              caseId,
-                              { confirmedReportId: currentConfirmed.id },
-                              { idempotencyKey: key, userActivity: true },
-                            ),
-                          'Đã tạo phiên hội chẩn mới ở trạng thái Chuẩn bị.',
-                        )
-                      }
-                    >
-                      {busyAction === 'create'
-                        ? 'Đang tạo phiên...'
-                        : 'Tạo phiên hội chẩn từ bản xác nhận hiện hành'}
-                    </Button>
-                  </div>
-                )}
-              </CardBody>
-            </Card>
-          )}
-
-          {!selectedConsultation ? (
-            <Card>
-              <CardBody>
-                <EmptyState message="Chưa có phiên hội chẩn nào cho ca bệnh này." />
-              </CardBody>
-            </Card>
-          ) : !doctorView ? (
-            <Card>
-              <CardHeader
-                title={`Phiên hội chẩn #${selectedConsultation.summary.sequence}`}
-                subtitle="Chế độ xem tóm tắt dành cho STAFF (không hiển thị liên kết Zoom hoặc nội dung lâm sàng)."
-                actions={
-                  <Badge variant={STATE_META[selectedConsultation.summary.state].variant}>
-                    {STATE_META[selectedConsultation.summary.state].label}
-                  </Badge>
-                }
-              />
-              <CardBody>
-                <dl className="tm-dl">
-                  <dt>Mã phiên</dt>
-                  <dd className="tm-mono">{selectedConsultation.summary.id}</dd>
-                  <dt>Thời điểm tạo</dt>
-                  <dd>
-                    {new Date(selectedConsultation.summary.createdAt).toLocaleString('vi-VN')}
-                  </dd>
-                  <dt>Bắt đầu</dt>
-                  <dd>
-                    {selectedConsultation.summary.startedAt
-                      ? new Date(selectedConsultation.summary.startedAt).toLocaleString('vi-VN')
-                      : 'Chưa bắt đầu'}
-                  </dd>
-                  <dt>Kết thúc</dt>
-                  <dd>
-                    {selectedConsultation.summary.completedAt
-                      ? new Date(selectedConsultation.summary.completedAt).toLocaleString('vi-VN')
-                      : 'Chưa kết thúc'}
-                  </dd>
-                </dl>
-              </CardBody>
-            </Card>
-          ) : (
-            <>
-              <Card>
-                <CardHeader
-                  title={`Phiên hội chẩn #${doctorView.summary.sequence}`}
-                  subtitle={`Bác sĩ chủ trì: ${doctorView.hostDoctorId} · Revision ${doctorView.revision}`}
-                  actions={
-                    <div className="tm-report-badges">
-                      <Badge variant={STATE_META[doctorView.summary.state].variant}>
-                        {STATE_META[doctorView.summary.state].label}
-                      </Badge>
-                      <Badge variant="neutral">
-                        Báo cáo ghim: v{doctorView.confirmedReport.version}
-                      </Badge>
-                    </div>
-                  }
-                />
-                <CardBody>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                    <dl className="tm-dl">
-                      <dt>Mã phiên hội chẩn</dt>
-                      <dd className="tm-mono">{doctorView.summary.id}</dd>
-                      <dt>Báo cáo xác nhận được ghim</dt>
-                      <dd className="tm-mono">
-                        v{doctorView.confirmedReport.version} ({doctorView.confirmedReport.id})
-                      </dd>
-                      <dt>Phòng Zoom liên kết</dt>
-                      <dd>
-                        {doctorView.meeting.linked
-                          ? `${doctorView.meeting.meetingKey ?? 'Đã gắn'} (Zoom: ${doctorView.meeting.observation})`
-                          : 'Chưa gắn phòng Zoom'}
-                      </dd>
-                    </dl>
-
-                    {doctorView.summary.state === 'PREPARING' && doctorView.canManage && (
-                      <div className="tm-consultation-prep-box">
-                        <h3>Chuẩn bị phiên & liên kết phòng Zoom</h3>
-                        <div className="tm-consultation-form-row">
-                          <label htmlFor={`prep-report-${caseId}`} className="tm-field-label">
-                            Báo cáo xác nhận ghim
-                          </label>
-                          <select
-                            id={`prep-report-${caseId}`}
-                            className="tm-input"
-                            value={selectedConfirmedId}
-                            onChange={(event) => setSelectedConfirmedId(event.target.value)}
-                          >
-                            {confirmedOptions.map((opt) => (
-                              <option key={opt.id} value={opt.id}>
-                                v{opt.version} {opt.isCurrent ? '(Hiện hành)' : '(Lịch sử)'}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="tm-consultation-form-row">
-                          <label htmlFor={`prep-meeting-${caseId}`} className="tm-field-label">
-                            Mã bí danh phòng Zoom (meetingKey)
-                          </label>
-                          <input
-                            id={`prep-meeting-${caseId}`}
-                            type="text"
-                            className="tm-input"
-                            placeholder="Ví dụ: room-a"
-                            value={meetingKeyInput}
-                            onChange={(event) => setMeetingKeyInput(event.target.value)}
-                          />
-                        </div>
-                        <div className="tm-report-badges">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            disabled={busyAction !== null || !selectedConfirmedId}
-                            onClick={() =>
-                              void runMutation(
-                                'prepare',
-                                (token, key) =>
-                                  updateConsultationPreparation(
-                                    token,
-                                    caseId,
-                                    doctorView.summary.id,
-                                    {
-                                      expectedRevision: doctorView.revision,
-                                      confirmedReportId: selectedConfirmedId,
-                                      meetingKey: meetingKeyInput.trim() || null,
-                                    },
-                                    { idempotencyKey: key, userActivity: true },
-                                  ),
-                                'Đã cập nhật chuẩn bị phiên hội chẩn.',
-                              )
-                            }
-                          >
-                            Lưu chuẩn bị phiên
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="primary"
-                            disabled={busyAction !== null || !doctorView.meeting.linked}
-                            onClick={() =>
-                              void runMutation(
-                                'start',
-                                (token, key) =>
-                                  startConsultation(
-                                    token,
-                                    caseId,
-                                    doctorView.summary.id,
-                                    { expectedRevision: doctorView.revision },
-                                    { idempotencyKey: key, userActivity: true },
-                                  ),
-                                'Đã bắt đầu phiên hội chẩn.',
-                              )
-                            }
-                          >
-                            Bắt đầu hội chẩn
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-
-                    {doctorView.summary.state === 'IN_PROGRESS' && doctorView.canManage && (
-                      <div className="tm-report-badges">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          disabled={busyAction !== null}
-                          onClick={() => void handleStartHostOAuth()}
-                        >
-                          Ủy quyền Zoom chủ trì (OAuth)
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </CardBody>
-              </Card>
-
-              {doctorView.summary.state === 'IN_PROGRESS' && doctorView.canRequestJoin && (
-                <ZoomMeetingPanel
-                  caseId={caseId}
-                  consultationId={doctorView.summary.id}
-                  sessionId={sessionId}
-                  active={doctorView.summary.state === 'IN_PROGRESS'}
-                  busy={busyAction !== null}
-                  embeddedConfig={embeddedConfig}
-                  linkConfig={linkConfig}
-                  onRequestEmbedded={() => handleJoin('EMBEDDED')}
-                  onRequestFallbackLink={() => handleJoin('LINK')}
-                  loadZoomSdk={loadZoomSdk}
-                />
-              )}
-
-              {pinnedReportDetail && (
-                <Card>
-                  <CardHeader
-                    title={`Báo cáo đã ghim cho phiên (v${pinnedReportDetail.summary.version})`}
-                    subtitle="Dữ liệu đối chiếu trong phiên hội chẩn (bất biến sau khi bắt đầu)."
+          {doctorView.summary.state === 'PREPARING' && doctorView.canManage && (
+            <div className="tm-consultation-prep-box">
+              <h3>Chuẩn bị phiên & liên kết phòng Zoom</h3>
+              <div className="tm-consultation-prep-fields">
+                <div className="tm-consultation-form-row">
+                  <label htmlFor={`prep-report-${caseId}`} className="tm-field-label">
+                    Báo cáo xác nhận ghim
+                  </label>
+                  <select
+                    id={`prep-report-${caseId}`}
+                    className="tm-input"
+                    value={selectedConfirmedId}
+                    onChange={(event) => setSelectedConfirmedId(event.target.value)}
+                  >
+                    {confirmedOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        v{opt.version} {opt.isCurrent ? '(Hiện hành)' : '(Lịch sử)'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="tm-consultation-form-row">
+                  <label htmlFor={`prep-meeting-${caseId}`} className="tm-field-label">
+                    Mã bí danh phòng Zoom (meetingKey)
+                  </label>
+                  <input
+                    id={`prep-meeting-${caseId}`}
+                    type="text"
+                    className="tm-input"
+                    placeholder="Ví dụ: room-a"
+                    value={meetingKeyInput}
+                    onChange={(event) => setMeetingKeyInput(event.target.value)}
                   />
-                  <CardBody>
-                    <ul className="tm-consultation-statement-list">
-                      {pinnedReportDetail.statements.map((stmt) => (
-                        <li key={stmt.statementId} className="tm-consultation-statement-item">
-                          <div className="tm-consultation-statement-item__head">
-                            <span className="tm-mono">{stmt.statementId}</span>
-                            <Badge variant={stmt.origin === 'AI_GENERATED' ? 'info' : 'primary'}>
-                              {stmt.origin}
-                            </Badge>
-                          </div>
-                          <p>{stmt.text}</p>
-                        </li>
-                      ))}
-                    </ul>
-                  </CardBody>
-                </Card>
-              )}
-
-              <Card>
-                <CardHeader
-                  title="Ghi chú & kết quả hội chẩn"
-                  subtitle={
-                    doctorView.summary.state === 'COMPLETED'
-                      ? 'Phiên đã kết thúc; kết quả hội chẩn được khóa bất biến.'
-                      : 'Chỉ bác sĩ chủ trì mới được lưu kết quả và hoàn tất phiên.'
+                </div>
+              </div>
+              <div className="tm-report-badges">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busyAction !== null || !selectedConfirmedId}
+                  onClick={() =>
+                    void runMutation(
+                      'prepare',
+                      (token, key) =>
+                        updateConsultationPreparation(
+                          token,
+                          caseId,
+                          doctorView.summary.id,
+                          {
+                            expectedRevision: doctorView.revision,
+                            confirmedReportId: selectedConfirmedId,
+                            meetingKey: meetingKeyInput.trim() || null,
+                          },
+                          { idempotencyKey: key, userActivity: true },
+                        ),
+                      'Đã cập nhật chuẩn bị phiên hội chẩn.',
+                    )
                   }
-                />
-                <CardBody>
-                  {doctorView.summary.state === 'COMPLETED' ? (
-                    <dl className="tm-dl">
-                      <dt>Ghi chú hội chẩn</dt>
-                      <dd>{doctorView.outcome?.notes ?? 'Chưa có dữ liệu'}</dd>
-                      <dt>Kết quả hội chẩn</dt>
-                      <dd>{doctorView.outcome?.result ?? 'Chưa có dữ liệu'}</dd>
-                    </dl>
-                  ) : (
-                    <div
-                      style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}
-                    >
-                      <div>
-                        <label
-                          htmlFor={`outcome-notes-${caseId}`}
-                          className="tm-field-label"
-                          style={{ display: 'block', marginBottom: '0.25rem' }}
-                        >
-                          Ghi chú hội chẩn
-                        </label>
-                        <textarea
-                          id={`outcome-notes-${caseId}`}
-                          className="tm-textarea"
-                          rows={2}
-                          disabled={
-                            !doctorView.canManage || doctorView.summary.state !== 'IN_PROGRESS'
-                          }
-                          value={outcomeNotes}
-                          onChange={(event) => setOutcomeNotes(event.target.value)}
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor={`outcome-result-${caseId}`}
-                          className="tm-field-label"
-                          style={{ display: 'block', marginBottom: '0.25rem' }}
-                        >
-                          Kết quả hội chẩn (bắt buộc khi kết thúc)
-                        </label>
-                        <textarea
-                          id={`outcome-result-${caseId}`}
-                          className="tm-textarea"
-                          rows={3}
-                          disabled={
-                            !doctorView.canManage || doctorView.summary.state !== 'IN_PROGRESS'
-                          }
-                          value={outcomeResult}
-                          onChange={(event) => setOutcomeResult(event.target.value)}
-                        />
-                      </div>
-                      {doctorView.canManage && doctorView.summary.state === 'IN_PROGRESS' && (
-                        <div className="tm-report-badges">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            disabled={busyAction !== null}
-                            onClick={() =>
-                              void runMutation(
-                                'outcome',
-                                (token, key) =>
-                                  saveConsultationOutcome(
-                                    token,
-                                    caseId,
-                                    doctorView.summary.id,
-                                    {
-                                      expectedRevision: doctorView.revision,
-                                      notes: outcomeNotes.trim() || null,
-                                      result: outcomeResult.trim() || null,
-                                    },
-                                    { idempotencyKey: key, userActivity: true },
-                                  ),
-                                'Đã lưu nháp ghi chú/kết quả hội chẩn.',
-                              )
-                            }
-                          >
-                            Lưu ghi chú/kết quả
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="primary"
-                            disabled={busyAction !== null || !outcomeResult.trim()}
-                            onClick={() =>
-                              void runMutation(
-                                'complete',
-                                (token, key) =>
-                                  completeConsultation(
-                                    token,
-                                    caseId,
-                                    doctorView.summary.id,
-                                    {
-                                      expectedRevision: doctorView.revision,
-                                      notes: outcomeNotes.trim() || null,
-                                      result: outcomeResult.trim(),
-                                    },
-                                    { idempotencyKey: key, userActivity: true },
-                                  ),
-                                'Đã hoàn tất phiên hội chẩn và lưu kết quả.',
-                              )
-                            }
-                          >
-                            Hoàn tất hội chẩn
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </CardBody>
-              </Card>
-            </>
+                >
+                  Lưu chuẩn bị phiên
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={busyAction !== null || !doctorView.meeting.linked}
+                  onClick={() =>
+                    void runMutation(
+                      'start',
+                      (token, key) =>
+                        startConsultation(
+                          token,
+                          caseId,
+                          doctorView.summary.id,
+                          { expectedRevision: doctorView.revision },
+                          { idempotencyKey: key, userActivity: true },
+                        ),
+                      'Đã bắt đầu phiên hội chẩn.',
+                    )
+                  }
+                >
+                  Bắt đầu hội chẩn
+                </Button>
+              </div>
+            </div>
           )}
         </div>
+      </CardBody>
+    </Card>
+  );
 
-        <aside className="tm-consultation-aside">
-          <Card>
-            <CardHeader
-              title="Lịch sử phiên hội chẩn"
-              subtitle="Chọn phiên để xem chi tiết hoặc tham gia."
-            />
-            <CardBody>
-              {historyItems.length === 0 ? (
-                <EmptyState message="Chưa có phiên hội chẩn nào." />
-              ) : (
-                <ul className="tm-report-history-list">
-                  {historyItems.map((item) => {
-                    const active = selectedConsultation?.summary.id === item.summary.id;
-                    const meta = STATE_META[item.summary.state];
-                    return (
-                      <li key={item.summary.id}>
-                        <button
-                          type="button"
-                          className={`tm-report-history-btn ${active ? 'tm-report-history-btn--active' : ''}`}
-                          onClick={() => void loadWorkspace(item.summary.id)}
-                        >
-                          <div className="tm-report-history-btn__top">
-                            <strong>Phiên #{item.summary.sequence}</strong>
-                            <Badge variant={meta.variant}>{item.summary.state}</Badge>
-                          </div>
-                          <div className="tm-muted tm-report-small">
-                            {new Date(item.summary.createdAt).toLocaleString('vi-VN')}
-                          </div>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {nextBeforeSequence !== null && (
-                <div style={{ marginTop: 'var(--space-3)' }}>
+  const pinnedReportCard = pinnedReportDetail && (
+    <Card>
+      <CardHeader
+        title={`Báo cáo đã ghim cho phiên (v${pinnedReportDetail.summary.version})`}
+        subtitle="Dữ liệu đối chiếu trong phiên hội chẩn (bất biến sau khi bắt đầu)."
+      />
+      <CardBody>
+        <ul className="tm-consultation-statement-list tm-consultation-statement-list--scroll">
+          {pinnedReportDetail.statements.map((stmt) => (
+            <li key={stmt.statementId} className="tm-consultation-statement-item">
+              <div className="tm-consultation-statement-item__head">
+                <span className="tm-mono">{stmt.statementId}</span>
+                <Badge variant={stmt.origin === 'AI_GENERATED' ? 'info' : 'primary'}>
+                  {stmt.origin}
+                </Badge>
+              </div>
+              <p>{stmt.text}</p>
+            </li>
+          ))}
+        </ul>
+      </CardBody>
+    </Card>
+  );
+
+  const outcomeCard = doctorView && (
+    <Card>
+      <CardHeader
+        title="Ghi chú & kết quả hội chẩn"
+        subtitle={
+          doctorView.summary.state === 'COMPLETED'
+            ? 'Phiên đã kết thúc; kết quả hội chẩn được khóa bất biến.'
+            : 'Chỉ bác sĩ chủ trì mới được lưu kết quả và hoàn tất phiên.'
+        }
+      />
+      <CardBody>
+        {doctorView.summary.state === 'COMPLETED' ? (
+          <dl className="tm-dl">
+            <dt>Ghi chú hội chẩn</dt>
+            <dd>{doctorView.outcome?.notes ?? 'Chưa có dữ liệu'}</dd>
+            <dt>Kết quả hội chẩn</dt>
+            <dd>{doctorView.outcome?.result ?? 'Chưa có dữ liệu'}</dd>
+          </dl>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+            <div>
+              <label
+                htmlFor={`outcome-notes-${caseId}`}
+                className="tm-field-label"
+                style={{ display: 'block', marginBottom: '0.25rem' }}
+              >
+                Ghi chú hội chẩn
+              </label>
+              <textarea
+                id={`outcome-notes-${caseId}`}
+                className="tm-textarea"
+                rows={2}
+                disabled={!doctorView.canManage || doctorView.summary.state !== 'IN_PROGRESS'}
+                value={outcomeNotes}
+                onChange={(event) => setOutcomeNotes(event.target.value)}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor={`outcome-result-${caseId}`}
+                className="tm-field-label"
+                style={{ display: 'block', marginBottom: '0.25rem' }}
+              >
+                Kết quả hội chẩn (bắt buộc khi kết thúc)
+              </label>
+              <textarea
+                id={`outcome-result-${caseId}`}
+                className="tm-textarea"
+                rows={3}
+                disabled={!doctorView.canManage || doctorView.summary.state !== 'IN_PROGRESS'}
+                value={outcomeResult}
+                onChange={(event) => setOutcomeResult(event.target.value)}
+              />
+            </div>
+            {doctorView.canManage && doctorView.summary.state === 'IN_PROGRESS' && (
+              <div className="tm-report-badges">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void runMutation(
+                      'outcome',
+                      (token, key) =>
+                        saveConsultationOutcome(
+                          token,
+                          caseId,
+                          doctorView.summary.id,
+                          {
+                            expectedRevision: doctorView.revision,
+                            notes: outcomeNotes.trim() || null,
+                            result: outcomeResult.trim() || null,
+                          },
+                          { idempotencyKey: key, userActivity: true },
+                        ),
+                      'Đã lưu nháp ghi chú/kết quả hội chẩn.',
+                    )
+                  }
+                >
+                  Lưu ghi chú/kết quả
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={busyAction !== null || !outcomeResult.trim()}
+                  onClick={() =>
+                    void runMutation(
+                      'complete',
+                      (token, key) =>
+                        completeConsultation(
+                          token,
+                          caseId,
+                          doctorView.summary.id,
+                          {
+                            expectedRevision: doctorView.revision,
+                            notes: outcomeNotes.trim() || null,
+                            result: outcomeResult.trim(),
+                          },
+                          { idempotencyKey: key, userActivity: true },
+                        ),
+                      'Đã hoàn tất phiên hội chẩn và lưu kết quả.',
+                    )
+                  }
+                >
+                  Hoàn tất hội chẩn
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </CardBody>
+    </Card>
+  );
+
+  return (
+    <div className="tm-consultation-shell">
+      <div className="tm-consultation-stack">
+        {actionError && (
+          <Alert variant="danger">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <span>{actionError}</span>
+              {needsHostOAuth && doctorView?.canManage && (
+                <div>
                   <Button
                     type="button"
                     size="sm"
-                    variant="secondary"
+                    variant="primary"
                     disabled={busyAction !== null}
-                    onClick={() => void handleLoadMore()}
+                    onClick={() => void handleStartHostOAuth()}
                   >
-                    Tải thêm phiên hội chẩn
+                    Ủy quyền tài khoản Zoom chủ trì (OAuth)
+                  </Button>
+                </div>
+              )}
+            </div>
+          </Alert>
+        )}
+
+        {actionSuccess && <Alert variant="success">{actionSuccess}</Alert>}
+
+        {isDoctor && !activeUnfinished && (
+          <Card>
+            <CardHeader
+              title="Mở phiên hội chẩn mới"
+              subtitle="Mỗi ca bệnh chỉ có tối đa một phiên chưa hoàn tất (PREPARING hoặc IN_PROGRESS)."
+            />
+            <CardBody>
+              {!currentConfirmed ? (
+                <EmptyState message="Cần có ít nhất một bản báo cáo bác sĩ xác nhận hiện hành (ở tab Báo cáo hội chẩn) trước khi tạo phiên." />
+              ) : (
+                <div className="tm-report-badges">
+                  <span className="tm-muted">
+                    Bản xác nhận hiện hành: <strong>v{currentConfirmed.version}</strong>
+                  </span>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    disabled={busyAction !== null || currentConfirmed.source.stale}
+                    onClick={() =>
+                      void runMutation(
+                        'create',
+                        (token, key) =>
+                          createConsultation(
+                            token,
+                            caseId,
+                            { confirmedReportId: currentConfirmed.id },
+                            { idempotencyKey: key, userActivity: true },
+                          ),
+                        'Đã tạo phiên hội chẩn mới ở trạng thái Chuẩn bị.',
+                      )
+                    }
+                  >
+                    {busyAction === 'create'
+                      ? 'Đang tạo phiên...'
+                      : 'Tạo phiên hội chẩn từ bản xác nhận hiện hành'}
                   </Button>
                 </div>
               )}
             </CardBody>
           </Card>
-        </aside>
+        )}
+
+        {!selectedConsultation ? (
+          <Card>
+            <CardBody>
+              <EmptyState message="Chưa có phiên hội chẩn nào cho ca bệnh này." />
+            </CardBody>
+          </Card>
+        ) : !doctorView ? (
+          <Card>
+            <CardHeader
+              title={`Phiên hội chẩn #${selectedConsultation.summary.sequence}`}
+              subtitle="Chế độ xem tóm tắt dành cho STAFF (không hiển thị liên kết Zoom hoặc nội dung lâm sàng)."
+              actions={
+                <Badge variant={STATE_META[selectedConsultation.summary.state].variant}>
+                  {STATE_META[selectedConsultation.summary.state].label}
+                </Badge>
+              }
+            />
+            <CardBody>
+              <dl className="tm-dl">
+                <dt>Mã phiên</dt>
+                <dd className="tm-mono">{selectedConsultation.summary.id}</dd>
+                <dt>Thời điểm tạo</dt>
+                <dd>{new Date(selectedConsultation.summary.createdAt).toLocaleString('vi-VN')}</dd>
+                <dt>Bắt đầu</dt>
+                <dd>
+                  {selectedConsultation.summary.startedAt
+                    ? new Date(selectedConsultation.summary.startedAt).toLocaleString('vi-VN')
+                    : 'Chưa bắt đầu'}
+                </dd>
+                <dt>Kết thúc</dt>
+                <dd>
+                  {selectedConsultation.summary.completedAt
+                    ? new Date(selectedConsultation.summary.completedAt).toLocaleString('vi-VN')
+                    : 'Chưa kết thúc'}
+                </dd>
+              </dl>
+            </CardBody>
+          </Card>
+        ) : isLiveInProgress ? (
+          <>
+            {summaryCard}
+            <div className="tm-consultation-live-grid">
+              <div className="tm-consultation-main">
+                {doctorView.canRequestJoin && (
+                  <ZoomMeetingPanel
+                    caseId={caseId}
+                    consultationId={doctorView.summary.id}
+                    sessionId={sessionId}
+                    active={doctorView.summary.state === 'IN_PROGRESS'}
+                    busy={busyAction !== null}
+                    canAuthorizeHost={doctorView.canManage}
+                    onStartHostOAuth={() => void handleStartHostOAuth()}
+                    embeddedConfig={embeddedConfig}
+                    linkConfig={linkConfig}
+                    onRequestEmbedded={() => handleJoin('EMBEDDED')}
+                    onRequestFallbackLink={() => handleJoin('LINK')}
+                    loadZoomSdk={loadZoomSdk}
+                  />
+                )}
+              </div>
+              <div className="tm-consultation-clinical-col">
+                {outcomeCard}
+                {pinnedReportCard}
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            {summaryCard}
+            <div className="tm-consultation-prep-grid">
+              {pinnedReportCard}
+              {outcomeCard}
+            </div>
+          </>
+        )}
+
+        <Card>
+          <CardHeader
+            title="Lịch sử phiên hội chẩn"
+            subtitle="Chọn phiên để xem chi tiết hoặc tham gia."
+          />
+          <CardBody>
+            {historyItems.length === 0 ? (
+              <EmptyState message="Chưa có phiên hội chẩn nào." />
+            ) : (
+              <ul className="tm-consultation-history-grid">
+                {historyItems.map((item) => {
+                  const active = selectedConsultation?.summary.id === item.summary.id;
+                  const meta = STATE_META[item.summary.state];
+                  return (
+                    <li key={item.summary.id}>
+                      <button
+                        type="button"
+                        className={`tm-report-history-btn ${active ? 'tm-report-history-btn--active' : ''}`}
+                        onClick={() => void loadWorkspace(item.summary.id)}
+                      >
+                        <div className="tm-report-history-btn__top">
+                          <strong>Phiên #{item.summary.sequence}</strong>
+                          <Badge variant={meta.variant}>{item.summary.state}</Badge>
+                        </div>
+                        <div className="tm-muted tm-report-small">
+                          {new Date(item.summary.createdAt).toLocaleString('vi-VN')}
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {nextBeforeSequence !== null && (
+              <div style={{ marginTop: 'var(--space-3)' }}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleLoadMore()}
+                >
+                  Tải thêm phiên hội chẩn
+                </Button>
+              </div>
+            )}
+          </CardBody>
+        </Card>
       </div>
     </div>
   );

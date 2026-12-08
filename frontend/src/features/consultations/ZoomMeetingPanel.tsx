@@ -28,6 +28,8 @@ export interface ZoomMeetingPanelProps {
   sessionId: string | null;
   active: boolean;
   busy?: boolean;
+  canAuthorizeHost?: boolean;
+  onStartHostOAuth?: () => void;
   embeddedConfig: ZoomHostJoin | ZoomParticipantJoin | null;
   linkConfig: ZoomLinkJoin | null;
   onRequestEmbedded: () => Promise<void>;
@@ -51,6 +53,8 @@ export function ZoomMeetingPanel({
   sessionId,
   active,
   busy = false,
+  canAuthorizeHost = false,
+  onStartHostOAuth,
   embeddedConfig,
   linkConfig,
   onRequestEmbedded,
@@ -341,6 +345,16 @@ export function ZoomMeetingPanel({
             >
               Lấy Meeting Link dự phòng
             </Button>
+            {canAuthorizeHost && onStartHostOAuth && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!active || busy}
+                onClick={onStartHostOAuth}
+              >
+                Ủy quyền Zoom chủ trì (OAuth)
+              </Button>
+            )}
             {(currentSdkState.status === 'joined' || currentSdkState.status === 'loading') && (
               <Button type="button" variant="danger" onClick={handleLeaveZoomOnly}>
                 Rời khung Zoom (giữ phiên hội chẩn)
