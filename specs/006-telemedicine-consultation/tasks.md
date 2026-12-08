@@ -181,15 +181,23 @@
 - 0 CRITICAL, 0 HIGH, 1 MEDIUM (F006-001: thiếu audit join denial), 1 LOW (F006-002: mã lỗi export 503 chưa nhất quán).
 - Reviewer độc lập xác nhận closure từng finding trên revision remediation theo T019 trước khi mở T020.
 
-- [ ] T019 **Codex (Backend) & Antigravity (Frontend)** — Thực hiện scoped remediation cho các findings từ T018 (nếu có), chạy lại failed tests trước rồi affected regression, và để Reviewer độc lập xác nhận đóng từng finding trong `specs/006-telemedicine-consultation/tasks.md`. (Nếu T018 không có finding, ghi xác nhận không có remediation). **Phụ thuộc** T018. **Trace** NFR-001–004, SC-001–004.
+- [X] T019 **Codex (Backend) & Antigravity (Frontend)** — Thực hiện scoped remediation cho các findings từ T018 (nếu có), chạy lại failed tests trước rồi affected regression, và để Reviewer độc lập xác nhận đóng từng finding trong `specs/006-telemedicine-consultation/tasks.md`. (Nếu T018 không có finding, ghi xác nhận không có remediation). **Phụ thuộc** T018. **Trace** NFR-001–004, SC-001–004.
 
-**T019 — Remediation đã kiểm thử, chờ xác nhận độc lập**
+**T019 — Independent Verification PASS (2026-12-08)**
 
 - F006-001: ghi `CONSULTATION_JOIN_DENIED` trong transaction riêng sau rollback, chỉ dùng actor/ca đã xác minh và reason allowlist. Lỗi ghi audit phát cảnh báo an toàn và giữ phản hồi gốc. Regression kiểm STAFF, thiếu ZAK, sai state, chưa gắn phòng và ca ngoài phạm vi.
 - F006-002: thống nhất `REPORT_EXPORT_FAILED` (503) trong service và runtime OpenAPI. Regression kiểm lỗi renderer và validation, no-store, không trả chi tiết nội bộ và không thêm audit thành công.
-- PostgreSQL 17.9 ARM64 pinned OCI index, container cô lập. 41 passed, 0 fail/skip/error trong Zoom OAuth, confirmed export, consultation OpenAPI và contract. Ruff check, Ruff format check và diff check đạt. Cần reviewer xác nhận closure trước khi mở Final Required CI T020.
+- PostgreSQL 17.9 ARM64 pinned OCI index, container cô lập. 41 passed, 0 fail/skip/error trong Zoom OAuth, confirmed export, consultation OpenAPI và contract. Ruff check, Ruff format check và diff check đạt. Đây là lượt kiểm thử remediation trước xác nhận cuối.
 
-- [ ] T020 **Codex** — Chạy full regression và xác minh Final Required CI trên `.github/workflows/foundation.yml` cho revision cuối sau T019; ghi Run ID, URL, SHA/tree, counts (pytest, Vitest, Playwright online + offline readiness, static checks/build) và Mock Zoom evidence vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T019. **Trace** FR-001–008, NFR-001–004, SC-001–004.
+- Reviewer độc lập chốt **GO** trên SHA `83fd22a227b143b2ab39bd1522cc1f372d77795f`, tree `0f9e222d16de5e2c427c4022384c0eb1d5e810d3`. F006-001 **CLOSED**, F006-002 **CLOSED**. Bốn failure boundaries của confirmed export đạt 503/no-store, redaction, cleanup và không ghi SUCCESS audit. Không phát hiện regression.
+
+- [X] T020 **Codex** — Chạy full regression và xác minh Final Required CI trên `.github/workflows/foundation.yml` cho revision cuối sau T019; ghi Run ID, URL, SHA/tree, counts (pytest, Vitest, Playwright online + offline readiness, static checks/build) và Mock Zoom evidence vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T019. **Trace** FR-001–008, NFR-001–004, SC-001–004.
+
+**T020 — Final Required CI PASS (2026-12-08)**
+
+- [Draft PR #26](https://github.com/duy-301205/telemedicine-ai-assistant/pull/26) · [Full-stack CI 48018070629, attempt 1](https://github.com/duy-301205/telemedicine-ai-assistant/actions/runs/48018070629). Hosted Linux x64, PostgreSQL 17.9 cô lập và Chromium. Cả ba job checkout merge SHA `d504676afcc3b4e1c371bbf556b97e8233ecd604` với tree `0f9e222d16de5e2c427c4022384c0eb1d5e810d3`, trùng tree của PR head `83fd22a227b143b2ab39bd1522cc1f372d77795f`.
+- Backend pytest 840 PASS, Vitest 117 PASS, Playwright 14 PASS (13 online + 1 offline readiness). Ruff lint/format, frontend lint/format/typecheck/build và diff check PASS. Luồng hội chẩn Playwright dùng Mock Zoom OAuth.
+- T021 còn chờ live confidential HTTPS OAuth với identity match/mismatch và participant role 0. T022 còn chờ nghiệm thu Live Zoom trên workspace tích hợp và mobile fallback.
 
 ---
 
