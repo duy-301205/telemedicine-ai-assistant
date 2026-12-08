@@ -164,6 +164,13 @@
 
 **Purpose**: Đánh giá độc lập trước khi chạy Final Required CI và nghiệm thu Live Zoom.
 
+**T017 — Evidence hiện có, chờ Playwright trên revision tích hợp**
+
+- Baseline `4d55a4b`, tree `014d5b020d3bc3f790bb5af9d69551391b0b4aeb`. Revision remediation `6733eba6f9bf55dc52fa2db03450721209faf523`, tree `d6427ca0362d0e59a2f046398d90f7f679f25bee`.
+- T013: kiểm client, headers, export, 409/503 và AbortSignal. T014: nháp, stale/conflict, xác nhận bất biến và export lịch sử. T015: lifecycle, RBAC, mock Zoom/OAuth, mobile fallback và cleanup đổi ca. Thêm regression import SDK cũ hoàn tất sau khi ca mới đã join. Targeted Vitest 11/11 và typecheck, ESLint, Prettier trên file đã sửa, diff check đạt.
+- F-001: test baseline tính `scrollWidth > innerWidth`, nên false nghĩa là không overflow. Assertion mới so trực tiếp scrollWidth với clientWidth tại 1280/390. Layout browser trên revision mới, đặc biệt SDK initialized, vẫn chờ xác minh.
+- T016/T017: CI seed host tổng hợp và phòng mock, bắt buộc chạy nhánh Zoom E2E. OAuth intercept xác nhận mock client ID. PR #25 đã merge tại T012 nên push revision T017 không kích hoạt workflow chỉ chạy trên pull_request. Chưa có bằng chứng Playwright trên revision tích hợp, giữ T017 pending.
+
 - [ ] T018 **Reviewer độc lập** — Review độc lập toàn bộ code Backend/Frontend, OpenAPI 16-op parity, migration `0007`, D1–D6, idempotency/concurrency, Zoom OAuth/ZAK security, SDK cleanup/layout (`no horizontal overflow`), 002–005 regression và traceability; ghi revision và từng finding cùng verdict (GO/NO-GO) vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T017. **Trace** NFR-001–004, SC-001–004.
 
 - [ ] T019 **Codex (Backend) & Antigravity (Frontend)** — Thực hiện scoped remediation cho các findings từ T018 (nếu có), chạy lại failed tests trước rồi affected regression, và để Reviewer độc lập xác nhận đóng từng finding trong `specs/006-telemedicine-consultation/tasks.md`. (Nếu T018 không có finding, ghi xác nhận không có remediation). **Phụ thuộc** T018. **Trace** NFR-001–004, SC-001–004.
