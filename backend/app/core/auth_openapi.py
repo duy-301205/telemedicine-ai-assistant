@@ -109,6 +109,8 @@ def _parameter(name: str, *, required: bool = False, **schema):
 def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
     if operation == "exportConfirmedDoctorReport" and status == "409":
         return ("CONFIRMED_EXPORT_CHANGED",)
+    if operation == "exportConfirmedDoctorReport" and status == "503":
+        return ("SERVICE_UNAVAILABLE", "REPORT_EXPORT_FAILED")
     if operation in _DOCTOR_REPORT_OPERATIONS:
         if status == "404":
             return ("NOT_FOUND",)

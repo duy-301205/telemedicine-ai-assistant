@@ -173,9 +173,21 @@
 - Run `48002697411` phát hiện editor có thể nhận thao tác trước khi workspace tải xong, khiến phản hồi ban đầu ghi đè thay đổi. `622fa16` khoá editor khi tải workspace. 3/3 targeted Vitest và full CI trên revision đã sửa đạt.
 - Sẵn sàng bàn giao T018 độc lập. T020 vẫn là Final Required CI.
 
-- [ ] T018 **Reviewer độc lập** — Review độc lập toàn bộ code Backend/Frontend, OpenAPI 16-op parity, migration `0007`, D1–D6, idempotency/concurrency, Zoom OAuth/ZAK security, SDK cleanup/layout (`no horizontal overflow`), 002–005 regression và traceability; ghi revision và từng finding cùng verdict (GO/NO-GO) vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T017. **Trace** NFR-001–004, SC-001–004.
+- [x] T018 **Reviewer độc lập** — Review độc lập toàn bộ code Backend/Frontend, OpenAPI 16-op parity, migration `0007`, D1–D6, idempotency/concurrency, Zoom OAuth/ZAK security, SDK cleanup/layout (`no horizontal overflow`), 002–005 regression và traceability; ghi revision và từng finding cùng verdict (GO/NO-GO) vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T017. **Trace** NFR-001–004, SC-001–004.
+
+**T018 — Independent Review GO (bằng chứng do người dùng cung cấp)**
+
+- Reviewed HEAD `4ddffab59e02e6b8812de2a1972274e6d1a55a92`, tree `3de7daadbd7e06931667494e88369d040f226a3c`. Phạm vi toàn bộ Feature 006.
+- 0 CRITICAL, 0 HIGH, 1 MEDIUM (F006-001: thiếu audit join denial), 1 LOW (F006-002: mã lỗi export 503 chưa nhất quán).
+- Reviewer độc lập xác nhận closure từng finding trên revision remediation theo T019 trước khi mở T020.
 
 - [ ] T019 **Codex (Backend) & Antigravity (Frontend)** — Thực hiện scoped remediation cho các findings từ T018 (nếu có), chạy lại failed tests trước rồi affected regression, và để Reviewer độc lập xác nhận đóng từng finding trong `specs/006-telemedicine-consultation/tasks.md`. (Nếu T018 không có finding, ghi xác nhận không có remediation). **Phụ thuộc** T018. **Trace** NFR-001–004, SC-001–004.
+
+**T019 — Remediation đã kiểm thử, chờ xác nhận độc lập**
+
+- F006-001: ghi `CONSULTATION_JOIN_DENIED` trong transaction riêng sau rollback, chỉ dùng actor/ca đã xác minh và reason allowlist. Lỗi ghi audit phát cảnh báo an toàn và giữ phản hồi gốc. Regression kiểm STAFF, thiếu ZAK, sai state, chưa gắn phòng và ca ngoài phạm vi.
+- F006-002: thống nhất `REPORT_EXPORT_FAILED` (503) trong service và runtime OpenAPI. Regression kiểm lỗi renderer và validation, no-store, không trả chi tiết nội bộ và không thêm audit thành công.
+- PostgreSQL 17.9 ARM64 pinned OCI index, container cô lập. 41 passed, 0 fail/skip/error trong Zoom OAuth, confirmed export, consultation OpenAPI và contract. Ruff check, Ruff format check và diff check đạt. Cần reviewer xác nhận closure trước khi mở Final Required CI T020.
 
 - [ ] T020 **Codex** — Chạy full regression và xác minh Final Required CI trên `.github/workflows/foundation.yml` cho revision cuối sau T019; ghi Run ID, URL, SHA/tree, counts (pytest, Vitest, Playwright online + offline readiness, static checks/build) và Mock Zoom evidence vào `specs/006-telemedicine-consultation/tasks.md`. **Phụ thuộc** T019. **Trace** FR-001–008, NFR-001–004, SC-001–004.
 

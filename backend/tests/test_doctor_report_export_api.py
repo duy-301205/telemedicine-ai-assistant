@@ -391,6 +391,47 @@ def test_export_confirmed_authorization_cross_case_and_revocation(
         conflict = http.request("GET", export_url, access=member_doc.token)
     assert conflict.status_code == 409
     assert conflict.json()["code"] == "CONFIRMED_EXPORT_CHANGED"
+
+    from types import SimpleNamespace
+
+    from app.modules.consultations.schemas import DoctorContent
+    from app.modules.reports.export import ReportExportError
+
+    def fail_render(*args):
+        raise ReportExportError("synthetic internal render detail")
+
+    def invalid_projection(*args):
+        DoctorContent.model_validate({"edits": "synthetic internal input"})
+
+    audit = AuditLog.__table__
+
+    def export_audits():
+        with report_db.connect() as connection:
+            return (
+                connection.execute(
+                    select(audit.c.id).where(
+                        audit.c.case_id == case,
+                        audit.c.action == "DOCTOR_REPORT_EXPORTED",
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+    before = export_audits()
+    for render in (fail_render, invalid_projection):
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                report_service,
+                "DEFAULT_CONFIRMED_REPORT_RENDERER",
+                SimpleNamespace(render=render),
+            )
+            response = http.request("GET", export_url, access=member_doc.token)
+        assert response.status_code == 503
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()["code"] == "REPORT_EXPORT_FAILED"
+        assert "synthetic internal" not in response.text
+    assert export_audits() == before
     with report_db.begin() as connection:
         connection.execute(
             MedicalCaseMember.__table__.delete().where(

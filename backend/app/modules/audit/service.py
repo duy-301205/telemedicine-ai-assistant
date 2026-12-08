@@ -55,6 +55,15 @@ CONSULTATION_ACTIONS = frozenset(
     }
 )
 OUTCOMES = frozenset({"SUCCESS", "FAILURE", "DENIED"})
+_JOIN_REASONS = frozenset(
+    {
+        "ACCESS_DENIED",
+        "CONSULTATION_STATE_CONFLICT",
+        "ZOOM_MEETING_NOT_READY",
+        "ZOOM_MEETING_NOT_CONFIGURED",
+        "ZOOM_HOST_AUTH_REQUIRED",
+    }
+)
 REASONS = frozenset(
     {
         "INVALID_CREDENTIALS",
@@ -191,7 +200,11 @@ def write_audit(
         or outcome not in OUTCOMES
         or actor_kind not in {"USER", "OPERATOR", "SYSTEM"}
         or (actor_kind != "USER" and actor_user_id is not None)
-        or (reason_code is not None and reason_code not in REASONS)
+        or (
+            reason_code is not None
+            and reason_code
+            not in (_JOIN_REASONS if action == "CONSULTATION_JOIN_DENIED" else REASONS)
+        )
         or occurred_at.utcoffset() is None
     ):
         raise AuditWriteError()

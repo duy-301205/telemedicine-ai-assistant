@@ -639,7 +639,7 @@ def export_confirmed(
         try:
             data = DEFAULT_CONFIRMED_REPORT_RENDERER.render(projection, format)
         except (ReportExportError, ValidationError):
-            _http(503, "DOCTOR_REPORT_EXPORT_FAILED")
+            _http(503, "REPORT_EXPORT_FAILED")
 
         with authorized_case_mutation(auth, case_id) as (mutation, _):
             if mutation.actor.role is not Role.DOCTOR:
