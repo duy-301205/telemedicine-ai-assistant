@@ -387,4 +387,76 @@ describe('ConsultationWorkspace & ZoomMeetingPanel (T015)', () => {
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hoàn tất hội chẩn' })).not.toBeInTheDocument();
   });
+
+  it('keeps embedded Zoom SDK mounted when opening and closing quick-reference X-ray drawer', async () => {
+    const inProgress = makeDoctorConsultation('IN_PROGRESS');
+    vi.spyOn(api, 'listConsultations').mockResolvedValue({
+      items: [inProgress],
+      nextBeforeSequence: null,
+    });
+    vi.spyOn(api, 'listConfirmedDoctorReports').mockResolvedValue({
+      items: [makeConfirmedSummary()],
+      nextBeforeVersion: null,
+    });
+    vi.spyOn(api, 'getConsultation').mockResolvedValue(inProgress);
+    vi.spyOn(api, 'getConfirmedDoctorReport').mockResolvedValue({
+      summary: makeConfirmedSummary(),
+      draftId: 'draft-1',
+      draftRevision: 1,
+      content: { edits: [], notes: null },
+      statements: [],
+      schemaVersion: 1,
+    });
+    vi.spyOn(api, 'issueConsultationJoinConfig').mockResolvedValue({
+      mode: 'EMBEDDED',
+      meetingNumber: '123456789',
+      signature: 'sig-1',
+      passcode: 'pass-1',
+      displayName: 'BS. A',
+      expiresAt: '2026-12-08T01:00:00Z',
+      actorRole: 'HOST',
+      zak: 'zak-1',
+    });
+
+    const destroyClientMock = vi.fn();
+    const loader: ZoomEmbeddedLoader = async () => ({
+      createClient: () => ({
+        init: vi.fn().mockResolvedValue(undefined),
+        join: vi.fn().mockResolvedValue(undefined),
+        leaveMeeting: vi.fn().mockResolvedValue(undefined),
+      }),
+      destroyClient: destroyClientMock,
+    });
+
+    render(
+      <ConsultationWorkspace
+        caseId={CASE_ID}
+        caseDetail={{
+          id: CASE_ID,
+          created_at: '2026-12-08T00:00:00Z',
+          can_manage_access: true,
+          document: null,
+        }}
+        loadZoomSdk={loader}
+      />,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Mở phòng họp Zoom trong trang' }));
+    await waitFor(() => {
+      expect(screen.getByText('SDK: Đang kết nối')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xem nhanh Ảnh X-quang' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Xem nhanh ảnh X-quang & kết quả AI' }),
+    ).toBeInTheDocument();
+    expect(destroyClientMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng ngăn kéo' }));
+    expect(
+      screen.queryByRole('dialog', { name: 'Xem nhanh ảnh X-quang & kết quả AI' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('SDK: Đang kết nối')).toBeInTheDocument();
+    expect(destroyClientMock).not.toHaveBeenCalled();
+  });
 });

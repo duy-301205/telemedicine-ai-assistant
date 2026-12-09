@@ -6,6 +6,7 @@ import {
   Card,
   CardBody,
   CardHeader,
+  Drawer,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -13,6 +14,10 @@ import {
 } from '../../components/ui';
 import { ApiClientError } from '../authentication/apiClient';
 import { useAuth } from '../authentication/useAuth';
+import type { CaseDetail } from '../medical-record/apiClient';
+import { PdfViewer } from '../medical-record/PdfViewer';
+import { StructuredRecordPanel } from '../medical-record/StructuredRecordPanel';
+import { XrayWorkspace } from '../xray/XrayWorkspace';
 import {
   beginConsultationZoomAuthorization,
   completeConsultation,
@@ -41,6 +46,7 @@ import { ZoomMeetingPanel, type ZoomEmbeddedLoader } from './ZoomMeetingPanel';
 
 export interface ConsultationWorkspaceProps {
   caseId: string;
+  caseDetail?: CaseDetail | null;
   onCaseLostAccess?: () => void;
   onNavigateExternal?: (url: string) => void;
   loadZoomSdk?: ZoomEmbeddedLoader;
@@ -62,6 +68,7 @@ function formatShortId(id: string): string {
 
 export function ConsultationWorkspace({
   caseId,
+  caseDetail = null,
   onCaseLostAccess,
   onNavigateExternal = defaultNavigateExternal,
   loadZoomSdk,
@@ -91,8 +98,15 @@ export function ConsultationWorkspace({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
-
   const contextKey = `${caseId}:${sessionId ?? ''}`;
+  const [quickRefState, setQuickRefState] = useState<{
+    contextKey: string;
+    mode: 'record' | 'xray' | null;
+    page: number;
+  }>({ contextKey, mode: null, page: 1 });
+  const quickReference = quickRefState.contextKey === contextKey ? quickRefState.mode : null;
+  const quickPdfPage = quickRefState.contextKey === contextKey ? quickRefState.page : 1;
+
   const mountedRef = useRef(true);
   const activeContextRef = useRef(contextKey);
   const epochRef = useRef(0);
@@ -482,6 +496,28 @@ export function ConsultationWorkspace({
             </div>
           </dl>
 
+          {caseDetail && (
+            <div className="tm-report-badges">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={!caseDetail.document}
+                onClick={() => setQuickRefState({ contextKey, mode: 'record', page: 1 })}
+              >
+                Xem nhanh Hồ sơ PDF
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setQuickRefState({ contextKey, mode: 'xray', page: 1 })}
+              >
+                Xem nhanh Ảnh X-quang
+              </Button>
+            </div>
+          )}
+
           {doctorView.summary.state === 'PREPARING' && doctorView.canManage && (
             <div className="tm-consultation-prep-box">
               <h3>Chuẩn bị phiên & liên kết phòng Zoom</h3>
@@ -744,7 +780,7 @@ export function ConsultationWorkspace({
             />
             <CardBody>
               {!currentConfirmed ? (
-                <EmptyState message="Cần có ít nhất một bản báo cáo bác sĩ xác nhận hiện hành (ở tab Báo cáo hội chẩn) trước khi tạo phiên." />
+                <EmptyState message="Cần có ít nhất một bản báo cáo bác sĩ xác nhận hiện hành (ở tab Duyệt & Xác nhận) trước khi tạo phiên." />
               ) : (
                 <div className="tm-report-badges">
                   <span className="tm-muted">
@@ -900,6 +936,45 @@ export function ConsultationWorkspace({
           </CardBody>
         </Card>
       </div>
+
+      <Drawer
+        open={quickReference !== null}
+        size="lg"
+        title={
+          quickReference === 'record'
+            ? 'Xem nhanh hồ sơ bệnh án'
+            : 'Xem nhanh ảnh X-quang & kết quả AI'
+        }
+        subtitle="Đối chiếu trực tiếp mà không làm gián đoạn phiên họp Zoom."
+        onClose={() => setQuickRefState((prev) => ({ ...prev, contextKey, mode: null }))}
+      >
+        {quickReference === 'record' && caseDetail?.document && (
+          <div className="tm-consultation-drawer-stack">
+            <PdfViewer
+              caseId={caseId}
+              document={caseDetail.document}
+              currentPage={quickPdfPage}
+              onPageChange={(page) => setQuickRefState((prev) => ({ ...prev, contextKey, page }))}
+              activeCitation={null}
+              onCaseLostAccess={onCaseLostAccess}
+            />
+            <StructuredRecordPanel
+              caseId={caseId}
+              documentId={caseDetail.document.id}
+              activeCitation={null}
+              onSelectCitation={(citation) => {
+                if (citation) {
+                  setQuickRefState((prev) => ({ ...prev, contextKey, page: citation.page }));
+                }
+              }}
+              onCaseLostAccess={onCaseLostAccess}
+            />
+          </div>
+        )}
+        {quickReference === 'xray' && (
+          <XrayWorkspace caseId={caseId} onCaseLostAccess={onCaseLostAccess} />
+        )}
+      </Drawer>
     </div>
   );
 }

@@ -140,7 +140,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
 
   // 5. Upload X-ray + run Mock analysis -> stale warning on v1, then regenerate v2
   await page.getByRole('tab', { name: 'Ảnh X-quang' }).click();
-  await page.getByTestId('xray-open-upload-btn').click();
+  await page.getByTestId('xray-empty-upload-btn').click();
   await page.getByTestId('xray-file-input').setInputFiles(PRIMARY_CXR);
   await page.getByTestId('xray-pa-confirm').check();
   await page.getByTestId('xray-upload-submit').click();
@@ -220,7 +220,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // 9. Grant STAFF membership -> STAFF read-only verification
-  await page.getByRole('tab', { name: 'Thành viên & Quyền' }).click();
+  await page.getByRole('button', { name: 'Thành viên & Quyền' }).click();
   const candidateSelect = page.locator('#case-member-candidate-select');
   const staffOption = candidateSelect.locator('option', { hasText: `NV. Báo cáo ${suffix}` });
   const staffId = await staffOption.getAttribute('value');
@@ -228,6 +228,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
   await candidateSelect.selectOption(staffId!);
   await page.getByRole('button', { name: 'Cấp quyền' }).click();
   await expect(page.getByText(staffId!)).toBeVisible();
+  await page.getByRole('button', { name: 'Đóng ngăn kéo' }).click();
   await uiLogout(page);
 
   await uiLogin(page, staffEmail, USER_PASSWORD);

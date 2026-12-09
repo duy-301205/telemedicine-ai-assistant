@@ -65,17 +65,22 @@ describe('Medical Record Case Management (T010)', () => {
 
   it('shows empty state, lets DOCTOR create a case, and navigates to detail', async () => {
     let created = false;
+    const caseCode = 'MC001';
     const fetchFn = createAuthFetch('DOCTOR', (url, init) => {
       if (url.startsWith('/api/medical-record/cases?') || url === '/api/medical-record/cases') {
         if (init?.method === 'POST') {
           expect(JSON.parse(String(init.body))).toEqual({ responsible_doctor_id: null });
           created = true;
-          return jsonResponse(FIXTURE_CASES[0], 201);
+          return jsonResponse({ ...FIXTURE_CASES[0], case_code: caseCode }, 201);
         }
         return jsonResponse({ items: created ? [FIXTURE_CASES[0]] : [], next_cursor: null });
       }
       if (url === `/api/medical-record/cases/${FIXTURE_CASE_ID}`) {
-        return jsonResponse({ ...FIXTURE_CASE_DETAIL_EMPTY, can_manage_access: false });
+        return jsonResponse({
+          ...FIXTURE_CASE_DETAIL_EMPTY,
+          case_code: caseCode,
+          can_manage_access: false,
+        });
       }
       return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
     });
@@ -92,10 +97,21 @@ describe('Medical Record Case Management (T010)', () => {
     );
 
     expect(await screen.findByText(/Chưa có ca bệnh nào/)).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Mã ca bệnh' }), {
+      target: { value: 'mc001' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Tìm ca' }));
+    await waitFor(() =>
+      expect(fetchFn.mock.calls.some(([url]) => String(url).includes('case_code=MC001'))).toBe(
+        true,
+      ),
+    );
+    expect(await screen.findByText('Không tìm thấy ca bệnh với mã này.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tạo ca bệnh' }));
     const dialog = await screen.findByRole('dialog', { name: 'Tạo ca bệnh mới' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ca bệnh' }));
-    expect(await screen.findByText(new RegExp(FIXTURE_CASE_ID))).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: `Ca bệnh ${caseCode}` })).toBeInTheDocument();
     expect(screen.getByText('Chưa có PDF')).toBeInTheDocument();
   });
 
@@ -180,7 +196,15 @@ describe('Medical Record Case Management (T010)', () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Thành viên & Quyền' }));
+    expect(await screen.findByRole('tab', { name: 'Hồ sơ bệnh án' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getByRole('tab', { name: 'Ảnh X-quang' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Báo cáo hội chẩn' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Duyệt & Xác nhận' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Hội chẩn trực tuyến' })).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Thành viên & Quyền' }));
+    expect(await screen.findByRole('dialog', { name: 'Thành viên & Quyền' })).toBeInTheDocument();
     expect(await screen.findByText(/Chưa có thành viên bổ sung/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cấp quyền' }));
     expect(await screen.findByText(FIXTURE_MEMBERS[0].user_id)).toBeInTheDocument();

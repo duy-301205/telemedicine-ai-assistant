@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import {
   Badge,
   Button,
   Card,
   CardBody,
-  CardHeader,
+  Drawer,
   EmptyState,
   ErrorState,
   IconActivity,
+  IconCheckCircle,
   IconClipboard,
-  IconInfo,
   IconUsers,
   LoadingState,
   PageHeader,
@@ -43,8 +43,20 @@ import { DoctorReportEditor } from '../consultations/DoctorReportEditor';
 import { getCurrentXrayImage, getXrayAnalysis, type XrayLabel } from '../xray/api';
 import { XrayWorkspace } from '../xray/XrayWorkspace';
 
-type CaseWorkspaceTab =
-  'record' | 'xray' | 'report' | 'doctor-report' | 'consultation' | 'overview' | 'members';
+type CaseWorkspaceTab = 'record' | 'xray' | 'report' | 'doctor-report' | 'consultation';
+
+function parseWorkspaceTab(raw: string | null): CaseWorkspaceTab | null {
+  if (
+    raw === 'record' ||
+    raw === 'xray' ||
+    raw === 'report' ||
+    raw === 'doctor-report' ||
+    raw === 'consultation'
+  ) {
+    return raw;
+  }
+  return null;
+}
 
 function formatShortCaseId(id: string): string {
   return id.length <= 14 ? id : `${id.slice(0, 8)}…${id.slice(-4)}`;
@@ -52,12 +64,22 @@ function formatShortCaseId(id: string): string {
 
 export function CaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { status: authStatus, sessionId, authorizedRequest } = useAuth();
 
   const [caseDetail, setCaseDetail] = useState<CaseDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [accessLost, setAccessLost] = useState(false);
+  const [membersDrawerState, setMembersDrawerState] = useState<{
+    caseId: string | undefined;
+    sessionId: string | null;
+    open: boolean;
+  }>({ caseId, sessionId, open: false });
+  const membersDrawerOpen =
+    membersDrawerState.caseId === caseId &&
+    membersDrawerState.sessionId === sessionId &&
+    membersDrawerState.open;
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
   const [activeXrayEvidence, setActiveXrayEvidence] = useState<{
     caseId: string;
@@ -110,22 +132,20 @@ export function CaseDetailPage() {
   const visibleXrayEvidence =
     visibleCase && activeXrayEvidence?.caseId === visibleCase.id ? activeXrayEvidence : null;
 
-  const availableTabs = useMemo<readonly TabItem<CaseWorkspaceTab>[]>(() => {
-    const base: TabItem<CaseWorkspaceTab>[] = [
+  const availableTabs = useMemo<readonly TabItem<CaseWorkspaceTab>[]>(
+    () => [
       { id: 'record', label: 'Hồ sơ bệnh án', icon: <IconClipboard /> },
       { id: 'xray', label: 'Ảnh X-quang', icon: <IconActivity /> },
       { id: 'report', label: 'Báo cáo hội chẩn', icon: <IconClipboard /> },
-      { id: 'doctor-report', label: 'Duyệt & Xác nhận', icon: <IconClipboard /> },
+      { id: 'doctor-report', label: 'Duyệt & Xác nhận', icon: <IconCheckCircle /> },
       { id: 'consultation', label: 'Hội chẩn trực tuyến', icon: <IconUsers /> },
-      { id: 'overview', label: 'Tổng quan ca', icon: <IconInfo /> },
-    ];
-    if (visibleCase?.can_manage_access) {
-      base.push({ id: 'members', label: 'Thành viên & Quyền', icon: <IconUsers /> });
-    }
-    return base;
-  }, [visibleCase?.can_manage_access]);
+    ],
+    [],
+  );
 
-  const requestedTab: CaseWorkspaceTab = tabState.caseId === caseId ? tabState.tab : 'record';
+  const urlTab = parseWorkspaceTab(searchParams.get('tab'));
+  const requestedTab: CaseWorkspaceTab =
+    tabState.caseId === caseId ? tabState.tab : (urlTab ?? 'record');
   const activeTab: CaseWorkspaceTab = availableTabs.some((t) => t.id === requestedTab)
     ? requestedTab
     : 'record';
@@ -142,22 +162,34 @@ export function CaseDetailPage() {
         navEpochRef.current += 1;
       }
       setTabState({ caseId, tab: nextTab });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set('tab', nextTab);
+          return next;
+        },
+        { replace: true },
+      );
     },
-    [caseId],
+    [caseId, setSearchParams],
   );
 
-  const clearClinicalState = useCallback((sourceCaseId?: string) => {
-    const activeCaseId = activeCaseIdRef.current;
-    if (sourceCaseId && sourceCaseId !== activeCaseId) {
-      return;
-    }
-    setCaseDetail(null);
-    setActiveCitation(null);
-    setActiveXrayEvidence(null);
-    setPageState({ caseId: activeCaseId, page: 1 });
-    setTabState({ caseId: activeCaseId, tab: 'record' });
-    setAccessLost(true);
-  }, []);
+  const clearClinicalState = useCallback(
+    (sourceCaseId?: string) => {
+      const activeCaseId = activeCaseIdRef.current;
+      if (sourceCaseId && sourceCaseId !== activeCaseId) {
+        return;
+      }
+      setCaseDetail(null);
+      setActiveCitation(null);
+      setActiveXrayEvidence(null);
+      setMembersDrawerState({ caseId: activeCaseId, sessionId, open: false });
+      setPageState({ caseId: activeCaseId, page: 1 });
+      setTabState({ caseId: activeCaseId, tab: 'record' });
+      setAccessLost(true);
+    },
+    [sessionId],
+  );
 
   const handleCaseLostAccess = useCallback(() => {
     clearClinicalState(caseId);
@@ -395,8 +427,12 @@ export function CaseDetailPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       <PageHeader
-        title={`Ca bệnh ${formatShortCaseId(visibleCase.id)}`}
-        subtitle={`Mã ca: ${visibleCase.id} · Tạo lúc ${new Date(visibleCase.created_at).toLocaleString('vi-VN')}`}
+        title={`Ca bệnh ${visibleCase.case_code ?? formatShortCaseId(visibleCase.id)}`}
+        subtitle={
+          visibleCase.document
+            ? `Mã ca: ${visibleCase.id} · Tạo lúc ${new Date(visibleCase.created_at).toLocaleString('vi-VN')} · PDF: ${visibleCase.document.original_filename} (${visibleCase.document.page_count} trang, ${(visibleCase.document.size_bytes / 1024).toFixed(1)} KiB)`
+            : `Mã ca: ${visibleCase.id} · Tạo lúc ${new Date(visibleCase.created_at).toLocaleString('vi-VN')}`
+        }
         badges={
           <>
             <Badge variant={visibleCase.can_manage_access ? 'primary' : 'neutral'}>
@@ -408,11 +444,23 @@ export function CaseDetailPage() {
           </>
         }
         actions={
-          <Link to="/medical-record/cases">
-            <Button variant="secondary" size="sm">
-              Danh sách ca
-            </Button>
-          </Link>
+          <div className="tm-report-badges">
+            {visibleCase.can_manage_access && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setMembersDrawerState({ caseId, sessionId, open: true })}
+              >
+                Thành viên & Quyền
+              </Button>
+            )}
+            <Link to="/medical-record/cases">
+              <Button variant="secondary" size="sm">
+                Danh sách ca
+              </Button>
+            </Link>
+          </div>
         }
       />
 
@@ -503,64 +551,25 @@ export function CaseDetailPage() {
           <ConsultationWorkspace
             key={`consultation-${visibleCase.id}`}
             caseId={visibleCase.id}
+            caseDetail={visibleCase}
             onCaseLostAccess={handleCaseLostAccess}
           />
         </div>
       )}
 
-      {activeTab === 'overview' && (
-        <div role="tabpanel" id="tabpanel-overview" aria-labelledby="tab-overview">
-          <div className="tm-container-narrow">
-            <Card>
-              <CardHeader
-                title="Thông tin ca bệnh"
-                subtitle="Tổng quan định danh và tài liệu đính kèm của ca bệnh."
-              />
-              <CardBody>
-                <dl className="tm-dl">
-                  <dt>Mã ca bệnh</dt>
-                  <dd className="tm-mono">{visibleCase.id}</dd>
-
-                  <dt>Thời điểm tạo</dt>
-                  <dd>{new Date(visibleCase.created_at).toLocaleString('vi-VN')}</dd>
-
-                  <dt>Quyền truy cập hiện hành</dt>
-                  <dd>
-                    <Badge variant={visibleCase.can_manage_access ? 'primary' : 'neutral'}>
-                      {visibleCase.can_manage_access
-                        ? 'Bác sĩ phụ trách (Quản lý thành viên)'
-                        : 'Thành viên được cấp quyền'}
-                    </Badge>
-                  </dd>
-
-                  <dt>Hồ sơ PDF</dt>
-                  <dd>
-                    {visibleCase.document ? (
-                      <span>
-                        <strong>{visibleCase.document.original_filename}</strong> (
-                        {visibleCase.document.page_count} trang ·{' '}
-                        {(visibleCase.document.size_bytes / 1024).toFixed(1)} KiB · Tải lên lúc{' '}
-                        {new Date(visibleCase.document.uploaded_at).toLocaleString('vi-VN')})
-                      </span>
-                    ) : (
-                      'Chưa có hồ sơ PDF'
-                    )}
-                  </dd>
-                </dl>
-              </CardBody>
-            </Card>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'members' && visibleCase.can_manage_access && (
-        <div role="tabpanel" id="tabpanel-members" aria-labelledby="tab-members">
+      {visibleCase.can_manage_access && (
+        <Drawer
+          open={membersDrawerOpen}
+          title="Thành viên & Quyền"
+          subtitle="Quản lý bác sĩ và nhân viên được phép truy cập ca bệnh."
+          onClose={() => setMembersDrawerState({ caseId, sessionId, open: false })}
+        >
           <CaseMembers
             key={`members-${visibleCase.id}`}
             caseId={visibleCase.id}
             onCaseLostAccess={handleCaseLostAccess}
           />
-        </div>
+        </Drawer>
       )}
     </div>
   );

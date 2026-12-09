@@ -1,14 +1,17 @@
 from sqlalchemy import (
     CHAR,
+    BigInteger,
     CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     SmallInteger,
     Table,
     Text,
+    UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -26,6 +29,7 @@ class MedicalCase(MedicalRecordBase):
         "medical_cases",
         MedicalRecordBase.metadata,
         Column("id", Uuid, primary_key=True),
+        Column("case_number", BigInteger, Identity(always=True), nullable=False),
         Column("created_at", DateTime(timezone=True), nullable=False),
         Column(
             "created_by_user_id",
@@ -39,6 +43,7 @@ class MedicalCase(MedicalRecordBase):
             ForeignKey(User.__table__.c.id, ondelete="RESTRICT"),
             nullable=False,
         ),
+        UniqueConstraint("case_number", name="uq_medical_cases_case_number"),
         Index("ix_medical_cases_cursor", "created_at", "id"),
         Index(
             "ix_medical_cases_responsible_cursor",

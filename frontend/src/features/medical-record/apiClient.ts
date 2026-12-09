@@ -9,6 +9,7 @@ import {
 export interface CaseSummary {
   id: string;
   created_at: string;
+  case_code?: string;
 }
 
 export interface CaseList {
@@ -277,7 +278,11 @@ async function requestJson<T>(
   return parsed as T;
 }
 
-function buildCursorQuery(params?: { limit?: number; cursor?: string | null }): string {
+function buildCursorQuery(params?: {
+  limit?: number;
+  cursor?: string | null;
+  caseCode?: string;
+}): string {
   const search = new URLSearchParams();
   if (params?.limit !== undefined) {
     search.set('limit', String(params.limit));
@@ -285,13 +290,16 @@ function buildCursorQuery(params?: { limit?: number; cursor?: string | null }): 
   if (params?.cursor) {
     search.set('cursor', params.cursor);
   }
+  if (params?.caseCode) {
+    search.set('case_code', params.caseCode);
+  }
   const encoded = search.toString();
   return encoded ? `?${encoded}` : '';
 }
 
 export function listCases(
   accessToken: string,
-  params?: { limit?: number; cursor?: string | null },
+  params?: { limit?: number; cursor?: string | null; caseCode?: string },
   options: ActivityRequestOptions = {},
 ): Promise<CaseList> {
   return requestJson<CaseList>({

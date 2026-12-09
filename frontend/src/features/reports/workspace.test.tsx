@@ -698,6 +698,17 @@ describe('ReportWorkspace', () => {
           error: { code: 'PROCESSING_INTERRUPTED', retryable: true },
         });
       }
+      if (url.startsWith('/api/medical-record/cases/case-cd/doctor-reports/confirmed')) {
+        return jsonResponse({ items: [], nextBeforeVersion: null });
+      }
+      if (url.startsWith('/api/medical-record/cases/case-cd/doctor-reports')) {
+        return jsonResponse({
+          selectedSource: null,
+          currentConfirmed: null,
+          ownDraft: null,
+          canEdit: true,
+        });
+      }
       return jsonResponse({ code: 'NOT_FOUND', message: 'not found' }, 404);
     });
 
@@ -823,6 +834,17 @@ describe('ReportWorkspace', () => {
             { label: 'Pleural Effusion', score: 0.1, rois: [] },
             { label: 'Lung Opacity', score: 0.15, rois: [] },
           ],
+        });
+      }
+      if (url.startsWith('/api/medical-record/cases/case-cancel/doctor-reports/confirmed')) {
+        return jsonResponse({ items: [], nextBeforeVersion: null });
+      }
+      if (url.startsWith('/api/medical-record/cases/case-cancel/doctor-reports')) {
+        return jsonResponse({
+          selectedSource: null,
+          currentConfirmed: null,
+          ownDraft: null,
+          canEdit: true,
         });
       }
       return jsonResponse({ code: 'NOT_FOUND', message: 'not found' }, 404);
