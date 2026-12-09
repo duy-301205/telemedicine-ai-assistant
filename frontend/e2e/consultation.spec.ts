@@ -201,7 +201,7 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
 
   // Upload X-ray & run Mock AI analysis
   await page.getByRole('tab', { name: 'Ảnh X-quang' }).click();
-  await page.getByTestId('xray-open-upload-btn').click();
+  await page.getByTestId('xray-empty-upload-btn').click();
   await page.getByTestId('xray-file-input').setInputFiles(PRIMARY_CXR);
   await page.getByTestId('xray-pa-confirm').check();
   await page.getByTestId('xray-upload-submit').click();

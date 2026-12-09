@@ -140,7 +140,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
 
   // 5. Upload X-ray + run Mock analysis -> stale warning on v1, then regenerate v2
   await page.getByRole('tab', { name: 'Ảnh X-quang' }).click();
-  await page.getByTestId('xray-open-upload-btn').click();
+  await page.getByTestId('xray-empty-upload-btn').click();
   await page.getByTestId('xray-file-input').setInputFiles(PRIMARY_CXR);
   await page.getByTestId('xray-pa-confirm').check();
   await page.getByTestId('xray-upload-submit').click();

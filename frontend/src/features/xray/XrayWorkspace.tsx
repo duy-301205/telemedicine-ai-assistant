@@ -466,17 +466,8 @@ export function XrayWorkspace({ caseId, onCaseLostAccess, requestedEvidence }: X
               )}
             </div>
 
-            <div className="tm-xray-toolbar__actions">
-              {!image ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setDialogMode('upload')}
-                  data-testid="xray-open-upload-btn"
-                >
-                  Tải lên ảnh X-quang
-                </Button>
-              ) : (
+            {image && (
+              <div className="tm-xray-toolbar__actions">
                 <Button
                   variant="secondary"
                   size="sm"
@@ -491,8 +482,8 @@ export function XrayWorkspace({ caseId, onCaseLostAccess, requestedEvidence }: X
                 >
                   Thay thế ảnh
                 </Button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </CardBody>
       </Card>
