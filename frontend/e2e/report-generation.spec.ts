@@ -220,7 +220,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // 9. Grant STAFF membership -> STAFF read-only verification
-  await page.getByRole('tab', { name: 'Thành viên & Quyền' }).click();
+  await page.getByRole('button', { name: 'Thành viên & Quyền' }).click();
   const candidateSelect = page.locator('#case-member-candidate-select');
   const staffOption = candidateSelect.locator('option', { hasText: `NV. Báo cáo ${suffix}` });
   const staffId = await staffOption.getAttribute('value');
@@ -228,6 +228,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
   await candidateSelect.selectOption(staffId!);
   await page.getByRole('button', { name: 'Cấp quyền' }).click();
   await expect(page.getByText(staffId!)).toBeVisible();
+  await page.getByRole('button', { name: 'Đóng ngăn kéo' }).click();
   await uiLogout(page);
 
   await uiLogin(page, staffEmail, USER_PASSWORD);

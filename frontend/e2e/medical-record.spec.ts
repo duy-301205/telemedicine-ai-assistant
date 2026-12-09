@@ -203,8 +203,8 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
       .toBeGreaterThan(box2Before!.width * 1.1);
     await page.setViewportSize({ width: 1280, height: 900 });
 
-    // Grant membership to DOCTOR B.
-    await page.getByRole('tab', { name: 'Thành viên & Quyền' }).click();
+    // Grant membership to DOCTOR B via Member Drawer.
+    await page.getByRole('button', { name: 'Thành viên & Quyền' }).click();
     const candidateSelect = page.locator('#case-member-candidate-select');
     const betaOption = candidateSelect.locator('option', { hasText: `BS. Beta ${suffix}` });
     const betaId = await betaOption.getAttribute('value');
@@ -212,6 +212,7 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     await candidateSelect.selectOption(betaId!);
     await page.getByRole('button', { name: 'Cấp quyền' }).click();
     await expect(page.getByText(betaId!)).toBeVisible();
+    await page.getByRole('button', { name: 'Đóng ngăn kéo' }).click();
     await uiLogout(page);
 
     // 3. DOCTOR B accesses granted Case 1 (read-only membership, cannot manage access).
@@ -219,17 +220,18 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     await expect(page.getByTestId('current-user-badge')).toBeVisible();
     await page.goto(case1Url);
     await expect(page.locator('canvas.tm-pdf-canvas')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('tab', { name: 'Thành viên & Quyền' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Thành viên & Quyền' })).toHaveCount(0);
     await uiLogout(page);
 
     // 4. DOCTOR A revokes DOCTOR B, and DOCTOR B is denied on subsequent request.
     await uiLogin(page, doctorAEmail, USER_PASSWORD);
     await expect(page.getByTestId('current-user-badge')).toBeVisible();
     await page.goto(case1Url);
-    await page.getByRole('tab', { name: 'Thành viên & Quyền' }).click();
+    await page.getByRole('button', { name: 'Thành viên & Quyền' }).click();
     await expect(page.getByText(betaId!)).toBeVisible();
     await page.getByRole('button', { name: 'Thu hồi' }).click();
     await expect(page.getByText('Chưa có thành viên bổ sung')).toBeVisible();
+    await page.getByRole('button', { name: 'Đóng ngăn kéo' }).click();
     await uiLogout(page);
 
     await uiLogin(page, doctorBEmail, USER_PASSWORD);

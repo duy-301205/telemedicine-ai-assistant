@@ -307,7 +307,7 @@ test.describe('Feature 004 X-ray Management E2E (Real Stack)', () => {
     await expect(page.getByTestId('xray-zoom-level')).toHaveText('100%');
 
     // Grant STAFF access to Case A
-    await page.getByRole('tab', { name: 'Thành viên & Quyền' }).click();
+    await page.getByRole('button', { name: 'Thành viên & Quyền' }).click();
     const candidateSelect = page.locator('#case-member-candidate-select');
     const staffOption = candidateSelect.locator('option', { hasText: 'NV. X-quang E2E' });
     const staffId = await staffOption.getAttribute('value');
@@ -315,6 +315,7 @@ test.describe('Feature 004 X-ray Management E2E (Real Stack)', () => {
     await candidateSelect.selectOption(staffId!);
     await page.getByRole('button', { name: 'Cấp quyền' }).click();
     await expect(page.getByText(staffId!)).toBeVisible();
+    await page.getByRole('button', { name: 'Đóng ngăn kéo' }).click();
 
     // 3. Create Case B with rotated EXIF JPEG (640x480 -> normalized 480x640)
     const caseB = await createDoctorCase(page);

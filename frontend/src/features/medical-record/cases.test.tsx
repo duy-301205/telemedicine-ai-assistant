@@ -102,7 +102,9 @@ describe('Medical Record Case Management (T010)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Tìm ca' }));
     await waitFor(() =>
-      expect(fetchFn.mock.calls.some(([url]) => String(url).includes('case_code=MC001'))).toBe(true),
+      expect(fetchFn.mock.calls.some(([url]) => String(url).includes('case_code=MC001'))).toBe(
+        true,
+      ),
     );
     expect(await screen.findByText('Không tìm thấy ca bệnh với mã này.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
@@ -194,7 +196,15 @@ describe('Medical Record Case Management (T010)', () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Thành viên & Quyền' }));
+    expect(await screen.findByRole('tab', { name: 'Hồ sơ bệnh án' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getByRole('tab', { name: 'Ảnh X-quang' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Báo cáo hội chẩn' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Duyệt & Xác nhận' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Hội chẩn trực tuyến' })).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Thành viên & Quyền' }));
+    expect(await screen.findByRole('dialog', { name: 'Thành viên & Quyền' })).toBeInTheDocument();
     expect(await screen.findByText(/Chưa có thành viên bổ sung/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cấp quyền' }));
     expect(await screen.findByText(FIXTURE_MEMBERS[0].user_id)).toBeInTheDocument();

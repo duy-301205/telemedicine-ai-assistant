@@ -326,8 +326,8 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
     await expect(page.getByText('Đã kết thúc (COMPLETED)')).toBeVisible({ timeout: 20_000 });
   }
 
-  // Grant access to staff
-  await page.getByRole('tab', { name: 'Thành viên & Quyền' }).click();
+  // Grant access to staff via Member Drawer
+  await page.getByRole('button', { name: 'Thành viên & Quyền' }).click();
   const candidateSelect = page.locator('#case-member-candidate-select');
   const staffOption = candidateSelect.locator('option', { hasText: `NV. Hội chẩn ${suffix}` });
   const staffId = await staffOption.getAttribute('value');
@@ -335,6 +335,7 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
   await candidateSelect.selectOption(staffId!);
   await page.getByRole('button', { name: 'Cấp quyền' }).click();
   await expect(page.getByText(staffId!)).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Đóng ngăn kéo' }).click();
   await uiLogout(page);
 
   // 4. STAFF sees summary-only in Consultation & read-only in Doctor Report

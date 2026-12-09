@@ -4,6 +4,7 @@ export { Button, type ButtonProps, type ButtonSize, type ButtonVariant } from '.
 export { Card, CardBody, CardFooter, CardHeader, type CardProps } from './Card';
 export { ConfirmationDialog, type ConfirmationDialogProps } from './ConfirmationDialog';
 export { DataTable, type DataTableProps } from './DataTable';
+export { Drawer, type DrawerProps } from './Drawer';
 export * from './Icons';
 export { Input, type InputProps } from './Input';
 export { Modal, type ModalProps } from './Modal';

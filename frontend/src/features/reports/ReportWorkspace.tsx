@@ -40,6 +40,7 @@ export interface ReportWorkspaceProps {
   caseId: string;
   onCaseLostAccess?: () => void;
   onReportContextChange?: () => void;
+  onSelectedReportChange?: (detail: ReportDetail | null) => void;
   onNavigateCitation?: (
     evidence: Evidence,
     context?: ReportNavigationContext,
@@ -82,6 +83,7 @@ export function ReportWorkspace({
   caseId,
   onCaseLostAccess,
   onReportContextChange,
+  onSelectedReportChange,
   onNavigateCitation,
   onNavigateXray,
 }: ReportWorkspaceProps) {
@@ -146,6 +148,10 @@ export function ReportWorkspace({
     loadMoreInFlightRef.current = false;
     onReportContextChange?.();
   }, [contextKey, onReportContextChange]);
+
+  useEffect(() => {
+    onSelectedReportChange?.(detail);
+  }, [detail, onSelectedReportChange]);
 
   const isStaleContext = useCallback((expectedContext: string, expectedEpoch?: number) => {
     if (!mountedRef.current || activeContextRef.current !== expectedContext) {
