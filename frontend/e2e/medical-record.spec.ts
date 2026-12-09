@@ -145,8 +145,9 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     await page.getByRole('link', { name: 'Danh sách ca' }).click();
     await expect(page).toHaveURL(/\/medical-record\/cases$/);
     await page.reload();
-    await expect(page.getByRole('link', { name: case1Id })).toBeVisible();
-    await page.getByRole('link', { name: case1Id }).click();
+    const case1Link = page.locator(`a[href="/medical-record/cases/${case1Id}"]`).first();
+    await expect(case1Link).toBeVisible();
+    await case1Link.click();
     await expect(page).toHaveURL(case1Url);
 
     // Upload primary 2-page PDF.
