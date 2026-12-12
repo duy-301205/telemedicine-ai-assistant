@@ -18,6 +18,7 @@ from tests.test_case_authorization import (
     medical_schema,
     setup,
 )
+from tests.test_consultation_models import consultation_schema, xray_schema
 from tests.test_medical_record_schema import insert_user
 
 __all__ = [
@@ -29,6 +30,8 @@ __all__ = [
     "auth_schema",
     "medical_schema",
     "setup",
+    "consultation_schema",
+    "xray_schema",
 ]
 
 _ROOT = "/api/medical-record"
@@ -79,7 +82,44 @@ def _create(send, actor, doctor=None):
     return data["id"], f"{_CASES}/{data['id']}"
 
 
-def test_case_creation_scope_and_pagination(scenario):
+def test_dashboard_role_scope_and_empty_cases(scenario, consultation_schema):
+    _, users, send, _ = scenario
+    path = f"{_CASES}/summary"
+    expect(send(None, "GET", path), 401)
+    expect(send("admin", "GET", path), 403, "ACCESS_DENIED")
+    _create(send, "doctor")
+    assert expect(send("staff", "GET", path), 200).json() == {
+        "total_cases": 0,
+        "active_consultation_cases": 0,
+        "missing_document_cases": 0,
+        "missing_xray_cases": 0,
+    }
+    _create(send, "owner")
+    _create(send, "staff", users["owner"])
+    assert expect(send("owner", "GET", path), 200).json() == {
+        "total_cases": 2,
+        "active_consultation_cases": 0,
+        "responsible_cases": 2,
+        "pending_confirmation_cases": 0,
+        "completed_consultation_cases": 0,
+    }
+    assert expect(send("staff", "GET", path), 200).json() == {
+        "total_cases": 1,
+        "active_consultation_cases": 0,
+        "missing_document_cases": 1,
+        "missing_xray_cases": 1,
+    }
+    (item,) = expect(send("staff", "GET", _CASES), 200).json()["items"]
+    assert (
+        item["has_document"]
+        is item["has_xray"]
+        is item["has_confirmed_report"]
+        is False
+    )
+    assert item["active_consultation_state"] is None
+
+
+def test_case_creation_scope_and_pagination(scenario, consultation_schema):
     engine, users, send, _ = scenario
     doctor_case, doctor_path = _create(send, "owner")
     staff_case, staff_path = _create(send, "staff", users["owner"])

@@ -105,8 +105,17 @@ describe('Role-based Dashboard & System Health', () => {
     expect(screen.queryByText('Ca bệnh gần đây')).not.toBeInTheDocument();
   });
 
-  it('renders DOCTOR dashboard with recent cases and CreateCaseDialog', async () => {
+  it('renders DOCTOR dashboard with KPI summary, quick search, and CreateCaseDialog', async () => {
     const fetchFn = createAuthFetch('DOCTOR', (url, init) => {
+      if (url === '/api/medical-record/cases/summary') {
+        return jsonResponse({
+          total_cases: 7,
+          active_consultation_cases: 2,
+          responsible_cases: 5,
+          pending_confirmation_cases: 3,
+          completed_consultation_cases: 1,
+        });
+      }
       if (url.startsWith('/api/medical-record/cases') && init?.method === 'POST') {
         return jsonResponse(
           {
@@ -115,6 +124,22 @@ describe('Role-based Dashboard & System Health', () => {
           },
           201,
         );
+      }
+      if (url.startsWith('/api/medical-record/cases') && url.includes('case_code=MC001')) {
+        return jsonResponse({
+          items: [
+            {
+              id: '11111111-1111-4111-8111-111111111111',
+              case_code: 'MC001',
+              created_at: '2026-12-05T10:00:00Z',
+              has_document: true,
+              has_xray: true,
+              has_confirmed_report: true,
+              active_consultation_state: 'IN_PROGRESS',
+            },
+          ],
+          next_cursor: null,
+        });
       }
       if (url.startsWith('/api/medical-record/cases')) {
         return jsonResponse({ items: [], next_cursor: null });
@@ -134,7 +159,17 @@ describe('Role-based Dashboard & System Health', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Không gian làm việc' })).toBeInTheDocument();
+    expect(await screen.findByText('5 ca phụ trách chính')).toBeInTheDocument();
+    expect(screen.getByText('7')).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(screen.getByText('1')).toBeInTheDocument();
     expect(await screen.findByText(/Chưa có ca bệnh nào/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Tìm theo mã ca'), { target: { value: 'mc001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tìm' }));
+    expect(await screen.findByText('MC001')).toBeInTheDocument();
+    expect(screen.getByText('Đã xác nhận báo cáo')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Tạo ca bệnh' }));
     const dialog = await screen.findByRole('dialog', { name: 'Tạo ca bệnh mới' });
@@ -145,14 +180,27 @@ describe('Role-based Dashboard & System Health', () => {
     });
   });
 
-  it('renders STAFF dashboard and SystemHealthPage for ADMIN', async () => {
+  it('renders STAFF dashboard with intake summary, case status badges, and SystemHealthPage for ADMIN', async () => {
     const fetchFn = createAuthFetch('STAFF', (url) => {
+      if (url === '/api/medical-record/cases/summary') {
+        return jsonResponse({
+          total_cases: 9,
+          active_consultation_cases: 1,
+          missing_document_cases: 4,
+          missing_xray_cases: 3,
+        });
+      }
       if (url.startsWith('/api/medical-record/cases')) {
         return jsonResponse({
           items: [
             {
               id: '22222222-2222-4222-8222-222222222222',
+              case_code: 'MC002',
               created_at: '2026-12-05T10:00:00Z',
+              has_document: false,
+              has_xray: true,
+              has_confirmed_report: false,
+              active_consultation_state: null,
             },
           ],
           next_cursor: null,
@@ -173,7 +221,12 @@ describe('Role-based Dashboard & System Health', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Tổng quan tiếp nhận' })).toBeInTheDocument();
-    expect(await screen.findByText('22222222-2222-4222-8222-222222222222')).toBeInTheDocument();
+    expect(await screen.findByText('9')).toBeInTheDocument();
+    expect(screen.getByText('4')).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(await screen.findByText('MC002')).toBeInTheDocument();
+    expect(screen.getByText('Thiếu PDF')).toBeInTheDocument();
+    expect(screen.getByText('Có X-quang')).toBeInTheDocument();
 
     rerender(
       <MemoryRouter initialEntries={['/admin/system-health']}>

@@ -69,7 +69,7 @@ def live():
 
 
 def test_case_route_surface(live):
-    assert len(_CASE_OPERATIONS) == 8
+    assert len(_CASE_OPERATIONS) == 9
     paths = {
         (path, method)
         for path, item in live["paths"].items()
@@ -154,6 +154,38 @@ def test_case_operation_matches_contract(live, key):
             found_schema = _resolve(
                 live, found["content"]["application/json"]["schema"]
             )
+            if actual["operationId"] == "getCaseSummary":
+
+                def variants(doc, schema):
+                    result = {}
+                    for ref in schema["anyOf"]:
+                        variant = _resolve(doc, ref)
+                        assert variant["additionalProperties"] is False
+                        assert set(variant["required"]) == set(variant["properties"])
+                        result[ref["$ref"]] = {
+                            name: _constraints(field)
+                            for name, field in variant["properties"].items()
+                        }
+                    return result
+
+                assert variants(_DOCUMENT, wanted_schema) == variants(
+                    live, found_schema
+                )
+                continue
+            if actual["operationId"] == "listCases":
+                for doc, schema in ((_DOCUMENT, wanted_schema), (live, found_schema)):
+                    item = _resolve(doc, schema["properties"]["items"]["items"])
+                    assert item["additionalProperties"] is False
+                    assert set(item["required"]) == set(item["properties"])
+                    assert set(item["required"]) == {
+                        "id",
+                        "created_at",
+                        "case_code",
+                        "has_document",
+                        "has_xray",
+                        "has_confirmed_report",
+                        "active_consultation_state",
+                    }
             if actual["operationId"] == "listCaseAssignees":
                 base, restriction = wanted_schema["allOf"]
                 wanted_schema = _resolve(_DOCUMENT, base)

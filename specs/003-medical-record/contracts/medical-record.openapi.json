@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Feature 003 — Medical Record API",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "Baseline triển khai. Áp dụng Resource Authorization D1–D6 đã được người dùng duyệt. API cùng origin với Web. Bắt buộc bearer và guard phiên 002; refresh/logout theo contract 002. Thao tác ghi kiểm Origin và CSRF trước khi đọc body. Mọi phản hồi thuộc feature có Cache-Control: no-store. Yêu cầu trên ca không tồn tại hoặc ngoài quyền, tài liệu không tồn tại hoặc sai ca dùng cùng 404 NOT_FOUND và cùng thông báo. Kiểm quyền ca trước khi đọc tài nguyên con. Lỗi dùng code/message; không đưa dữ liệu hồ sơ, token hoặc đường dẫn vào lỗi. X-User-Activity chỉ gửi với thao tác người dùng trực tiếp."
   },
   "servers": [{"url": "/"}],
@@ -61,7 +61,7 @@
               },
               "Location": {"schema": {"type": "string","format": "uri-reference"}}
             },
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CaseSummary"}}}
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreatedCase"}}}
           },
           "401": {"$ref": "#/components/responses/Authentication"},
           "403": {"$ref": "#/components/responses/ForbiddenWrite"},
@@ -84,6 +84,59 @@
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateCase"}}}
+        }
+      }
+    },
+    "/api/medical-record/cases/summary": {
+      "get": {
+        "operationId": "getCaseSummary",
+        "parameters": [{"$ref": "#/components/parameters/UserActivity"}],
+        "summary": "Thống kê ca theo quyền DOCTOR hoặc STAFF",
+        "description": "Tất cả ca trong phạm vi listCases trước phân trang. ADMIN bị từ chối 403. Phiên đang hoạt động gồm PREPARING và IN_PROGRESS. Các chỉ số có thể trùng ca.",
+        "responses": {
+          "200": {
+            "description": "Chỉ đếm các ca được phép xem, mỗi ca một lần cho từng chỉ số.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Không cho phép lưu cache phản hồi feature.",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DoctorCaseCounts"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaffCaseCounts"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Authentication"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenRead"
+          },
+          "422": {
+            "$ref": "#/components/responses/Validation"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
         }
       }
     },
@@ -525,6 +578,115 @@
     "securitySchemes": {"BearerAuth": {"type": "http","scheme": "bearer","bearerFormat": "JWT"}},
     "schemas": {
       "CaseSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "created_at",
+          "case_code",
+          "has_document",
+          "has_xray",
+          "has_confirmed_report",
+          "active_consultation_state"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "case_code": {
+            "type": "string",
+            "pattern": "^MC[0-9]{3,19}$"
+          },
+          "has_document": {
+            "type": "boolean"
+          },
+          "has_xray": {
+            "type": "boolean"
+          },
+          "has_confirmed_report": {
+            "description": "Có bản bác sĩ xác nhận hiện hành, kể cả khi báo cáo AI mới hơn đang chờ duyệt.",
+            "type": "boolean"
+          },
+          "active_consultation_state": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PREPARING",
+              "IN_PROGRESS",
+              null
+            ]
+          }
+        }
+      },
+      "DoctorCaseCounts": {
+        "description": "DOCTOR. Ca phụ trách chính, ca có báo cáo AI hiện hành chưa được xác nhận đúng phiên bản và ca có ít nhất một phiên COMPLETED.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total_cases",
+          "active_consultation_cases",
+          "responsible_cases",
+          "pending_confirmation_cases",
+          "completed_consultation_cases"
+        ],
+        "properties": {
+          "total_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active_consultation_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "responsible_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pending_confirmation_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completed_consultation_cases": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "StaffCaseCounts": {
+        "description": "STAFF. Thiếu PDF hoặc X-quang khi chưa có bản ghi tải lên tương ứng.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "total_cases",
+          "active_consultation_cases",
+          "missing_document_cases",
+          "missing_xray_cases"
+        ],
+        "properties": {
+          "total_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active_consultation_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "missing_document_cases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "missing_xray_cases": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "CreatedCase": {
         "type": "object",
         "additionalProperties": false,
         "required": ["id","created_at","case_code"],

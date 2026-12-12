@@ -80,7 +80,7 @@ def test_extraction_openapi_matches_contract(live, method):
             assert _enum(a["properties"]["code"]) == _enum(b["properties"]["code"])
 
 
-def test_all_twelve_medical_record_operations_registered(live):
+def test_all_thirteen_medical_record_operations_registered(live):
     medical_ops = {
         (path, method)
         for path, item in live["paths"].items()
@@ -98,7 +98,7 @@ def test_all_twelve_medical_record_operations_registered(live):
         if method in {"get", "post", "put", "delete"}
     }
     assert medical_ops == expected_ops
-    assert len(medical_ops) == 12
+    assert len(medical_ops) == 13
 
 
 def test_extraction_runtime_contract_states_and_access(scenario, root, monkeypatch):
