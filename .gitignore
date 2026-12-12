@@ -13,3 +13,7 @@ dist/
 coverage/
 playwright-report/
 test-results/
+
+/research/medical_record/datasets/
+/research/medical_record/experiments/
+/research/medical_record/*.local.json
