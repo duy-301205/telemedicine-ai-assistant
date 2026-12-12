@@ -164,3 +164,10 @@
 
 MVP đầu tiên là US1. Sau đó bàn giao US2 và US3 dưới dạng các increment kiểm thử được bằng dữ liệu tổng hợp. Tổ chức lượt triển khai theo nhóm task đã được giao, thường 2–4 task liên quan. Chạy targeted tests sau từng chức năng hoặc module. Khi lỗi, sửa nguyên nhân rồi chạy lại test lỗi và hồi quy có ảnh hưởng. Full regression tại nghiệm thu và CI bắt buộc. Giữ nguyên assertion và gắn bằng chứng cuối với cùng SHA hoặc Git tree.
 
+
+## Dashboard theo vai trò · 2026-12-12
+
+- [X] T029 [US-Dashboard] Codex · Đã kiểm thử cục bộ · AC1–AC2. Cập nhật contracts/medical-record.openapi.json, backend/app/core/auth_openapi.py và backend/app/modules/cases/{router,service}.py.
+- [X] T030 [US-Dashboard] Codex · Đã kiểm thử cục bộ · AC1–AC2. Kiểm tra contract, phân quyền, ca rỗng, trạng thái và phân trang trong backend/tests/test_medical_case_contract.py, test_medical_cases.py, test_medical_extraction_contract.py và test_consultation_lifecycle.py. Chạy pytest và Ruff.
+
+Bằng chứng T029–T030 (2026-12-12, working tree). Từ backend, PostgreSQL 18 tạm, Zoom mock, `python -m pytest -q --tb=short tests/test_medical_cases.py tests/test_consultation_lifecycle.py tests/test_medical_case_contract.py tests/test_medical_document_contract.py tests/test_medical_extraction_contract.py tests/test_auth_openapi.py` đạt 44/44, một cảnh báo deprecation Starlette/AnyIO. `ruff check` và `ruff format --check` đạt trên 7 file Python thay đổi. Contract 0.4.0 cần schema 003–006. Chờ Antigravity tích hợp Dashboard, review và CI.

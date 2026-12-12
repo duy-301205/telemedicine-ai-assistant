@@ -124,3 +124,9 @@ Các SC trên dùng để nghiệm thu Web và luồng Mock AI theo fixture. F1 
 - Feature này thuộc giai đoạn 1. AI hồ sơ thật thuộc Feature 007 khi có dữ liệu hợp lệ.
 - Codex chủ trì Backend và bàn giao nhóm Backend đã phân công cho Antigravity. Frontend bắt đầu sau Backend Completion Gate trong Tasks. Người dùng duyệt merge.
 - Ma trận ADMIN/DOCTOR/STAFF, quy tắc xác định và thu hồi quyền theo ca và phản hồi từ chối áp dụng [D1–D6 đã duyệt](plan.md#resource-authorization-d1d6).
+
+## Dashboard theo vai trò · 2026-12-12
+
+US-Dashboard (bổ sung được duyệt 2026-12-12). DOCTOR và STAFF xem số ca trong case_visibility, không giới hạn theo trang. ADMIN nhận 403, chưa xác thực nhận 401. Mỗi chỉ số đếm mỗi ca tối đa một lần, tập rỗng trả 0.
+- AC1. GET /api/medical-record/cases/summary trả total_cases và active_consultation_cases (PREPARING hoặc IN_PROGRESS). STAFF nhận thêm missing_document_cases và missing_xray_cases theo bản ghi đã tải. DOCTOR nhận thêm responsible_cases, pending_confirmation_cases (có AI hiện hành nhưng chưa có xác nhận tương ứng), completed_consultation_cases (ít nhất một COMPLETED).
+- AC2. GET /api/medical-record/cases giữ lọc và phân trang, thêm has_document, has_xray, has_confirmed_report (có bản xác nhận hiện hành), active_consultation_state (PREPARING, IN_PROGRESS hoặc null). Không trả nội dung, link hoặc định danh bổ sung. Giữ nguyên POST và chi tiết.

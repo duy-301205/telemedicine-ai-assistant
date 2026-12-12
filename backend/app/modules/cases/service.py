@@ -1,12 +1,19 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import exists, select, tuple_
+from sqlalchemy import exists, func, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from starlette.exceptions import HTTPException
 
 from app.db.auth_models import User
+from app.db.consultation_models import (
+    ConfirmedReportCurrent,
+    ConfirmedReportVersion,
+    Consultation,
+)
 from app.db.medical_record_models import MedicalCase, MedicalCaseMember, MedicalDocument
+from app.db.report_models import ReportCurrent
+from app.db.xray_models import XrayImage
 from app.modules.audit.service import write_audit
 from app.modules.authorization.dependencies import (
     Permission,
@@ -49,6 +56,62 @@ def _case_cursor(cursor: str) -> tuple[datetime, UUID]:
     raise HTTPException(422, detail="VALIDATION_ERROR")
 
 
+_consultations = Consultation.__table__.c
+_active_state = (
+    select(_consultations.state)
+    .where(
+        _consultations.case_id == _cases.c.id,
+        _consultations.state.in_(("PREPARING", "IN_PROGRESS")),
+    )
+    .scalar_subquery()
+)
+_has_document = exists().where(_documents.c.case_id == _cases.c.id)
+_has_xray = exists().where(XrayImage.case_id == _cases.c.id)
+_has_confirmed = exists().where(ConfirmedReportCurrent.case_id == _cases.c.id)
+
+
+def get_case_summary(auth: RequestAuthorization):
+    actor = auth.require(Permission.ACCOUNT)
+    require_case_role(actor)
+    metrics = {"active_consultation_cases": _active_state.is_not(None)}
+    if actor.role == Role.STAFF:
+        metrics.update(
+            missing_document_cases=~_has_document,
+            missing_xray_cases=~_has_xray,
+        )
+    else:
+        confirmed = exists().where(
+            ConfirmedReportCurrent.case_id == ReportCurrent.case_id,
+            ConfirmedReportVersion.id == ConfirmedReportCurrent.confirmed_report_id,
+            ConfirmedReportVersion.ai_report_id == ReportCurrent.report_id,
+        )
+        metrics.update(
+            responsible_cases=_cases.c.responsible_doctor_id == actor.user_id,
+            pending_confirmation_cases=exists().where(
+                ReportCurrent.case_id == _cases.c.id, ~confirmed
+            ),
+            completed_consultation_cases=exists().where(
+                _consultations.case_id == _cases.c.id,
+                _consultations.state == "COMPLETED",
+            ),
+        )
+    query = (
+        select(
+            func.count().label("total_cases"),
+            *(
+                func.count().filter(condition).label(name)
+                for name, condition in metrics.items()
+            ),
+        )
+        .select_from(_cases)
+        .where(case_visibility(actor))
+    )
+    with auth.service.engine.connect() as connection:
+        result = connection.execute(query).mappings().one()
+    auth.record_successful_activity(Permission.ACCOUNT)
+    return dict(result)
+
+
 def list_cases(
     auth: RequestAuthorization,
     limit: int,
@@ -58,7 +121,13 @@ def list_cases(
     actor = auth.require(Permission.ACCOUNT)
     require_case_role(actor)
     query = (
-        select(*_summary)
+        select(
+            *_summary,
+            _has_document.label("has_document"),
+            _has_xray.label("has_xray"),
+            _has_confirmed.label("has_confirmed_report"),
+            _active_state.label("active_consultation_state"),
+        )
         .where(case_visibility(actor))
         .order_by(_cases.c.created_at.desc(), _cases.c.id.desc())
         .limit(limit + 1)
@@ -81,7 +150,16 @@ def list_cases(
         next_cursor = f"{last['created_at'].isoformat()}|{last['id']}"
     auth.record_successful_activity(Permission.ACCOUNT)
     return {
-        "items": [_case_summary(item) for item in items],
+        "items": [
+            dict(
+                _case_summary(item),
+                has_document=item["has_document"],
+                has_xray=item["has_xray"],
+                has_confirmed_report=item["has_confirmed_report"],
+                active_consultation_state=item["active_consultation_state"],
+            )
+            for item in items
+        ],
         "next_cursor": next_cursor,
     }
 

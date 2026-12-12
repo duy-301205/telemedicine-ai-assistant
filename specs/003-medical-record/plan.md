@@ -100,3 +100,7 @@ frontend/
 ### Bộ chọn tài khoản
 
 Danh sách User Management 002 dành cho ADMIN. STAFF dùng GET /api/medical-record/assignees để chọn DOCTOR đang hoạt động. Chỉ bác sĩ phụ trách gọi GET /api/medical-record/cases/{caseId}/member-candidates để chọn DOCTOR/STAFF đang hoạt động, loại người phụ trách và thành viên hiện hành. Hai API dùng cùng truy vấn User và chỉ trả UUID, display name, role. Phân trang cursor theo UUID tăng dần; truy vấn lại quyền và điều kiện ở mỗi trang. Khi ghi, kiểm lại tài khoản đích dưới khóa giao dịch. UI tải khi mở bộ chọn, tải thêm theo cursor và làm mới danh sách khi đích hết đủ điều kiện.
+
+## Dashboard theo vai trò · 2026-12-12
+
+T029–T030 dùng bảng hiện có 003–006, không đổi migration, dependency hoặc KPI. Đăng ký route tĩnh trước caseId. Dùng guard và visibility của 003, một câu SELECT với FILTER và EXISTS cho thống kê, truy vấn con cho trạng thái danh sách. So khớp report_current và confirmed_report_current qua phiên bản xác nhận. Kiểm thử contract, quyền, phân trang và vòng đời trên PostgreSQL thử riêng. Antigravity tích hợp theo medical-record.openapi.json.

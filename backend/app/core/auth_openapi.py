@@ -21,6 +21,7 @@ _CONFLICTS = {
 }
 _CASE_OPERATIONS = {
     "listCases",
+    "getCaseSummary",
     "createCase",
     "getCase",
     "listCaseMembers",

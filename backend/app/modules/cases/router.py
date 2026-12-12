@@ -25,10 +25,37 @@ class CreateCase(StrictBody):
     responsible_doctor_id: UUID | None
 
 
-class CaseSummary(StrictBody):
+class CreatedCase(StrictBody):
     id: UUID
     created_at: datetime
     case_code: Annotated[str, Field(pattern=r"^MC[0-9]{3,19}$")]
+
+
+ActiveState = Literal["PREPARING", "IN_PROGRESS"]
+Count = Annotated[int, Field(ge=0)]
+
+
+class CaseSummary(CreatedCase):
+    has_document: bool
+    has_xray: bool
+    has_confirmed_report: bool
+    active_consultation_state: ActiveState | None
+
+
+class CaseCounts(StrictBody):
+    total_cases: Count
+    active_consultation_cases: Count
+
+
+class DoctorCaseCounts(CaseCounts):
+    responsible_cases: Count
+    pending_confirmation_cases: Count
+    completed_consultation_cases: Count
+
+
+class StaffCaseCounts(CaseCounts):
+    missing_document_cases: Count
+    missing_xray_cases: Count
 
 
 class CaseList(StrictBody):
@@ -45,7 +72,7 @@ class Document(StrictBody):
     uploaded_at: datetime
 
 
-class CaseDetail(CaseSummary):
+class CaseDetail(CreatedCase):
     document: Document | None
     can_manage_access: bool
 
@@ -103,7 +130,7 @@ def list_cases(
     "/cases",
     operation_id="createCase",
     status_code=201,
-    response_model=CaseSummary,
+    response_model=CreatedCase,
     responses={
         **_errors(401, 403, 409, 422, 500, 503),
         201: {
@@ -117,6 +144,16 @@ def create_case(body: CreateCase, auth: RequestAuth, response: Response):
     case = service.create_case(auth, body.responsible_doctor_id)
     response.headers["Location"] = f"/api/medical-record/cases/{case['id']}"
     return case
+
+
+@router.get(
+    "/cases/summary",
+    operation_id="getCaseSummary",
+    response_model=DoctorCaseCounts | StaffCaseCounts,
+    responses=_errors(401, 403, 422, 500, 503),
+)
+def get_case_summary(auth: RequestAuth):
+    return service.get_case_summary(auth)
 
 
 @router.get(

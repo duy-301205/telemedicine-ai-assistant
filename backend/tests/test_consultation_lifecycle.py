@@ -65,11 +65,22 @@ def test_lifecycle_race_replay_and_pinned_report(
             headers={"Idempotency-Key": key or str(uuid4())},
         )
 
+    def dashboard():
+        return http.request(
+            "GET", "/api/medical-record/cases/summary", access=doctor.token
+        ).json()
+
+    def latest():
+        return http.request(
+            "GET", "/api/medical-record/cases", access=doctor.token
+        ).json()["items"][0]
+
     source = request("GET", "/reports").json()["readiness"]["sourceToken"]
     ai = request(
         "POST", "/reports", {"sourceToken": source, "expectedCurrentReportId": None}
     )
     assert ai.status_code == 201
+    assert dashboard()["pending_confirmation_cases"] == 1
     draft = f"/doctor-reports/ai/{ai.json()['report']['id']}/draft"
     assert (
         request(
@@ -85,6 +96,8 @@ def test_lifecycle_race_replay_and_pinned_report(
         {"expectedDraftRevision": 1, "expectedCurrentConfirmedReportId": None},
     )
     assert confirmed.status_code == 201
+    assert dashboard()["pending_confirmation_cases"] == 0
+    assert latest()["has_confirmed_report"]
     report = confirmed.json()["summary"]["id"]
     keys = [str(uuid4()), str(uuid4())]
 
@@ -99,6 +112,8 @@ def test_lifecycle_race_replay_and_pinned_report(
     )
     consultation = results[winner].json()["summary"]["id"]
     assert create(keys[winner]).json()["summary"]["id"] == consultation
+    assert latest()["active_consultation_state"] == "PREPARING"
+    assert dashboard()["active_consultation_cases"] == 1
     path = "/consultations/" + consultation
     assert (
         request("POST", path + "/start", {"expectedRevision": 1}).json()["code"]
@@ -158,6 +173,7 @@ def test_lifecycle_race_replay_and_pinned_report(
     assert sorted(response.status_code for response in starts) == [200, 409]
     started = next(response for response in starts if response.status_code == 200)
     assert started.json()["summary"]["state"] == "IN_PROGRESS"
+    assert latest()["active_consultation_state"] == "IN_PROGRESS"
 
     monkeypatch.setenv(
         "ZOOM_OAUTH_REDIRECT_URI", "https://telemedicine.example" + CALLBACK_PATH
@@ -386,5 +402,7 @@ def test_lifecycle_race_replay_and_pinned_report(
     completed = request("POST", path + "/complete", complete_payload, key=key)
     assert completed.status_code == 200
     assert completed.json()["summary"]["state"] == "COMPLETED"
+    assert dashboard()["completed_consultation_cases"] == 1
+    assert dashboard()["active_consultation_cases"] == 0
     assert completed.json()["confirmedReport"]["id"] == report
     assert completed.json()["outcome"]["result"] == "Reviewed"
