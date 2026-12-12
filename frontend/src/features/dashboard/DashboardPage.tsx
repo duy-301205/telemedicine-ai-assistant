@@ -19,7 +19,16 @@ import {
 import { listAuditLogs, listUsers, type AuditRecord, type User } from '../authentication/apiClient';
 import { useAuth } from '../authentication/useAuth';
 import { CreateCaseDialog } from '../medical-record/CreateCaseDialog';
-import { formatMedicalRecordError, listCases, type CaseSummary } from '../medical-record/apiClient';
+import {
+  formatMedicalRecordError,
+  getCaseSummary,
+  isDoctorCaseCounts,
+  isStaffCaseCounts,
+  listCases,
+  type CaseDashboardSummary,
+  type CaseSummary,
+} from '../medical-record/apiClient';
+import { CaseStatusBadges } from '../medical-record/CaseStatusBadges';
 import { checkReadiness, type ReadinessCheckResult } from '../readiness/readinessClient';
 
 function formatTimestamp(iso: string): string {
@@ -260,7 +269,9 @@ function AdminDashboard() {
 function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
   const { user, authorizedRequest } = useAuth();
   const [recentCases, setRecentCases] = useState<CaseSummary[]>([]);
-  const [hasMore, setHasMore] = useState(false);
+  const [summary, setSummary] = useState<CaseDashboardSummary | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [caseCodeFilter, setCaseCodeFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -272,14 +283,21 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
       setLoading(true);
       setError(null);
       try {
-        const page = await authorizedRequest((token) =>
-          listCases(token, { limit: 5 }, { signal, userActivity: false }),
-        );
+        const [page, summaryData] = await Promise.all([
+          authorizedRequest((token) =>
+            listCases(
+              token,
+              { limit: 5, caseCode: caseCodeFilter || undefined },
+              { signal, userActivity: false },
+            ),
+          ),
+          authorizedRequest((token) => getCaseSummary(token, { signal, userActivity: false })),
+        ]);
         if (signal?.aborted) {
           return;
         }
         setRecentCases(page.items);
-        setHasMore(Boolean(page.next_cursor));
+        setSummary(summaryData);
       } catch (err: unknown) {
         if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
           return;
@@ -291,7 +309,7 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
         }
       }
     },
-    [authorizedRequest],
+    [authorizedRequest, caseCodeFilter],
   );
 
   useEffect(() => {
@@ -305,14 +323,17 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
     return () => controller.abort();
   }, [loadRecentCases]);
 
+  const doctorCounts = summary && isDoctorCaseCounts(summary) ? summary : null;
+  const staffCounts = summary && isStaffCaseCounts(summary) ? summary : null;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <div className="tm-dashboard">
       <PageHeader
         title={isDoctor ? 'Không gian làm việc' : 'Tổng quan tiếp nhận'}
         subtitle={
           isDoctor
-            ? `Xin chào ${user?.display_name ?? ''}. Truy cập nhanh các ca bệnh bạn phụ trách hoặc được cấp quyền để chuẩn bị hội chẩn.`
-            : `Xin chào ${user?.display_name ?? ''}. Tiếp nhận ca bệnh mới, gán bác sĩ phụ trách và tải lên hồ sơ PDF tổng hợp.`
+            ? `Xin chào ${user?.display_name ?? ''}. Theo dõi ca bệnh, duyệt báo cáo và chuẩn bị hội chẩn.`
+            : `Xin chào ${user?.display_name ?? ''}. Tiếp nhận ca bệnh mới, gán bác sĩ phụ trách và tải lên hồ sơ.`
         }
         badges={<Badge variant="primary">{role}</Badge>}
         actions={
@@ -331,22 +352,136 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
         }
       />
 
+      {isDoctor ? (
+        <div className="tm-grid-cards">
+          <Card>
+            <CardBody>
+              <div className="tm-stat-label">Tổng ca truy cập</div>
+              <div className="tm-stat-value">
+                {loading ? '...' : (doctorCounts?.total_cases ?? 0)}
+              </div>
+              <div className="tm-stat-hint">
+                {loading
+                  ? 'Đang tải...'
+                  : `${doctorCounts?.responsible_cases ?? 0} ca phụ trách chính`}
+              </div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody>
+              <div className="tm-stat-label">Chờ duyệt xác nhận</div>
+              <div className="tm-stat-value">
+                {loading ? '...' : (doctorCounts?.pending_confirmation_cases ?? 0)}
+              </div>
+              <div className="tm-stat-hint">Có bản AI sơ bộ chưa xác nhận</div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody>
+              <div className="tm-stat-label">Đang hội chẩn</div>
+              <div className="tm-stat-value">
+                {loading ? '...' : (doctorCounts?.active_consultation_cases ?? 0)}
+              </div>
+              <div className="tm-stat-hint">Phiên đang chuẩn bị hoặc đang mở</div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody>
+              <div className="tm-stat-label">Hoàn tất hội chẩn</div>
+              <div className="tm-stat-value">
+                {loading ? '...' : (doctorCounts?.completed_consultation_cases ?? 0)}
+              </div>
+              <div className="tm-stat-hint">Ca đã có phiên hoàn tất</div>
+            </CardBody>
+          </Card>
+        </div>
+      ) : (
+        <div className="tm-grid-cards">
+          <Card>
+            <CardBody>
+              <div className="tm-stat-label">Tổng ca tiếp nhận</div>
+              <div className="tm-stat-value">
+                {loading ? '...' : (staffCounts?.total_cases ?? 0)}
+              </div>
+              <div className="tm-stat-hint">Trong phạm vi được cấp quyền</div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody>
+              <div className="tm-stat-label">Thiếu hồ sơ PDF</div>
+              <div className="tm-stat-value">
+                {loading ? '...' : (staffCounts?.missing_document_cases ?? 0)}
+              </div>
+              <div className="tm-stat-hint">Cần tải lên bệnh án PDF</div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody>
+              <div className="tm-stat-label">Thiếu ảnh X-quang</div>
+              <div className="tm-stat-value">
+                {loading ? '...' : (staffCounts?.missing_xray_cases ?? 0)}
+              </div>
+              <div className="tm-stat-hint">Cần tải lên ảnh X-quang ngực</div>
+            </CardBody>
+          </Card>
+          <Card>
+            <CardBody>
+              <div className="tm-stat-label">Đang có hội chẩn</div>
+              <div className="tm-stat-value">
+                {loading ? '...' : (staffCounts?.active_consultation_cases ?? 0)}
+              </div>
+              <div className="tm-stat-hint">Phiên đang chuẩn bị hoặc đang mở</div>
+            </CardBody>
+          </Card>
+        </div>
+      )}
+
       <Card>
         <CardHeader
           title="Ca bệnh gần đây"
           subtitle={
             isDoctor
-              ? 'Hiển thị tối đa 5 ca mới nhất mà bạn phụ trách hoặc được cấp quyền thành viên.'
-              : 'Hiển thị tối đa 5 ca mới nhất mà bạn được cấp quyền tiếp nhận.'
+              ? 'Các ca mới nhất mà bạn phụ trách hoặc được cấp quyền thành viên.'
+              : 'Các ca mới nhất trong phạm vi tiếp nhận.'
           }
           actions={
-            hasMore && (
-              <Link to="/medical-record/cases">
-                <Button variant="ghost" size="sm">
-                  Xem toàn bộ danh sách →
+            <form
+              className="tm-page-header__actions"
+              role="search"
+              aria-label="Tìm nhanh ca bệnh"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setCaseCodeFilter(searchInput.trim().toUpperCase());
+              }}
+            >
+              <input
+                type="search"
+                className="tm-input"
+                aria-label="Tìm theo mã ca"
+                placeholder="Tìm mã ca (MC001)"
+                value={searchInput}
+                maxLength={21}
+                onChange={(event) => setSearchInput(event.target.value)}
+                style={{ width: '11rem', minHeight: '2.1rem' }}
+              />
+              <Button type="submit" variant="secondary" size="sm" disabled={loading}>
+                Tìm
+              </Button>
+              {caseCodeFilter && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={loading}
+                  onClick={() => {
+                    setSearchInput('');
+                    setCaseCodeFilter('');
+                  }}
+                >
+                  Xóa
                 </Button>
-              </Link>
-            )
+              )}
+            </form>
           }
         />
         <CardBody>
@@ -357,19 +492,24 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
           ) : recentCases.length === 0 ? (
             <EmptyState
               message={
-                isDoctor
-                  ? 'Chưa có ca bệnh nào trong phạm vi truy cập của bạn. Nhấn "Tạo ca bệnh" để bắt đầu.'
-                  : 'Chưa có ca bệnh nào được cấp quyền. Nhấn "Tạo ca bệnh" để tiếp nhận và gán bác sĩ phụ trách.'
+                caseCodeFilter
+                  ? 'Không tìm thấy ca bệnh với mã này.'
+                  : isDoctor
+                    ? 'Chưa có ca bệnh nào trong phạm vi truy cập của bạn. Nhấn "Tạo ca bệnh" để bắt đầu.'
+                    : 'Chưa có ca bệnh nào được cấp quyền. Nhấn "Tạo ca bệnh" để tiếp nhận và gán bác sĩ phụ trách.'
               }
             />
           ) : (
-            <DataTable headers={['Mã ca bệnh', 'Thời điểm tạo', 'Thao tác']}>
+            <DataTable headers={['Mã ca bệnh', 'Trạng thái', 'Thời điểm tạo', 'Thao tác']}>
               {recentCases.map((item) => (
                 <tr key={item.id}>
                   <td>
                     <Link to={`/medical-record/cases/${item.id}`} className="tm-mono">
                       {item.case_code ?? item.id}
                     </Link>
+                  </td>
+                  <td>
+                    <CaseStatusBadges item={item} />
                   </td>
                   <td>{formatTimestamp(item.created_at)}</td>
                   <td>

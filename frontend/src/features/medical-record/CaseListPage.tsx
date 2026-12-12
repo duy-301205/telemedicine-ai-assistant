@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../authentication/useAuth';
 import { CreateCaseDialog } from './CreateCaseDialog';
 import { formatMedicalRecordError, listCases, type CaseSummary } from './apiClient';
+import { CaseStatusBadges } from './CaseStatusBadges';
 
 function formatTimestamp(iso: string): string {
   const date = new Date(iso);
@@ -167,7 +168,7 @@ export function CaseListPage() {
               />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <DataTable headers={['Mã ca bệnh', 'Thời điểm tạo', 'Thao tác']}>
+                <DataTable headers={['Mã ca bệnh', 'Trạng thái', 'Thời điểm tạo', 'Thao tác']}>
                   {items.map((row) => (
                     <tr key={row.id}>
                       <td>
@@ -179,6 +180,9 @@ export function CaseListPage() {
                         >
                           {row.case_code ?? formatShortCaseId(row.id)}
                         </Link>
+                      </td>
+                      <td>
+                        <CaseStatusBadges item={row} />
                       </td>
                       <td>{formatTimestamp(row.created_at)}</td>
                       <td>

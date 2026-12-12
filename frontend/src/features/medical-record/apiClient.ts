@@ -6,10 +6,41 @@ import {
   type ApiClientRequestOptions,
 } from '../authentication/apiClient';
 
+export type ActiveConsultationState = 'PREPARING' | 'IN_PROGRESS' | null;
+
 export interface CaseSummary {
   id: string;
   created_at: string;
   case_code?: string;
+  has_document?: boolean;
+  has_xray?: boolean;
+  has_confirmed_report?: boolean;
+  active_consultation_state?: ActiveConsultationState;
+}
+
+export interface DoctorCaseCounts {
+  total_cases: number;
+  active_consultation_cases: number;
+  responsible_cases: number;
+  pending_confirmation_cases: number;
+  completed_consultation_cases: number;
+}
+
+export interface StaffCaseCounts {
+  total_cases: number;
+  active_consultation_cases: number;
+  missing_document_cases: number;
+  missing_xray_cases: number;
+}
+
+export type CaseDashboardSummary = DoctorCaseCounts | StaffCaseCounts;
+
+export function isDoctorCaseCounts(summary: CaseDashboardSummary): summary is DoctorCaseCounts {
+  return 'responsible_cases' in summary;
+}
+
+export function isStaffCaseCounts(summary: CaseDashboardSummary): summary is StaffCaseCounts {
+  return 'missing_document_cases' in summary;
 }
 
 export interface CaseList {
@@ -306,6 +337,19 @@ export function listCases(
     ...options,
     method: 'GET',
     path: `/api/medical-record/cases${buildCursorQuery(params)}`,
+    accessToken,
+    userActivity: options.userActivity ?? true,
+  });
+}
+
+export function getCaseSummary(
+  accessToken: string,
+  options: ActivityRequestOptions = {},
+): Promise<CaseDashboardSummary> {
+  return requestJson<CaseDashboardSummary>({
+    ...options,
+    method: 'GET',
+    path: '/api/medical-record/cases/summary',
     accessToken,
     userActivity: options.userActivity ?? true,
   });
