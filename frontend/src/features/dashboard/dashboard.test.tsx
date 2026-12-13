@@ -105,7 +105,7 @@ describe('Role-based Dashboard & System Health', () => {
     expect(screen.queryByText('Ca bệnh gần đây')).not.toBeInTheDocument();
   });
 
-  it('renders DOCTOR dashboard with KPI summary, quick search, and CreateCaseDialog', async () => {
+  it('renders DOCTOR dashboard with KPI summary and CreateCaseDialog', async () => {
     const fetchFn = createAuthFetch('DOCTOR', (url, init) => {
       if (url === '/api/medical-record/cases/summary') {
         return jsonResponse({
@@ -124,22 +124,6 @@ describe('Role-based Dashboard & System Health', () => {
           },
           201,
         );
-      }
-      if (url.startsWith('/api/medical-record/cases') && url.includes('case_code=MC001')) {
-        return jsonResponse({
-          items: [
-            {
-              id: '11111111-1111-4111-8111-111111111111',
-              case_code: 'MC001',
-              created_at: '2026-12-05T10:00:00Z',
-              has_document: true,
-              has_xray: true,
-              has_confirmed_report: true,
-              active_consultation_state: 'IN_PROGRESS',
-            },
-          ],
-          next_cursor: null,
-        });
       }
       if (url.startsWith('/api/medical-record/cases')) {
         return jsonResponse({ items: [], next_cursor: null });
@@ -165,11 +149,6 @@ describe('Role-based Dashboard & System Health', () => {
     expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText('1')).toBeInTheDocument();
     expect(await screen.findByText(/Chưa có ca bệnh nào/)).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText('Tìm theo mã ca'), { target: { value: 'mc001' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Tìm' }));
-    expect(await screen.findByText('MC001')).toBeInTheDocument();
-    expect(screen.getByText('Đã xác nhận báo cáo')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Tạo ca bệnh' }));
     const dialog = await screen.findByRole('dialog', { name: 'Tạo ca bệnh mới' });

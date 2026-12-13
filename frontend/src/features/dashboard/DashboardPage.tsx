@@ -270,8 +270,6 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
   const { user, authorizedRequest } = useAuth();
   const [recentCases, setRecentCases] = useState<CaseSummary[]>([]);
   const [summary, setSummary] = useState<CaseDashboardSummary | null>(null);
-  const [searchInput, setSearchInput] = useState('');
-  const [caseCodeFilter, setCaseCodeFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -285,11 +283,7 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
       try {
         const [page, summaryData] = await Promise.all([
           authorizedRequest((token) =>
-            listCases(
-              token,
-              { limit: 5, caseCode: caseCodeFilter || undefined },
-              { signal, userActivity: false },
-            ),
+            listCases(token, { limit: 5 }, { signal, userActivity: false }),
           ),
           authorizedRequest((token) => getCaseSummary(token, { signal, userActivity: false })),
         ]);
@@ -309,7 +303,7 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
         }
       }
     },
-    [authorizedRequest, caseCodeFilter],
+    [authorizedRequest],
   );
 
   useEffect(() => {
@@ -444,45 +438,6 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
               ? 'Các ca mới nhất mà bạn phụ trách hoặc được cấp quyền thành viên.'
               : 'Các ca mới nhất trong phạm vi tiếp nhận.'
           }
-          actions={
-            <form
-              className="tm-page-header__actions"
-              role="search"
-              aria-label="Tìm nhanh ca bệnh"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setCaseCodeFilter(searchInput.trim().toUpperCase());
-              }}
-            >
-              <input
-                type="search"
-                className="tm-input"
-                aria-label="Tìm theo mã ca"
-                placeholder="Tìm mã ca (MC001)"
-                value={searchInput}
-                maxLength={21}
-                onChange={(event) => setSearchInput(event.target.value)}
-                style={{ width: '11rem', minHeight: '2.1rem' }}
-              />
-              <Button type="submit" variant="secondary" size="sm" disabled={loading}>
-                Tìm
-              </Button>
-              {caseCodeFilter && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={loading}
-                  onClick={() => {
-                    setSearchInput('');
-                    setCaseCodeFilter('');
-                  }}
-                >
-                  Xóa
-                </Button>
-              )}
-            </form>
-          }
         />
         <CardBody>
           {loading ? (
@@ -492,11 +447,9 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
           ) : recentCases.length === 0 ? (
             <EmptyState
               message={
-                caseCodeFilter
-                  ? 'Không tìm thấy ca bệnh với mã này.'
-                  : isDoctor
-                    ? 'Chưa có ca bệnh nào trong phạm vi truy cập của bạn. Nhấn "Tạo ca bệnh" để bắt đầu.'
-                    : 'Chưa có ca bệnh nào được cấp quyền. Nhấn "Tạo ca bệnh" để tiếp nhận và gán bác sĩ phụ trách.'
+                isDoctor
+                  ? 'Chưa có ca bệnh nào trong phạm vi truy cập của bạn. Nhấn "Tạo ca bệnh" để bắt đầu.'
+                  : 'Chưa có ca bệnh nào được cấp quyền. Nhấn "Tạo ca bệnh" để tiếp nhận và gán bác sĩ phụ trách.'
               }
             />
           ) : (

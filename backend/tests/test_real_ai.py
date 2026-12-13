@@ -1,0 +1,260 @@
+import io
+import unicodedata
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from pypdf import PdfReader, PdfWriter
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen.canvas import Canvas
+from starlette.exceptions import HTTPException
+
+from app.modules.documents.validation import validate_pdf
+from app.modules.extraction.real_ai import UnsupportedDocument, parse_pdf, pdf_parser
+
+FONT = Path(__file__).parents[1] / "app/modules/reports/assets/NotoSans-Regular.ttf"
+
+
+def pdf(*pages):
+    pdfmetrics.registerFont(TTFont("ParserTest", str(FONT)))
+    stream = io.BytesIO()
+    canvas = Canvas(stream, pagesize=(400, 500), invariant=1)
+    for draw in pages:
+        canvas.setFont("ParserTest", 12)
+        draw(canvas)
+        canvas.showPage()
+    canvas.save()
+    return stream.getvalue()
+
+
+def history(c):
+    c.drawString(40, 380, "Không sốt")
+    c.drawString(40, 450, "Triệu chứng:")
+    c.drawString(40, 420, "Ho khan,  khó thở")
+    c.drawString(40, 400, "Không sốt")
+
+
+def medicines(c):
+    c.grid([30, 180, 270, 380], [450, 420, 390, 360])
+    for y, row in zip(
+        [430, 400, 370],
+        [
+            ("Tên thuốc", "Liều", "Trạng thái"),
+            ("Amlodipine", "5 mg", "Đang dùng"),
+            ("Aspirin", "81 mg", "Đã ngừng"),
+        ],
+        strict=True,
+    ):
+        for x, text in zip([35, 185, 275], row, strict=True):
+            c.drawString(x, y, text)
+
+
+def test_parser_document_and_index():
+    raw = pdf(history, medicines)
+    doc = parse_pdf(raw)
+    assert doc == parse_pdf(raw)
+    assert len(doc.pages) == 2
+    assert list(doc.index) == [f"P1-B{i:03}" for i in range(1, 5)] + [
+        f"P2-B{i:03}" for i in range(1, 10)
+    ]
+    blocks = doc.pages[0].blocks
+    assert [b.text for b in blocks] == [
+        "Triệu chứng:",
+        "Ho khan,  khó thở",
+        "Không sốt",
+        "Không sốt",
+    ]
+    assert blocks[0].kind == "heading"
+    assert blocks[1].heading_id == blocks[0].id
+    assert [b.paragraph for b in blocks] == [None, 1, 1, 1]
+    assert blocks[1].normalized == "Ho khan, khó thở"
+    assert blocks[2].spans[0].rect.top < blocks[3].spans[0].rect.top
+    with pytest.raises(KeyError):
+        _ = doc.index["P3-B001"]
+    for key, b in doc.index.items():
+        assert b.id == key and b.page == int(key[1])
+        assert "".join(b.text[s.start : s.end] for s in b.spans) == b.text
+        assert len(b.origins) == len(b.normalized)
+        assert b.source_spans(0, len(b.normalized)) == b.spans
+        for s in b.spans:
+            assert 0 <= s.rect.left < s.rect.right <= 1
+            assert 0 <= s.rect.top < s.rect.bottom <= 1
+    cells = {(b.table, b.row, b.column): b.text for b in doc.pages[1].blocks}
+    assert len(cells) == 9
+    assert [cells[1, 2, i] for i in (1, 2, 3)] == ["Amlodipine", "5 mg", "Đang dùng"]
+    assert [cells[1, 3, i] for i in (1, 2, 3)] == ["Aspirin", "81 mg", "Đã ngừng"]
+
+
+def test_parser_unicode_offsets():
+    raw = unicodedata.normalize("NFD", "Dị ứng")
+    b = parse_pdf(pdf(lambda c: c.drawString(40, 400, raw))).pages[0].blocks[0]
+    assert b.text == raw
+    assert b.normalized == "Dị ứng"
+    spans = b.source_spans(3, 4)
+    assert b.text[spans[0].start : spans[-1].end] == raw[4:7]
+    with pytest.raises(ValueError):
+        b.source_spans(-1, 1)
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_parser_viewport(rotation):
+    page = PdfReader(io.BytesIO(pdf(history))).pages[0]
+    page.cropbox.lower_left = (20, 30)
+    page.cropbox.upper_right = (370, 480)
+    page.rotate(rotation)
+    writer = PdfWriter()
+    writer.add_page(page)
+    stream = io.BytesIO()
+    writer.write(stream)
+    result = parse_pdf(stream.getvalue()).pages[0]
+    assert result.rotation == rotation
+    assert result.blocks[0].text == "Triệu chứng:"
+    r = result.blocks[0].spans[0].rect
+    # First glyph starts at PDF x=40, baseline y=450.
+    x, y = 20 / 350, 30 / 450
+    px, py = {0: (x, y), 90: (1 - y, x), 180: (1 - x, 1 - y), 270: (y, 1 - x)}[rotation]
+    assert r.left - 1e-6 <= px <= r.right + 1e-6
+    assert r.top - 1e-6 <= py <= r.bottom + 1e-6
+
+
+def scan(c):
+    c.drawImage(ImageReader(Image.new("RGB", (30, 30), "white")), 0, 0, 400, 500)
+
+
+@pytest.mark.parametrize(
+    "draw",
+    [
+        scan,
+        lambda c: None,
+        lambda c: (scan(c), c.drawString(20, 480, "Header")),
+        lambda c: c.drawString(30, 450, "(cid:123)"),
+        lambda c: (c.drawString(40, 420, "A"), c.drawString(300, 420, "B")),
+    ],
+)
+def test_parser_unsupported(draw):
+    with pytest.raises(UnsupportedDocument):
+        parse_pdf(pdf(history, draw))
+
+
+@pytest.mark.parametrize(
+    "raw,code",
+    [
+        (b"broken", "INVALID_PDF"),
+        (b"%PDF-1.7 broken", "INVALID_PDF"),
+        (b"x" * (10 * 1024 * 1024 + 1), "PDF_TOO_LARGE"),
+        (pdf(history, history, history), "INVALID_PAGE_COUNT"),
+    ],
+)
+def test_parser_validation(raw, code):
+    with pytest.raises(HTTPException) as exc:
+        parse_pdf(raw)
+    assert exc.value.detail == code
+
+
+def test_parser_geometric_space_and_real_space():
+    def draw(c):
+        c.drawString(40, 420, "Ho")
+        c.drawString(62, 420, "khan")
+
+    block = parse_pdf(pdf(draw)).pages[0].blocks[0]
+    assert block.text == "Hokhan"
+    assert block.normalized == "Ho khan"
+    assert block.source_spans(2, 3) == ()
+    assert block.source_spans(3, 4)[0].start == 2
+    spaced = parse_pdf(pdf(history)).index["P1-B002"]
+    start = spaced.normalized.index("khó")
+    assert len(spaced.source_spans(start - 1, start)) == 2
+    assert (
+        spaced.source_spans(start, start + 1)[0].start == spaced.text.index("khó") == 10
+    )
+
+
+def test_parser_reuse_validation_one_layout_pass(monkeypatch):
+    raw = pdf(history, medicines)
+    validated = validate_pdf(raw)
+    calls = []
+    original = pdf_parser.pdfplumber.open
+
+    def count(stream):
+        calls.append(stream)
+        return original(stream)
+
+    monkeypatch.setattr(pdf_parser.pdfplumber, "open", count)
+    monkeypatch.setattr(
+        pdf_parser, "validate_pdf", lambda _: pytest.fail("revalidated")
+    )
+    doc = parse_pdf(raw, validated=validated)
+    assert doc.index["P2-B004"].text == "Amlodipine"
+    assert doc.index["P2-B006"].text == "Đang dùng"
+    with pytest.raises(UnsupportedDocument, match="mismatch"):
+        parse_pdf(raw[:-1] + b"X", validated=validated)
+    assert len(calls) == 1
+
+
+def test_parser_existing_rotated_fixture():
+    path = (
+        Path(__file__).parents[1]
+        / "app/modules/extraction/fixtures/synthetic_case_rotated_crop.pdf"
+    )
+    result = parse_pdf(path.read_bytes())
+    assert result.pages[0].rotation == 90
+    assert result.pages[0].crop_box == (40, 40, 560, 760)
+    assert len(result.index) == 3
+
+
+def test_parser_clipped_text():
+    page = PdfReader(io.BytesIO(pdf(history))).pages[0]
+    page.cropbox.lower_left = (42, 0)
+    writer = PdfWriter()
+    writer.add_page(page)
+    stream = io.BytesIO()
+    writer.write(stream)
+    with pytest.raises(UnsupportedDocument, match="clipped"):
+        parse_pdf(stream.getvalue())
+
+
+def test_parser_grid_overflow():
+    def overflow(c):
+        medicines(c)
+        c.drawString(176, 410, "Across")
+
+    with pytest.raises(UnsupportedDocument, match="cell boundary"):
+        parse_pdf(pdf(overflow))
+
+
+def test_parser_paragraph_and_heading():
+    def draw(c):
+        c.drawString(40, 450, "TIỀN SỬ")
+        c.drawString(40, 425, "Dòng đầu")
+        c.drawString(40, 410, "Dòng tiếp")
+        c.drawString(40, 340, "Đoạn mới")
+
+    blocks = parse_pdf(pdf(draw)).pages[0].blocks
+    assert [b.paragraph for b in blocks] == [None, 1, 1, 2]
+    assert blocks[0].kind == "heading" and blocks[0].text == "TIỀN SỬ"
+    assert blocks[-1].heading_id == blocks[0].id
+
+
+def test_parser_mock_compatibility():
+    from uuid import UUID
+
+    from app.modules.extraction.provider import (
+        ExtractionDocument,
+        MockExtractionProvider,
+    )
+
+    root = Path(__file__).parents[1] / "app/modules/extraction/fixtures"
+    for content, expected in [
+        ((root / "synthetic_case_primary.pdf").read_bytes(), "succeeded"),
+        (pdf(history), "no_fixture"),
+    ]:
+        info = validate_pdf(content)
+        parse_pdf(content, validated=info)
+        result = MockExtractionProvider().extract(
+            ExtractionDocument(
+                UUID(int=1), info.content_sha256, info.page_count, content
+            )
+        )
+        assert (result.source, result.outcome) == ("mock", expected)
