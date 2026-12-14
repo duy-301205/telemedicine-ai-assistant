@@ -25,8 +25,16 @@ Trích xuất thật từ parse_pdf(pdf(history, medicines)) trong tests/test_re
 
 ## Batch 2 · US1 gọi mô hình · Codex
 
-- [ ] T004 [US1] Kiểm và khóa SDK, xác minh model và Structured Output theo P2. Kiểm manifest chung cho CLI/Web. Cấu hình backend/app/core/extraction_config.py, .env.example và Compose nếu thiếu truyền env. Test P2 với Mock, thiếu key, digest ngoài danh sách, logs và tắt live trong CI. NFR01.
-- [ ] T005 [US1] Test SDK giả, tạo real_ai/{gemini_provider,extraction_schema}.py và prompts/extraction_v1.txt theo data-model.md D2 Response.groups, Group.status, Group.items, Item.value, Item.assertion, Item.context, Item.evidence. G1 gemini, xác minh request hai trang, injection, schema strict và lỗi HTTP. FR02, FR03, NFR01, NFR02.
+- [x] T004 [US1] Kiểm và khóa SDK, xác minh model và Structured Output theo P2. Kiểm manifest chung cho CLI/Web. Cấu hình backend/app/core/extraction_config.py, .env.example và Compose nếu thiếu truyền env. Test P2 với Mock, thiếu key, digest ngoài danh sách, logs và tắt live trong CI. NFR01.
+- [x] T005 [US1] Test SDK giả, tạo real_ai/{gemini_provider,extraction_schema}.py và prompts/extraction_v1.txt theo data-model.md D2 Response.groups, Group.status, Group.items, Item.value, Item.assertion, Item.context, Item.evidence. G1 gemini, xác minh request hai trang, injection, schema strict và lỗi HTTP. FR02, FR03, NFR01, NFR02.
+
+### Bằng chứng Batch 2 · 14/12/2026
+
+- Baseline 5b4ea09 trên codex/update, working tree ban đầu sạch. Prerequisite và checklist 007 đạt.
+- T004 · google-genai 3.9.0 đã khóa trong pyproject.toml và uv.lock. uv lock --check, uv sync --locked và uv pip check đạt trên Windows/Python 3.12.16. Compose hiện chỉ chạy PostgreSQL. Truy vấn metadata Gemini bằng khóa môi trường xác nhận models/gemini-3.8-flash có generateContent. Truy vấn chỉ gửi tên model.
+- T005 · Client async được tạo sau kiểm manifest. Dùng SDK thật với MockTransport để kiểm request hai trang, schema, token xác thực giả, lỗi HTTP/transport, một lượt gửi và timeout. ID ngoài Index bị từ chối. T006 sẽ xác minh quote và tọa độ. T007 điều phối retry, deadline chung và hợp nhất kết quả. T009 kiểm tra phát sinh đầu ra thật với hồ sơ đã duyệt.
+- Ruff lint và format check đạt cho app/core/extraction_config.py, real_ai/{gemini_provider,extraction_schema}.py và tests/test_gemini_extraction.py.
+- `python -m pytest -p no:cacheprovider --basetemp <writable-temp> -q tests/test_gemini_extraction.py tests/test_real_ai.py tests/test_private_pdf_storage.py tests/test_medical_extraction.py::test_runtime_fixtures_cover_all_groups_and_match_pdf_sources --tb=short` chạy từ backend bằng Python của .venv. 54/54 đạt, gồm 27 test mới và 27 regression. Một cảnh báo deprecation có sẵn từ Starlette/AnyIO.
 
 ## Batch 3 · US1 xác minh độc lập · Codex
 
