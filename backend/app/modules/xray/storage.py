@@ -10,11 +10,17 @@ from uuid import UUID
 
 from starlette.exceptions import HTTPException
 
+from app.modules.documents.r2_storage import (
+    R2Config,
+    R2ObjectStorage,
+    get_storage_provider,
+    load_r2_config,
+    storage_unavailable,
+)
 from app.modules.documents.storage import (
     PrivateStorage,
     StagedPdf,
     _regular,
-    storage_unavailable,
 )
 from app.modules.xray.config import (
     MAX_SOURCE_BYTES,
@@ -34,7 +40,9 @@ class XrayStorage(PrivateStorage):
     _log_prefix = "XRAY_STORAGE"
 
     @classmethod
-    def from_environment(cls) -> "XrayStorage":
+    def from_environment(cls) -> "XrayStorage | R2XrayStorage":
+        if get_storage_provider() == "r2":
+            return R2XrayStorage(load_r2_config())
         try:
             return cls(load_xray_storage_root())
         except XrayConfigurationError:
@@ -92,3 +100,33 @@ class XrayStorage(PrivateStorage):
                     self._discard(path)
         except OSError:
             raise storage_unavailable() from None
+
+
+class R2XrayStorage(R2ObjectStorage):
+    """Cloudflare R2 storage for normalized private X-ray PNG images."""
+
+    def __init__(self, config: R2Config, *, client=None) -> None:
+        super().__init__(
+            config,
+            prefix="xrays",
+            suffix=".png",
+            content_type="image/png",
+            staging_limit=MAX_STORED_BYTES,
+            log_prefix="XRAY_STORAGE",
+            client=client,
+        )
+
+    def read_verified(self, image_id: UUID, size: int, digest: str) -> bytes:
+        if not 1 <= size <= MAX_STORED_BYTES:
+            raise storage_unavailable()
+        contents = self.read(image_id, size)
+        if hashlib.sha256(contents).hexdigest() != digest:
+            raise storage_unavailable()
+        return contents
+
+    def remove_replaced(self, image_id: UUID) -> None:
+        self.delete_object(image_id)
+
+    def sweep_offline(self, referenced: set[UUID]) -> None:
+        """No local filesystem sweep is required for R2 object storage."""
+        del referenced

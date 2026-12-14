@@ -9,12 +9,16 @@ from uuid import UUID, uuid4
 
 from starlette.exceptions import HTTPException
 
+from app.modules.documents.r2_storage import (
+    R2Config,
+    R2ObjectStorage,
+    get_storage_provider,
+    load_r2_config,
+    storage_unavailable,
+)
+
 MAX_PDF_BYTES = 10 * 1024 * 1024
 _LOG = logging.getLogger(__name__)
-
-
-def storage_unavailable() -> HTTPException:
-    return HTTPException(503, detail="STORAGE_UNAVAILABLE")
 
 
 def _is_link(info: os.stat_result) -> bool:
@@ -64,7 +68,9 @@ class PrivateStorage:
         self._check_root()
 
     @classmethod
-    def from_environment(cls) -> "PrivateStorage":
+    def from_environment(cls) -> "PrivateStorage | R2PrivateStorage":
+        if get_storage_provider() == "r2":
+            return R2PrivateStorage(load_r2_config())
         return cls(os.environ.get("MEDICAL_RECORD_STORAGE_ROOT", ""))
 
     def _check_root(self) -> None:
@@ -180,3 +186,47 @@ class PrivateStorage:
         if len(content) != size_bytes:
             raise storage_unavailable()
         return content
+
+    def read_range(
+        self, document_id: UUID, size_bytes: int, start: int, end: int
+    ) -> bytes:
+        if start < 0 or end < start or end >= size_bytes:
+            raise storage_unavailable()
+        expected_length = end - start + 1
+        path = self._path(document_id)
+        try:
+            expected = _regular(path)
+            flags = (
+                os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+            )
+            flags |= getattr(os, "O_NONBLOCK", 0)
+            with os.fdopen(os.open(path, flags), "rb") as source:
+                opened = os.fstat(source.fileno())
+                if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or not os.path.samestat(expected, opened)
+                    or opened.st_size != size_bytes
+                ):
+                    raise storage_unavailable()
+                source.seek(start)
+                chunk = source.read(expected_length)
+        except OSError:
+            raise storage_unavailable() from None
+        if len(chunk) != expected_length:
+            raise storage_unavailable()
+        return chunk
+
+
+class R2PrivateStorage(R2ObjectStorage):
+    """Cloudflare R2 storage for private medical record PDFs."""
+
+    def __init__(self, config: R2Config, *, client=None) -> None:
+        super().__init__(
+            config,
+            prefix="medical-records",
+            suffix=".pdf",
+            content_type="application/pdf",
+            staging_limit=MAX_PDF_BYTES,
+            log_prefix="MEDICAL_STORAGE",
+            client=client,
+        )

@@ -1,3 +1,4 @@
+import re
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
@@ -13,6 +14,33 @@ from app.modules.documents.validation import upload_headers, validate_pdf
 
 router = APIRouter(prefix="/api/medical-record/cases")
 _BINARY_PDF = {"application/pdf": {"schema": {"type": "string", "format": "binary"}}}
+_RANGE_RE = re.compile(r"^bytes=([0-9]*)-([0-9]*)$", re.IGNORECASE)
+
+
+def _parse_byte_range(header: str, size_bytes: int) -> tuple[int, int] | None:
+    if size_bytes <= 0:
+        return None
+    match = _RANGE_RE.fullmatch(header.strip())
+    if match is None:
+        return None
+    raw_start, raw_end = match.groups()
+    if not raw_start and not raw_end:
+        return None
+    if not raw_start:
+        suffix = int(raw_end)
+        if suffix <= 0:
+            return None
+        start = max(0, size_bytes - suffix)
+        return start, size_bytes - 1
+    start = int(raw_start)
+    if start >= size_bytes:
+        return None
+    if not raw_end:
+        return start, size_bytes - 1
+    end = int(raw_end)
+    if end < start:
+        return None
+    return start, min(end, size_bytes - 1)
 
 
 @router.post(
@@ -84,10 +112,48 @@ async def upload_document(
         },
     },
 )
-def read_document_content(caseId: UUID, documentId: UUID, auth: RequestAuth):
-    content = service.read_content(auth, caseId, documentId)
+def read_document_content(
+    caseId: UUID, documentId: UUID, request: Request, auth: RequestAuth
+):
+    range_header = request.headers.get("range")
+    if range_header is None:
+        content = service.read_content(auth, caseId, documentId)
+        return Response(
+            content,
+            media_type="application/pdf",
+            headers={
+                "X-Content-Type-Options": "nosniff",
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(len(content)),
+                "Content-Disposition": "inline",
+                "Cache-Control": "no-store",
+            },
+        )
+    document = service.require_document(auth, caseId, documentId)
+    size_bytes = document["size_bytes"]
+    parsed = _parse_byte_range(range_header, size_bytes)
+    if parsed is None:
+        return Response(
+            status_code=416,
+            headers={
+                "Content-Range": f"bytes */{size_bytes}",
+                "Accept-Ranges": "bytes",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
+    start, end = parsed
+    chunk = service.read_content_range(auth, document, start, end)
     return Response(
-        content,
+        chunk,
+        status_code=206,
         media_type="application/pdf",
-        headers={"X-Content-Type-Options": "nosniff"},
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Accept-Ranges": "bytes",
+            "Content-Range": f"bytes {start}-{end}/{size_bytes}",
+            "Content-Length": str(len(chunk)),
+            "Content-Disposition": "inline",
+            "Cache-Control": "no-store",
+        },
     )

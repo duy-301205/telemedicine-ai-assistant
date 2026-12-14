@@ -1,0 +1,58 @@
+services:
+  - type: web
+    name: telemedicine-ai-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: codex/update
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health/ready
+    envVars:
+      - key: HOST
+        value: "0.0.0.0"
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_CONNECT_TIMEOUT
+        value: "10"
+      - key: DB_STATEMENT_TIMEOUT_MS
+        value: "10000"
+      - key: DATABASE_URL
+        sync: false
+      - key: STORAGE_PROVIDER
+        value: "r2"
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        value: "telemedicine-demo"
+      - key: R2_ENDPOINT_URL
+        sync: false
+      - key: MEDICAL_RECORD_AI_PROVIDER
+        value: "gemini"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: "gemini-3.5-flash-lite"
+      - key: GEMINI_THINKING_LEVEL
+        value: "minimal"
+      - key: MEDICAL_RECORD_AI_TIMEOUT_SECONDS
+        value: "30"
+      - key: MEDICAL_RECORD_AI_MAX_RETRIES
+        value: "1"
+      - key: MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST
+        value: "/app/synthetic-manifest.json"
+      - key: AUTH_ORIGIN
+        sync: false
+      - key: AUTH_JWT_ISSUER
+        value: "telemedicine-demo"
+      - key: AUTH_JWT_AUDIENCE
+        value: "telemedicine-demo-api"
+      - key: AUTH_JWT_KEY_HEX
+        sync: false
+      - key: AUTH_RATE_HMAC_KEY_HEX
+        sync: false
