@@ -130,15 +130,16 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
 ## Batch 5 · US3 Web · Antigravity sau T015
 
 - [x] T016 [US3] Cập nhật frontend/src/features/medical-record/{apiClient.ts,StructuredRecordPanel.tsx} và test theo contract. Kiểm hiển thị provenance, stale và last_attempt theo contract, nguồn báo cáo tại frontend/src/features/reports/ReportWorkspace.tsx, dữ liệu cũ, lỗi và thu hồi quyền. FR06, FR08, NFR01.
-- [ ] T017 [US3] Kiểm frontend/src/features/medical-record/{PdfViewer.tsx,citation.test.tsx}, bổ sung frontend/e2e/medical-record.spec.ts. Chạy G3 gồm Web thật riêng với người dùng. FR04, FR08, SC3.
+- [x] T017 [US3] Kiểm frontend/src/features/medical-record/{PdfViewer.tsx,citation.test.tsx}, bổ sung frontend/e2e/medical-record.spec.ts. Chạy G3 gồm Web thật riêng với người dùng. FR04, FR08, SC3.
 
-### Batch 5 · Frontend Integration & Targeted Verification · 14/12/2026
+### Batch 5 · Frontend Integration & G3 Acceptance · 14/12/2026
 
-- **Baseline:** `codex/update` @ `8701acb3044122f0252365114ced5e4b52215d1f`.
+- **Baseline:** `codex/update` @ `8701acb3044122f0252365114ced5e4b52215d1f` (remediation Backend G3 tới `7577e25bc6785ecc4c7428772a94830b1d18325e`).
 - **Static checks & Build:** `npx tsc -b --noEmit` → PASS; `npm run lint` → PASS; `npm run build` → PASS (`✓ built in 3.23s`).
-- **Targeted Vitest:** `npx vitest run src/features/medical-record/citation.test.tsx` → **8/8 tests PASS** (sau remediation `StructuredRecordPanel` race isolation); cùng `reports/workspace.test.tsx` (8/8) và `reports/api.test.ts` (7/7) ở revision trước không thay đổi logic report.
-- **Targeted Playwright E2E (PostgreSQL 17.9 + FastAPI single-worker + Vite HTTP `--mode e2e`, 0 live Gemini calls):** `npx playwright test e2e/medical-record.spec.ts e2e/report-generation.spec.ts e2e/consultation.spec.ts` (kèm `admin-onboarding`) → **5/5 tests PASS** (`7.1m`, gồm kịch bản mocked Gemini provenance, `stale`/`last_attempt`, click-to-citation và `403 EXTRACTION_NOT_ALLOWED`).
-- **Trạng thái `T017`:** Giữ `[ ]` chờ Project Owner trực tiếp nghiệm thu Web thật G3 tại `https://127.0.0.1:5173/`.
+- **Targeted Vitest:** `npx vitest run src/features/medical-record/citation.test.tsx` → **8/8 tests PASS**; cùng `reports/workspace.test.tsx` (8/8) và `reports/api.test.ts` (7/7).
+- **Targeted Playwright E2E (PostgreSQL 17.9 + FastAPI single-worker + Vite HTTP `--mode e2e`, 0 live Gemini calls):** `npx playwright test e2e/medical-record.spec.ts e2e/report-generation.spec.ts e2e/consultation.spec.ts` (kèm `admin-onboarding`) → **5/5 tests PASS** (`7.1m`).
+- **Backend G3 Remediation:** Sửa `provider.py` (`tuple` spans từ `dataclasses.asdict`, ngưỡng `same_line <= 0.35`, `next_line <= 0.035`) và `service.py` (kiểm tra token `pypdf` cho `gemini`), `pytest -k "test_invalid_extraction_commits_failed_and_never_publishes or test_gemini_"` → **8/8 PASS**.
+- **G3 Manual Web Acceptance:** Project Owner xác nhận đã test thành công trên Web thật (`https://127.0.0.1:5173/`, PostgreSQL 17, `0009_real_medical_extraction (head)`, `gemini-3.5-flash-lite`, `HS001_Benh_an_gia_lap_MT1.pdf`). **T017: DONE**. Sẵn sàng cho **Independent Review (`T018`)**; giữ nguyên `T006`, `T009`, `T018`, `T019` `[ ]`.
 
 ## Batch 6 · Kiểm duyệt và nghiệm thu
 
