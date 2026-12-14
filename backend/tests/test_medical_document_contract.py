@@ -127,9 +127,16 @@ def test_private_upload_read_and_scoped_revoke(scenario, root):
     }
     assert [p.name for p in root.iterdir()] == [f"{UUID(metadata['id']).hex}.pdf"]
     assert expect(send("owner", "GET", path), 200).json()["document"] == metadata
-    full = expect(send("owner", "GET", url, headers={"Range": "bytes=0-4"}), 200)
+    partial = expect(send("owner", "GET", url, headers={"Range": "bytes=0-4"}), 206)
+    assert partial.content == content[:5]
+    assert partial.headers["Content-Type"] == "application/pdf"
+    assert partial.headers["X-Content-Type-Options"] == "nosniff"
+    assert partial.headers["Accept-Ranges"] == "bytes"
+    assert partial.headers["Content-Range"] == f"bytes 0-4/{len(content)}"
+    full = expect(send("owner", "GET", url), 200)
     assert full.content == content and full.headers["Content-Type"] == "application/pdf"
     assert full.headers["X-Content-Type-Options"] == "nosniff"
+    assert full.headers["Accept-Ranges"] == "bytes"
     assert "Content-Range" not in full.headers
     expect(_upload(send, path, pdf_bytes()), 409, "DOCUMENT_ALREADY_EXISTS")
     expect(send("admin", "GET", url), 404, "NOT_FOUND")
