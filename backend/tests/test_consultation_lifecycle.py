@@ -237,7 +237,10 @@ def test_lifecycle_race_replay_and_pinned_report(
     state, cookie = consent()
     redirected = callback(state, cookie)
     assert redirected.status_code == 303
-    assert redirected.headers["location"] == f"/medical-record/cases/{case}"
+    assert (
+        redirected.headers["location"]
+        == f"/medical-record/cases/{case}?tab=consultation"
+    )
     assert callback(state, cookie).status_code == 400
     host = request("POST", path + "/join-config", {"mode": "EMBEDDED"})
     assert host.status_code == 200
