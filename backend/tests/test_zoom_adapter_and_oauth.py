@@ -277,7 +277,7 @@ def test_mock_mode_end_to_end_oauth_and_security_controls(
         follow_redirects=False,
     )
     assert cb.status_code == 303
-    assert cb.headers["location"] == f"/medical-record/cases/{case}"
+    assert cb.headers["location"] == f"/medical-record/cases/{case}?tab=consultation"
     assert cb.headers["referrer-policy"] == "no-referrer"
     assert cb.headers["cache-control"] == "no-store"
 

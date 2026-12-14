@@ -14,7 +14,7 @@ import { ApiClientError } from './apiClient';
 import { useAuth } from './useAuth';
 
 interface LocationState {
-  from?: { pathname?: string };
+  from?: { pathname?: string; search?: string };
 }
 
 function formatLoginError(error: unknown): string {
@@ -76,7 +76,9 @@ export function LoginPage() {
   if (status === 'authenticated') {
     const state = location.state as LocationState | null;
     const target =
-      state?.from?.pathname && state.from.pathname !== '/login' ? state.from.pathname : '/';
+      state?.from?.pathname && state.from.pathname !== '/login'
+        ? `${state.from.pathname}${state.from.search ?? ''}`
+        : '/';
     return <Navigate to={target} replace />;
   }
 

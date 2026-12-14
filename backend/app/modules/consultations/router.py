@@ -150,7 +150,7 @@ def zoom_callback(request: Request) -> RedirectResponse:
         params["error"],
     )
     response = RedirectResponse(
-        f"/medical-record/cases/{case_id}",
+        f"/medical-record/cases/{case_id}?tab=consultation",
         status_code=303,
         headers={"Referrer-Policy": "no-referrer"},
     )
