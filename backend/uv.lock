@@ -933,6 +933,7 @@ dependencies = [
     { name = "email-validator" },
     { name = "fastapi" },
     { name = "google-genai" },
+    { name = "httpx" },
     { name = "pdfplumber" },
     { name = "pillow" },
     { name = "psycopg", extra = ["binary"] },
@@ -947,7 +948,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pytest" },
     { name = "pyyaml" },
     { name = "ruff" },
@@ -960,6 +960,7 @@ requires-dist = [
     { name = "email-validator", specifier = "==2.4.0" },
     { name = "fastapi", specifier = "~=0.128.0" },
     { name = "google-genai", specifier = "==3.9.0" },
+    { name = "httpx", specifier = "~=0.28.0" },
     { name = "pdfplumber", specifier = "==0.11.11" },
     { name = "pillow", specifier = "==13.0.0" },
     { name = "psycopg", extras = ["binary"], specifier = "~=3.3.0" },
@@ -974,7 +975,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = "~=0.28.0" },
     { name = "pytest", specifier = "~=9.0" },
     { name = "pyyaml", specifier = "~=6.0" },
     { name = "ruff", specifier = ">=0.9,<1" },
