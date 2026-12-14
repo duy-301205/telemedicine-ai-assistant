@@ -473,7 +473,7 @@ def test_gemini_constraints_pipeline_key_and_citation_adaptation(
                             {
                                 "page": 1,
                                 "source_text": "ngày 10/12/2026.",
-                                "spans": [
+                                "spans": (
                                     {
                                         "start": 0,
                                         "end": 1,
@@ -483,8 +483,8 @@ def test_gemini_constraints_pipeline_key_and_citation_adaptation(
                                             "right": 0.3,
                                             "bottom": 0.245,
                                         },
-                                    }
-                                ],
+                                    },
+                                ),
                             },
                         ],
                     }

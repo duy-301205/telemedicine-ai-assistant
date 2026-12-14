@@ -139,7 +139,7 @@ def _evidence_rect(ev: dict[str, Any]) -> dict[str, float]:
             "bottom": float(direct["bottom"]),
         }
     spans = ev.get("spans")
-    if isinstance(spans, list) and spans:
+    if isinstance(spans, (list, tuple)) and spans:
         rects = [
             s["rect"]
             for s in spans
