@@ -42,8 +42,8 @@ type SdkRuntimeStatus = 'idle' | 'loading' | 'joined' | 'error' | 'left';
 
 function computeContainerSize(container: HTMLElement | null): { width: number; height: number } {
   const rawWidth = container?.clientWidth ?? 640;
-  const width = Math.max(1, Math.min(rawWidth, 1120));
-  const height = Math.max(320, Math.min(Math.round(width * 0.62), 540));
+  const width = Math.max(320, Math.min(rawWidth, 1120));
+  const height = Math.max(240, Math.min(Math.round(width * 0.45), 340));
   return { width, height };
 }
 
@@ -128,7 +128,12 @@ export function ZoomMeetingPanel({
       if (sdkContainerRef.current) {
         const { width, height } = computeContainerSize(containerRef.current);
         sdkContainerRef.current.style.maxWidth = `${width}px`;
-        sdkContainerRef.current.style.minHeight = `${height + 64}px`;
+        if (
+          sdkContainerRef.current.style.minHeight &&
+          sdkContainerRef.current.style.minHeight !== '0px'
+        ) {
+          sdkContainerRef.current.style.minHeight = `${height + 112}px`;
+        }
       }
     });
     observer.observe(container);
@@ -154,6 +159,9 @@ export function ZoomMeetingPanel({
     };
 
     if (!active || !embeddedConfig) {
+      if (sdkContainerRef.current) {
+        sdkContainerRef.current.style.minHeight = '0px';
+      }
       cleanupSdk();
       return undefined;
     }
@@ -180,7 +188,7 @@ export function ZoomMeetingPanel({
         }
         const { width, height } = computeContainerSize(containerRef.current);
         rootElement.style.maxWidth = `${width}px`;
-        rootElement.style.minHeight = `${height + 64}px`;
+        rootElement.style.minHeight = `${height + 112}px`;
 
         const client = sdkModule.createClient();
         clientRef.current = client;
