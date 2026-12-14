@@ -185,10 +185,10 @@ def _merge_evidence(
         same_line = (
             max(merged_rect["top"], r["top"])
             < min(merged_rect["bottom"], r["bottom"]) + 0.015
-            and r["left"] - merged_rect["right"] <= 0.22
+            and r["left"] - merged_rect["right"] <= 0.35
         )
         next_line = (
-            0.0 <= r["top"] - merged_rect["bottom"] <= 0.025
+            0.0 <= r["top"] - merged_rect["bottom"] <= 0.035
             and max(merged_rect["left"], r["left"])
             < min(merged_rect["right"], r["right"]) + 0.08
         )
