@@ -37,6 +37,15 @@ const EMPTY_GROUPS: ExtractionGroups = {
   test_times: [],
 };
 
+const NON_RETRYABLE_ATTEMPT_ERRORS = new Set([
+  'INVALID_EXTRACTION',
+  'EXTRACTION_CONFIG',
+  'EXTRACTION_QUOTA',
+  'UNSUPPORTED_DOCUMENT',
+  'UNVERIFIED_SOURCE',
+  'EXTRACTION_NOT_ALLOWED',
+]);
+
 function isSameCitation(a: Citation | null, b: Citation): boolean {
   if (!a) {
     return false;
@@ -177,7 +186,8 @@ export function StructuredRecordPanel({
             if (latest.status !== 'failed') {
               const hasAttemptError =
                 latest.last_attempt?.status === 'failed' &&
-                latest.last_attempt.error_code === (err instanceof ApiClientError ? err.code : null);
+                latest.last_attempt.error_code ===
+                  (err instanceof ApiClientError ? err.code : null);
               if (!hasAttemptError) {
                 setRequestError(formatMedicalRecordError(err));
               }
@@ -301,17 +311,14 @@ export function StructuredRecordPanel({
             {requestError && <Alert variant="danger">{requestError}</Alert>}
             <Alert variant="danger">
               <strong>
-                Lỗi xử lý {state.source === 'gemini' ? 'Gemini AI' : 'Mock AI'} ({state.error.code}):
+                Lỗi xử lý {state.source === 'gemini' ? 'Gemini AI' : 'Mock AI'} ({state.error.code}
+                ):
               </strong>{' '}
               {formatFailedCode(state.error.code, state.source)}
             </Alert>
             {state.error.retryable && (
               <div>
-                <Button
-                  type="button"
-                  disabled={processing}
-                  onClick={() => void runProcess(true)}
-                >
+                <Button type="button" disabled={processing} onClick={() => void runProcess(true)}>
                   Thử xử lý lại
                 </Button>
               </div>
@@ -326,11 +333,7 @@ export function StructuredRecordPanel({
                 : 'Chưa chạy trích xuất Mock AI cho tài liệu này.'}
             </Alert>
             <div>
-              <Button
-                type="button"
-                disabled={processing}
-                onClick={() => void runProcess(true)}
-              >
+              <Button type="button" disabled={processing} onClick={() => void runProcess(true)}>
                 {state.source === 'gemini' ? 'Chạy trích xuất AI' : 'Chạy Mock AI'}
               </Button>
             </div>
@@ -381,15 +384,18 @@ export function StructuredRecordPanel({
                   state.last_attempt.source,
                 )}{' '}
                 Kết quả hợp lệ trước đó vẫn được giữ nguyên.{' '}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={processing}
-                  onClick={() => void runProcess(true)}
-                >
-                  Thử xử lý lại
-                </Button>
+                {(!state.last_attempt.error_code ||
+                  !NON_RETRYABLE_ATTEMPT_ERRORS.has(state.last_attempt.error_code)) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={processing}
+                    onClick={() => void runProcess(true)}
+                  >
+                    Thử xử lý lại
+                  </Button>
+                )}
               </Alert>
             )}
 

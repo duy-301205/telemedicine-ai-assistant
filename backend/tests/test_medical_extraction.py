@@ -840,3 +840,70 @@ def test_gemini_concurrent_busy_and_stale_digest(scenario, root, monkeypatch):
     monkeypatch.setenv("GEMINI_THINKING_LEVEL", "medium")
     monkeypatch.setattr(GeminiRealExtractionProvider, "extract", mutating_extract)
     expect(send("owner", "POST", ext_url), 409, "EXTRACTION_STALE")
+
+
+def test_gemini_real_provider_maps_unsupported_and_not_approved_from_pipeline(
+    scenario, root, monkeypatch
+):
+    from app.core.extraction_config import DocumentNotApproved
+    from app.modules.extraction.real_ai.pipeline import ExtractionPipeline
+
+    engine, _, send, _ = scenario
+
+    # 1. Image-dominated / empty-text PDF passes allowlist, then real ExtractionPipeline
+    # raises UnsupportedDocument -> 422 UNSUPPORTED_DOCUMENT through the router/service.
+    blank_pdf = pdf_bytes(1)
+    _, path1 = _create(send, "owner")
+    doc1 = expect(_upload(send, path1, blank_pdf), 201).json()
+    ext_url1 = f"{path1}/documents/{doc1['id']}/extraction"
+
+    primary_pdf = (_RUNTIME_FIXTURES / "synthetic_case_primary.pdf").read_bytes()
+    _, path2 = _create(send, "owner")
+    doc2 = expect(_upload(send, path2, primary_pdf), 201).json()
+    ext_url2 = f"{path2}/documents/{doc2['id']}/extraction"
+
+    manifest_path = root / "synthetic_manifest_rev001.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "documents": [
+                    {
+                        "sha256": hashlib.sha256(blank_pdf).hexdigest(),
+                        "synthetic_confirmed": True,
+                        "cloud_approved": True,
+                    },
+                    {
+                        "sha256": hashlib.sha256(primary_pdf).hexdigest(),
+                        "synthetic_confirmed": True,
+                        "cloud_approved": True,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("MEDICAL_RECORD_AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-fake-key-do-not-use")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "low")
+    monkeypatch.setenv("MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST", str(manifest_path))
+
+    expect(send("owner", "POST", ext_url1), 422, "UNSUPPORTED_DOCUMENT")
+
+    # 2. DocumentNotApproved raised inside pipeline.run (e.g. manifest revoked during
+    # _extract_prepared) maps to 403 EXTRACTION_NOT_ALLOWED without writing a failed row.
+    async def _raise_not_approved(self, *_args, **_kwargs):
+        raise DocumentNotApproved("manifest revoked mid-flight")
+
+    monkeypatch.setattr(ExtractionPipeline, "run", _raise_not_approved)
+    expect(send("owner", "POST", ext_url2), 403, "EXTRACTION_NOT_ALLOWED")
+
+    with engine.connect() as conn:
+        row = conn.execute(
+            select(MedicalExtraction).where(
+                MedicalExtraction.document_id == UUID(doc2["id"])
+            )
+        ).one_or_none()
+    assert row is None

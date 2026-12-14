@@ -143,5 +143,19 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
 
 ## Batch 6 · Kiểm duyệt và nghiệm thu
 
-- [ ] T018 Independent Reviewer rà diff backend/, frontend/, contract và bằng chứng G1–3 theo Constitution. Owner xử lý findings, chạy affected regression và reviewer kiểm lại. SC1, SC2, SC3.
+- [x] T018 Independent Reviewer rà diff backend/, frontend/, contract và bằng chứng G1–3 theo Constitution. Owner xử lý findings, chạy affected regression và reviewer kiểm lại. SC1, SC2, SC3.
 - [ ] T019 Codex và Antigravity chạy G4 theo .github/workflows/foundation.yml, đối chiếu SHA/tree, ghi tasks.md. Người dùng nghiệm thu Functional MVP. Tách SC4 và Zoom live 006, không tự merge.
+
+### Batch 6 · Independent Review (T018) · 14/12/2026
+
+- **Baseline:** `codex/update` @ `25c87bab65e1f14f6e59530fc2143a5809ff1375` (50 files changed since `acb5b4d`).
+- **Phạm vi rà soát:** AI Pipeline (`real_ai/*`, `extraction_config.py`, `run_extraction.py`), Database/Migration (`0009_real_medical_record_extraction.py`, `medical_record_models.py`), Backend Integration (`provider.py`, `service.py`, `router.py`, OpenAPI contract), Frontend Integration (`apiClient.ts`, `StructuredRecordPanel.tsx`, `PdfViewer.tsx`), Report/Consultation Regression (`reports/sources.py`), Security/Privacy (`.gitignore`, `.env.example`, allowlist, không lộ key/raw response), Testing Quality.
+- **Findings đã phát hiện và xử lý (Scoped Remediation qua Implementation Agent độc lập):**
+  - `F007-REV-001` (**High**): `GeminiRealExtractionProvider.extract` (`backend/app/modules/extraction/provider.py`) chỉ bắt `PipelineError` nên `UnsupportedDocument` và `DocumentNotApproved` thoát trực tiếp từ `ExtractionPipeline.run()` bị map nhầm thành `500 INVALID_EXTRACTION` (và ghi `failed` vào DB) thay vì `422 UNSUPPORTED_DOCUMENT` / `403 EXTRACTION_NOT_ALLOWED` (không ghi DB). Đã sửa trong `provider.py` và bổ sung test hồi quy trong `backend/tests/test_medical_extraction.py`.
+  - `F007-REV-002` (**High**): `npm run format:check` (Prettier, bắt buộc trong CI `frontend` job) FAIL trên 3 file tracked của Feature 007 (`frontend/e2e/medical-record.spec.ts`, `frontend/src/features/medical-record/citation.test.tsx`, `frontend/src/features/medical-record/StructuredRecordPanel.tsx`). Đã format bằng Prettier.
+  - `F007-REV-003` (**Low**): `StructuredRecordPanel.tsx` hiển thị nút `Thử xử lý lại` ở banner `last_attempt` ngay cả với mã lỗi không retryable (`EXTRACTION_CONFIG`, `EXTRACTION_QUOTA`, `INVALID_EXTRACTION`, `UNSUPPORTED_DOCUMENT`, `UNVERIFIED_SOURCE`, `EXTRACTION_NOT_ALLOWED`). Đã giới hạn nút retry và bổ sung unit test trong `citation.test.tsx`.
+- **Independent Re-verification:**
+  - Backend: `uv run --locked ruff check --no-cache .` → PASS; `uv run --locked ruff format --check .` → PASS (`164 files already formatted`); `uv run --locked pytest -q tests/test_medical_extraction.py tests/test_grounded_pipeline.py tests/test_medical_extraction_contract.py tests/test_report_sources.py --tb=short` (PostgreSQL 17.9 cô lập) → **65 passed, 1 warning**.
+  - Frontend: `npm run lint` → PASS; `npx prettier --check e2e/medical-record.spec.ts src/features/medical-record/citation.test.tsx src/features/medical-record/StructuredRecordPanel.tsx` → PASS; `npm run typecheck` → PASS; `npm run build` → PASS; `npx vitest run src/features/medical-record/citation.test.tsx` → **9/9 PASS** (toàn bộ Vitest trước remediation đạt 122/122).
+- **Trạng thái Expert Review:** Giữ nguyên `T006` và `T009` `[ ]` (DEFERRED/PENDING theo Project Owner Conditional Approval).
+- **Kết luận T018:** **GO** — Đủ điều kiện chuyển sang **T019 – Final Required CI**.

@@ -432,7 +432,9 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
 
     expect(await screen.findByText('Gemini AI · gemini-3.5-flash-lite')).toBeInTheDocument();
     expect(screen.getByText(/Kết quả trích xuất này đã cũ/)).toBeInTheDocument();
-    expect(screen.getByText(/Lần xử lý gần nhất thất bại \(EXTRACTION_TIMEOUT\)/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Lần xử lý gần nhất thất bại \(EXTRACTION_TIMEOUT\)/),
+    ).toBeInTheDocument();
     expect(screen.getByText('Ho khan kéo dài 5 ngày')).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Trang 2 — Xem nguồn' })[0]);
@@ -441,6 +443,56 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     fireEvent.click(screen.getByRole('button', { name: 'Trích xuất lại' }));
     await waitFor(() => expect(postCalled).toBe(true));
     expect(screen.queryByText(/Kết quả trích xuất này đã cũ/)).not.toBeInTheDocument();
+  });
+
+  it('hides retry button on preserved result when last_attempt error_code is non-retryable', async () => {
+    const nonRetryableResult = {
+      ...FIXTURE_EXTRACTION_SUCCESS,
+      source: 'gemini',
+      configured_source: 'gemini',
+      configuration_changed: false,
+      stale: false,
+      provenance: {
+        provider: 'gemini',
+        pipeline_key: 'a'.repeat(64),
+        model: 'gemini-3.5-flash-lite',
+        prompt_version: 'extraction_v3',
+      },
+      last_attempt: {
+        source: 'gemini',
+        status: 'failed',
+        error_code: 'EXTRACTION_CONFIG',
+        pipeline_key: 'b'.repeat(64),
+        model: 'gemini-3.5-flash-lite',
+        prompt_version: 'extraction_v3',
+        attempted_at: '2026-12-14T05:00:00Z',
+      },
+    };
+    const fetchFn = createAuthFetch((url) => {
+      if (
+        url ===
+        `/api/medical-record/cases/${FIXTURE_CASE_ID}/documents/${FIXTURE_DOC_ID}/extraction`
+      ) {
+        return jsonResponse(nonRetryableResult);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText(/Lần xử lý gần nhất thất bại \(EXTRACTION_CONFIG\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Ho khan kéo dài 5 ngày')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thử xử lý lại' })).not.toBeInTheDocument();
   });
 
   it('shows configuration_changed banner and does not treat 403 EXTRACTION_NOT_ALLOWED as case access loss', async () => {
@@ -495,7 +547,9 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     ).toBeInTheDocument();
     // Preserved Mock AI result remains visible and user stays on the case page.
     expect(screen.getByText('Ho khan kéo dài 5 ngày')).toBeInTheDocument();
-    expect(screen.queryByText('Không tìm thấy ca hoặc bạn không có quyền truy cập.')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Không tìm thấy ca hoặc bạn không có quyền truy cập.'),
+    ).not.toBeInTheDocument();
   });
 
   it('formats all Feature 007 extraction error codes in Vietnamese and guards invalid citation rect', async () => {

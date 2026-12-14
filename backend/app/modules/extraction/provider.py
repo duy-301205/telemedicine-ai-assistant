@@ -14,6 +14,7 @@ from app.core.extraction_config import (
 )
 from app.modules.documents.validation import ValidatedPdf
 from app.modules.extraction.real_ai.gemini_provider import PROMPT_VERSION
+from app.modules.extraction.real_ai.pdf_parser import UnsupportedDocument
 from app.modules.extraction.real_ai.pipeline import (
     PARSER_VERSION,
     PIPELINE_VERSION,
@@ -308,6 +309,10 @@ class GeminiRealExtractionProvider:
             grounded = asyncio.run(
                 self._pipeline.run(document.content, validated=validated)
             )
+        except UnsupportedDocument:
+            raise UnsupportedDocumentError("UNSUPPORTED_DOCUMENT") from None
+        except DocumentNotApproved as exc:
+            raise ExtractionNotAllowedError(str(exc)) from None
         except PipelineError as exc:
             if exc.code == "UNSUPPORTED_DOCUMENT":
                 raise UnsupportedDocumentError(exc.code) from None
