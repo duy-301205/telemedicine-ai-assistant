@@ -26,7 +26,7 @@ class ExtractionConfig:
     manifest: Path | None = None
     timeout_seconds: int = 30
     max_retries: int = 1
-    thinking_level: Literal["low", "medium", "high"] | None = None
+    thinking_level: Literal["minimal", "low", "medium", "high"] | None = None
 
 
 def load_extraction_config(env: Mapping[str, str] | None = None) -> ExtractionConfig:
@@ -52,7 +52,7 @@ def load_extraction_config(env: Mapping[str, str] | None = None) -> ExtractionCo
         re.fullmatch(r"[0-9]{1,6}", seconds) is None
         or int(seconds) < 1
         or retries not in {"0", "1"}
-        or thinking_level not in {"", "low", "medium", "high"}
+        or thinking_level not in {"", "minimal", "low", "medium", "high"}
     ):
         raise ExtractionConfigurationError(
             "Invalid Gemini timeout or retry configuration"

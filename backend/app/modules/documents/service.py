@@ -152,3 +152,16 @@ def read_content(auth: RequestAuthorization, case_id: UUID, document_id: UUID) -
     content = read_document_bytes(PrivateStorage.from_environment(), document)
     auth.record_successful_activity(Permission.ACCOUNT)
     return content
+
+
+def read_content_range(
+    auth: RequestAuthorization,
+    document: RowMapping,
+    start: int,
+    end: int,
+) -> bytes:
+    content = PrivateStorage.from_environment().read_range(
+        document["id"], document["size_bytes"], start, end
+    )
+    auth.record_successful_activity(Permission.ACCOUNT)
+    return content

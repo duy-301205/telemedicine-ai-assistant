@@ -302,6 +302,17 @@ def test_cross_case_admin_and_revoke_during_upload_commit(scenario, root):
 
     # Private storage: direct path or Range request never bypasses or leaks.
     assert send("owner", "GET", f"/{UUID(doc_a['id']).hex}.pdf").status_code == 404
-    full = expect(send("owner", "GET", url_a, headers={"Range": "bytes=0-10"}), 200)
+    partial = expect(send("owner", "GET", url_a, headers={"Range": "bytes=0-10"}), 206)
+    assert partial.content == content_a[:11]
+    assert partial.headers["Accept-Ranges"] == "bytes"
+    assert partial.headers["Content-Range"] == f"bytes 0-10/{len(content_a)}"
+    assert partial.headers["Content-Length"] == "11"
+    unsatisfiable = expect(
+        send("owner", "GET", url_a, headers={"Range": f"bytes={len(content_a)}-"}),
+        416,
+    )
+    assert unsatisfiable.headers["Content-Range"] == f"bytes */{len(content_a)}"
+    full = expect(send("owner", "GET", url_a), 200)
     assert full.content == content_a
+    assert full.headers["Accept-Ranges"] == "bytes"
     assert "Content-Range" not in full.headers

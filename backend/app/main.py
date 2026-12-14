@@ -17,6 +17,7 @@ from app.modules.authentication.router import router as auth_router
 from app.modules.cases.router import router as cases_router
 from app.modules.consultations.router import consultation_router, zoom_callback_router
 from app.modules.consultations.router import router as doctor_report_router
+from app.modules.documents.r2_storage import get_storage_provider
 from app.modules.documents.router import router as documents_router
 from app.modules.extraction.router import router as extraction_router
 from app.modules.readiness.router import router
@@ -52,7 +53,11 @@ async def lifespan(app: FastAPI):
     try:
         if app.state.auth_enabled:
             await run_in_threadpool(recover_startup, engine, lambda: datetime.now(UTC))
-        if app.state.auth_enabled and os.environ.get("X_RAY_STORAGE_ROOT"):
+        if (
+            app.state.auth_enabled
+            and get_storage_provider() == "local"
+            and os.environ.get("X_RAY_STORAGE_ROOT")
+        ):
             await run_in_threadpool(sweep_startup, engine)
         yield
     finally:
@@ -115,17 +120,30 @@ def validate_cli_worker_args(args: list[str]) -> None:
             raise AuthConfigurationError("AUTH_WORKERS: only one worker is supported")
 
 
+def _server_bind() -> tuple[str, int]:
+    host = os.environ.get("HOST", "127.0.0.1").strip() or "127.0.0.1"
+    raw_port = os.environ.get("PORT", "8000").strip()
+    try:
+        port = int(raw_port)
+    except ValueError:
+        raise ValueError(f"PORT: invalid port {raw_port!r}") from None
+    if not 1 <= port <= 65535:
+        raise ValueError(f"PORT: out of range {port}")
+    return host, port
+
+
 def main() -> None:
     """Supported production entrypoint: exactly one Uvicorn worker."""
     import uvicorn
 
     validate_cli_worker_args(sys.argv[1:])
+    host, port = _server_bind()
 
     config = uvicorn.Config(
         "app.main:app",
         access_log=False,
-        host="127.0.0.1",
-        port=8000,
+        host=host,
+        port=port,
         workers=1,
         proxy_headers=False,
         factory=False,
