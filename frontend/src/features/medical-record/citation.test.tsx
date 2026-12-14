@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../authentication/AuthContext';
 import type { TokenResponse, User } from '../authentication/apiClient';
 import { CaseDetailPage } from './CaseDetailPage';
+import { formatMedicalRecordError } from './apiClient';
+import { ApiClientError } from '../authentication/apiClient';
 import {
   FIXTURE_CASE_DETAIL_WITH_DOC,
   FIXTURE_CASE_ID,
@@ -365,5 +367,201 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     expect(screen.queryByTestId('pdf-citation-highlight')).not.toBeInTheDocument();
     expect(screen.queryByText('Mock AI')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('renders Gemini AI provenance, stale warning, preserved results on failed last_attempt, and citation highlight', async () => {
+    const geminiResult = {
+      ...FIXTURE_EXTRACTION_SUCCESS,
+      source: 'gemini',
+      configured_source: 'gemini',
+      configuration_changed: false,
+      stale: true,
+      provenance: {
+        provider: 'gemini',
+        pipeline_key: 'a'.repeat(64),
+        model: 'gemini-3.5-flash-lite',
+        prompt_version: 'extraction_v3',
+      },
+      last_attempt: {
+        source: 'gemini',
+        status: 'failed',
+        error_code: 'EXTRACTION_TIMEOUT',
+        pipeline_key: 'b'.repeat(64),
+        model: 'gemini-3.5-flash-lite',
+        prompt_version: 'extraction_v3',
+        attempted_at: '2026-12-14T05:00:00Z',
+      },
+    };
+    const refreshedSuccess = {
+      ...FIXTURE_EXTRACTION_SUCCESS,
+      source: 'gemini',
+      configured_source: 'gemini',
+      configuration_changed: false,
+      stale: false,
+      provenance: geminiResult.provenance,
+      last_attempt: {
+        ...geminiResult.last_attempt,
+        status: 'succeeded',
+        error_code: null,
+      },
+    };
+    let postCalled = false;
+    const fetchFn = createAuthFetch((url, init) => {
+      if (
+        url ===
+        `/api/medical-record/cases/${FIXTURE_CASE_ID}/documents/${FIXTURE_DOC_ID}/extraction`
+      ) {
+        if (init?.method === 'POST') {
+          postCalled = true;
+          return jsonResponse(refreshedSuccess);
+        }
+        return jsonResponse(geminiResult);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Gemini AI · gemini-3.5-flash-lite')).toBeInTheDocument();
+    expect(screen.getByText(/Kết quả trích xuất này đã cũ/)).toBeInTheDocument();
+    expect(screen.getByText(/Lần xử lý gần nhất thất bại \(EXTRACTION_TIMEOUT\)/)).toBeInTheDocument();
+    expect(screen.getByText('Ho khan kéo dài 5 ngày')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Trang 2 — Xem nguồn' })[0]);
+    expect(await screen.findByTestId('pdf-citation-highlight')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trích xuất lại' }));
+    await waitFor(() => expect(postCalled).toBe(true));
+    expect(screen.queryByText(/Kết quả trích xuất này đã cũ/)).not.toBeInTheDocument();
+  });
+
+  it('shows configuration_changed banner and does not treat 403 EXTRACTION_NOT_ALLOWED as case access loss', async () => {
+    const mockStoredWithGeminiConfigured = {
+      ...FIXTURE_EXTRACTION_SUCCESS,
+      source: 'mock',
+      configured_source: 'gemini',
+      configuration_changed: true,
+      stale: false,
+      provenance: {
+        provider: 'mock',
+        pipeline_key: null,
+        model: null,
+        prompt_version: null,
+      },
+    };
+    const fetchFn = createAuthFetch((url, init) => {
+      if (
+        url ===
+        `/api/medical-record/cases/${FIXTURE_CASE_ID}/documents/${FIXTURE_DOC_ID}/extraction`
+      ) {
+        if (init?.method === 'POST') {
+          return jsonResponse(
+            { code: 'EXTRACTION_NOT_ALLOWED', message: 'Not in synthetic allowlist' },
+            403,
+          );
+        }
+        return jsonResponse(mockStoredWithGeminiConfigured);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText(/Cấu hình trích xuất hiện tại \(Gemini AI\) khác với nguồn/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cập nhật theo cấu hình mới' }));
+
+    expect(
+      await screen.findByText(
+        'Tài liệu PDF này chưa nằm trong danh sách hồ sơ tổng hợp được phép gửi sang Gemini AI.',
+      ),
+    ).toBeInTheDocument();
+    // Preserved Mock AI result remains visible and user stays on the case page.
+    expect(screen.getByText('Ho khan kéo dài 5 ngày')).toBeInTheDocument();
+    expect(screen.queryByText('Không tìm thấy ca hoặc bạn không có quyền truy cập.')).not.toBeInTheDocument();
+  });
+
+  it('formats all Feature 007 extraction error codes in Vietnamese and guards invalid citation rect', async () => {
+    const codes = [
+      'EXTRACTION_NOT_ALLOWED',
+      'EXTRACTION_BUSY',
+      'EXTRACTION_STALE',
+      'UNSUPPORTED_DOCUMENT',
+      'EXTRACTION_TIMEOUT',
+      'EXTRACTION_CONFIG',
+      'EXTRACTION_QUOTA',
+      'UNVERIFIED_SOURCE',
+    ];
+    for (const code of codes) {
+      const msg = formatMedicalRecordError(
+        new ApiClientError({
+          message: 'raw internal error',
+          kind: 'http',
+          category: 'validation',
+          status: 400,
+          code,
+        }),
+      );
+      expect(msg).not.toContain('raw internal error');
+      expect(msg.length).toBeGreaterThan(10);
+    }
+
+    const badRectExtraction = {
+      ...FIXTURE_EXTRACTION_SUCCESS,
+      groups: {
+        ...FIXTURE_EXTRACTION_SUCCESS.groups,
+        symptoms: [
+          {
+            value: 'Ho khan 5 ngày',
+            citation: {
+              document_id: FIXTURE_DOC_ID,
+              page: 1,
+              rect: { left: 0.8, top: 0.2, right: 0.3, bottom: 0.4 },
+              source_text: 'Ho khan 5 ngày',
+            },
+          },
+        ],
+      },
+    };
+    const fetchFn = createAuthFetch((url) => {
+      if (
+        url ===
+        `/api/medical-record/cases/${FIXTURE_CASE_ID}/documents/${FIXTURE_DOC_ID}/extraction`
+      ) {
+        return jsonResponse(badRectExtraction);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const btns = await screen.findAllByRole('button', { name: 'Trang 1 — Xem nguồn' });
+    fireEvent.click(btns[0]);
+    expect(screen.queryByTestId('pdf-citation-highlight')).not.toBeInTheDocument();
   });
 });

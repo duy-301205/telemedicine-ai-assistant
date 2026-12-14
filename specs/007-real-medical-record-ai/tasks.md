@@ -129,8 +129,15 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
 
 ## Batch 5 · US3 Web · Antigravity sau T015
 
-- [ ] T016 [US3] Cập nhật frontend/src/features/medical-record/{apiClient.ts,StructuredRecordPanel.tsx} và test theo contract. Kiểm hiển thị provenance, stale và last_attempt theo contract, nguồn báo cáo tại frontend/src/features/reports/ReportWorkspace.tsx, dữ liệu cũ, lỗi và thu hồi quyền. FR06, FR08, NFR01.
+- [x] T016 [US3] Cập nhật frontend/src/features/medical-record/{apiClient.ts,StructuredRecordPanel.tsx} và test theo contract. Kiểm hiển thị provenance, stale và last_attempt theo contract, nguồn báo cáo tại frontend/src/features/reports/ReportWorkspace.tsx, dữ liệu cũ, lỗi và thu hồi quyền. FR06, FR08, NFR01.
 - [ ] T017 [US3] Kiểm frontend/src/features/medical-record/{PdfViewer.tsx,citation.test.tsx}, bổ sung frontend/e2e/medical-record.spec.ts. Chạy G3 gồm Web thật riêng với người dùng. FR04, FR08, SC3.
+
+### Batch 5 · Frontend Integration & Targeted Verification · 14/12/2026
+
+- **Baseline:** `codex/update` @ `8701acb3044122f0252365114ced5e4b52215d1f`.
+- **Static checks & Build:** `npx tsc -b --noEmit` → PASS; `npm run lint` → PASS; `npm run build` → PASS (`✓ built in 3.23s`).
+- **Targeted Vitest:** `npx vitest run src/features/medical-record/citation.test.tsx src/features/reports/workspace.test.tsx src/features/reports/api.test.ts` → **3 files, 22/22 tests PASS** (mocked API/PDF.js, 0 live Gemini requests).
+- **Playwright E2E (`T017`):** Đã bổ sung kịch bản Gemini mocked trong `frontend/e2e/medical-record.spec.ts` (đã qua `tsc -b --noEmit` và `eslint`), chưa chạy `npm run test:e2e` full-stack + Web thật G3 với người dùng (giữ `T017` `[ ]` đến khi chạy G3).
 
 ## Batch 6 · Kiểm duyệt và nghiệm thu
 
