@@ -1,0 +1,224 @@
+"""Standalone MT1 orchestration shared by the research CLI and future services."""
+
+import asyncio
+import hashlib
+import random
+from dataclasses import asdict, dataclass
+from time import monotonic
+from uuid import uuid4
+
+from app.core.extraction_config import ExtractionConfig
+from app.modules.documents.validation import ValidatedPdf
+
+from .document_schema import ParsedDocument
+from .extraction_schema import Group, Groups, RawExtractionResult
+from .gemini_provider import (
+    PROMPT_VERSION,
+    GeminiExtractionError,
+    GeminiExtractionProvider,
+)
+from .grounding import Citation, GroundingError, ground_evidence, normalize
+from .validation import SemanticValidationError, validate_item
+
+PIPELINE_VERSION = "mt1-v1"
+SCHEMA_VERSION = "d2-v1"
+PARSER_VERSION = "pdf-layout-v2"
+_RETRYABLE = {
+    "INVALID_EXTRACTION",
+    "UNVERIFIED_SOURCE",
+    "SEMANTIC_VALIDATION_FAILED",
+    "EXTRACTION_UNAVAILABLE",
+    "EXTRACTION_RATE_LIMIT",
+}
+
+
+class PipelineError(RuntimeError):
+    def __init__(self, code: str, request_count: int, elapsed_ms: int):
+        super().__init__(code)
+        self.code = code
+        self.request_count = request_count
+        self.elapsed_ms = elapsed_ms
+
+
+@dataclass(frozen=True, slots=True)
+class GroundedExtractionResult:
+    source: str
+    status: str
+    groups: dict
+    structured_output: dict
+    metadata: dict
+
+
+def _citation_json(citation: Citation, document_id: str) -> dict:
+    return {"document_id": document_id, **asdict(citation)}
+
+
+def _ground_group(
+    document: ParsedDocument, name: str, group: Group, document_id: str
+) -> dict:
+    items = {}
+    for item in group.items:
+        citations = tuple(
+            ground_evidence(document, evidence) for evidence in item.evidence
+        )
+        validate_item(name, item, citations, document)
+        value = normalize(item.value).casefold()
+        key = (
+            value.removeprefix("không "),
+            *(
+                normalize(v).casefold() if v else None
+                for v in (
+                    item.context.subject,
+                    item.context.time,
+                    item.context.dose,
+                )
+            ),
+        )
+        if key in items:
+            if items[key]["assertion"] != item.assertion:
+                raise SemanticValidationError(
+                    "Inconsistent assertions for the same item"
+                )
+            for citation in citations:
+                evidence = _citation_json(citation, document_id)
+                if evidence not in items[key]["evidence"]:
+                    items[key]["evidence"].append(evidence)
+            items[key]["single_citation_eligible"] = len(items[key]["evidence"]) == 1
+            continue
+        evidence = [
+            _citation_json(citation, document_id)
+            for citation in dict.fromkeys(citations)
+        ]
+        items[key] = {
+            "value": item.value,
+            "assertion": item.assertion,
+            "context": item.context.model_dump(),
+            "verified": True,
+            "source_matched": True,
+            "semantic_validation": "passed",
+            "single_citation_eligible": len(evidence) == 1,
+            "evidence": evidence,
+        }
+    return {"status": group.status, "items": list(items.values())}
+
+
+class ExtractionPipeline:
+    def __init__(self, config: ExtractionConfig):
+        self._provider = GeminiExtractionProvider(config)
+        self._config = config
+
+    async def run(
+        self, content: bytes, *, validated: ValidatedPdf | None = None
+    ) -> GroundedExtractionResult:
+        started = monotonic()
+        deadline = started + self._config.timeout_seconds
+        request_count = 0
+        token_usage = []
+        model_versions = []
+        document_id = str(uuid4())
+        accepted: dict[str, Group] = {}
+        rejected: set[str] = set()
+        wanted = tuple(Groups.model_fields)
+
+        def elapsed_ms() -> int:
+            return round((monotonic() - started) * 1000)
+
+        def count_request() -> None:
+            nonlocal request_count
+            if monotonic() >= deadline:
+                raise GeminiExtractionError("EXTRACTION_TIMEOUT")
+            request_count += 1
+
+        try:
+            async with asyncio.timeout(max(0, deadline - monotonic())):
+                document = await asyncio.to_thread(
+                    self._provider._prepare, content, validated
+                )
+                for attempt_index in range(1 + self._config.max_retries):
+                    repair = tuple(name for name in wanted if name not in accepted)
+                    repairing = bool(rejected)
+                    try:
+                        attempt = await self._provider._extract_prepared(
+                            content,
+                            document,
+                            timeout_seconds=deadline - monotonic(),
+                            repair_groups=repair if repairing else (),
+                            on_request=count_request,
+                        )
+                        token_usage.append(attempt.tokens)
+                        model_versions.append(attempt.model_version)
+                        failure = None
+                        for name in repair:
+                            group = getattr(attempt.result.groups, name)
+                            if name in rejected and group.status == "not_mentioned":
+                                # A repair may not turn a rejected sourced claim into missing data.
+                                failure = "UNVERIFIED_SOURCE"
+                                continue
+                            try:
+                                _ground_group(document, name, group, document_id)
+                            except GroundingError:
+                                rejected.add(name)
+                                failure = "UNVERIFIED_SOURCE"
+                            except SemanticValidationError:
+                                rejected.add(name)
+                                failure = "SEMANTIC_VALIDATION_FAILED"
+                            else:
+                                accepted[name] = group
+                        if failure:
+                            raise GeminiExtractionError(failure)
+                        groups = {
+                            name: _ground_group(
+                                document, name, accepted[name], document_id
+                            )
+                            for name in wanted
+                        }
+                        raw = RawExtractionResult(
+                            groups=Groups(**accepted)
+                        ).model_dump()
+                        if monotonic() >= deadline:
+                            raise GeminiExtractionError("EXTRACTION_TIMEOUT")
+                        return GroundedExtractionResult(
+                            "gemini",
+                            "succeeded",
+                            groups,
+                            raw,
+                            {
+                                "document_id": document_id,
+                                "document_sha256": hashlib.sha256(content).hexdigest(),
+                                "model": self._config.model,
+                                "thinking_level": self._config.thinking_level,
+                                "model_version": model_versions[-1],
+                                "attempt_model_versions": model_versions,
+                                "prompt_version": PROMPT_VERSION,
+                                "pipeline_version": PIPELINE_VERSION,
+                                "parser_version": PARSER_VERSION,
+                                "schema_version": SCHEMA_VERSION,
+                                "elapsed_ms": elapsed_ms(),
+                                "request_count": request_count,
+                                "token_usage_by_response": token_usage,
+                            },
+                        )
+                    except GeminiExtractionError as exc:
+                        if (
+                            attempt_index >= self._config.max_retries
+                            or exc.code not in _RETRYABLE
+                            or deadline - monotonic() < 1.0
+                        ):
+                            raise
+                        if exc.code in {
+                            "EXTRACTION_UNAVAILABLE",
+                            "EXTRACTION_RATE_LIMIT",
+                        }:
+                            delay = max(exc.retry_after, random.uniform(0.15, 0.30))
+                            if deadline - monotonic() < delay + 1.0:
+                                raise
+                            await asyncio.sleep(delay)
+                            if deadline - monotonic() < 1.0:
+                                raise
+        except TimeoutError:
+            raise PipelineError(
+                "EXTRACTION_TIMEOUT", request_count, elapsed_ms()
+            ) from None
+        except GeminiExtractionError as exc:
+            raise PipelineError(exc.code, request_count, elapsed_ms()) from None
+        raise AssertionError("Invalid retry configuration")

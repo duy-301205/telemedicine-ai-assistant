@@ -38,10 +38,29 @@ Trích xuất thật từ parse_pdf(pdf(history, medicines)) trong tests/test_re
 
 ## Batch 3 · US1 xác minh độc lập · Codex
 
-- [ ] T006 [US1] Viết test G1 grounding và real_ai/{grounding,validation}.py theo P1–2 và data-model.md D2 Grounded.groups, Citation.document_id, Citation.page, Citation.rect, Citation.source_text. Đối chiếu vùng mẫu, phủ định, trùng, mâu thuẫn và ca bị từ chối. Chuyên gia rà quy tắc trước G1. FR03, FR04.
-- [ ] T007 [US1] Điều phối real_ai/pipeline.py với clock và SDK giả theo P2, contracts/extraction.md. G1 pipeline kiểm deadline, retry gộp, merge, từ chối toàn phần, log và không fallback. FR02, FR03, FR04, NFR01, NFR02.
-- [ ] T008 [US1] Sau T002 và T007, thêm research/medical_record/scripts/run_extraction.py dùng cùng pipeline, test CLI không DB/Web, JSON và mã thoát theo contract. FR05.
+- [x] T006 [US1] Viết test G1 grounding và real_ai/{grounding,validation}.py theo P1–2 và data-model.md D2 Grounded.groups, Citation.document_id, Citation.page, Citation.rect, Citation.source_text. Đối chiếu vùng mẫu, phủ định, trùng, mâu thuẫn và ca bị từ chối. Chuyên gia rà quy tắc trước G1. FR03, FR04.
+- [x] T007 [US1] Điều phối real_ai/pipeline.py với clock và SDK giả theo P2, contracts/extraction.md. G1 pipeline kiểm deadline, retry gộp, merge, từ chối toàn phần, log và không fallback. FR02, FR03, FR04, NFR01, NFR02.
+- [x] T008 [US1] Sau T002 và T007, thêm research/medical_record/scripts/run_extraction.py dùng cùng pipeline, test CLI không DB/Web, JSON và mã thoát theo contract. FR05.
 - [ ] T009 [US1] Codex và người dùng chạy G1 smoke theo quickstart.md, ghi bằng chứng an toàn trong tasks.md. Chỉ qua Milestone A khi SC1 đủ bằng chứng thật.
+
+### Bằng chứng Batch 3 · 14/12/2026
+
+- Checkpoint Batch 2: `72a0847ea6f7d6ac3432bd0c1142a08db92ae079` trên codex/update. Chỉ gồm 10 tệp đã rà soát. Prerequisites và checklist 007 đạt. 006 vẫn mở T021–T024.
+- T006 · Grounding khớp exact rồi NFC và khoảng trắng, từ chối quote mơ hồ, kiểm span và tọa độ viewport. Bảo toàn từng citation. Nhóm có nhiều vùng được ghi cờ single_citation_eligible=false. Quy tắc ngữ nghĩa theo nguồn từ chối phủ định bị lược, thuốc thiếu bằng chứng đang dùng, liều khác hàng, nhầm tiền sử gia đình hoặc nhầm ngày xét nghiệm. Xác nhận chuyên gia còn chờ trước G1 live.
+- T007 · Parse một lần. Một request thông thường, tối đa một retry trong ngân sách monotonic. Retry nhóm hỏng giữ nhóm đã qua kiểm và kiểm lại toàn bộ. Từ chối kết quả toàn phần nếu còn lỗi, gồm cả trường hợp đổi nhận định lỗi sang not_mentioned. HTTP 429 chỉ đủ điều kiện retry nếu có ErrorInfo RATE_LIMIT_EXCEEDED và không kèm QuotaFailure. Tôn trọng Retry-After dạng delta-seconds và thời gian còn lại. Các định dạng Retry-After khác được xử lý bảo thủ.
+- T008 · CLI dùng pipeline chung. Kiểm module entry point bằng uv trên Windows, cấu hình PATH theo quickstart. JSON từ bài kiểm thử HTTP giả trên PDF hai trang chứa năm nhóm và citation. Canary gồm Không sốt (P1), hen (P2), Amlodipine 5 mg đang dùng (P2), Không dị ứng Penicillin (P2), Xét nghiệm 02/12 (P2). Một request giả, 172 ms ở lượt này. Không dùng số liệu này để đo Gemini.
+- Kiểm thử từ backend bằng Python .venv: `python -m pytest -p no:cacheprovider --basetemp <writable-temp> -q tests/test_grounded_pipeline.py tests/test_gemini_extraction.py tests/test_real_ai.py tests/test_private_pdf_storage.py tests/test_medical_extraction.py::test_runtime_fixtures_cover_all_groups_and_match_pdf_sources --tb=short`. **80/80 PASS**, gồm 26 ca Batch 3 và 54 ca hồi quy. Ruff lint/format, uv lock --check và uv pip check đạt. Một cảnh báo deprecation Starlette/AnyIO.
+- T009 · **BLOCKED**. Chưa có manifest đã cấu hình. Cuối phiên phát hiện HS001_Benh_an_gia_lap_MT1.pdf (SHA-256 4780e2288185f351b42b1e1e40ebe0bea09ca63073a6db3437bf24d31d3b57c7). Kiểm tra cục bộ báo Ambiguous columns or overlapping text tại trang 1 do khoảng cách ngang lớn ngoài bảng, vượt phạm vi parser một cột. Chưa gửi request inference thật. Chờ PDF tổng hợp, digest được duyệt trong manifest, rà soát quy tắc và ground truth để đối chiếu. Milestone A **PARTIAL**. T010 phụ thuộc T009.
+
+
+### Remediation T009 · 14/12/2026
+
+- HS001 được người dùng xác nhận là PDF tổng hợp và duyệt gửi Gemini. 64.950 byte, hai trang chữ, SHA-256 4780e2288185f351b42b1e1e40ebe0bea09ca63073a6db3437bf24d31d3b57c7. Manifest cục bộ có một hồ sơ được duyệt, PDF và đầu ra đã được git check-ignore xác nhận.
+- Parser pdf-layout-v2 tách mã hồ sơ và số trang ở lề đầu/cuối, nhận diện cặp nhãn–giá trị rõ ràng, giữ giới hạn bố cục nhiều cột và bảng không đường kẻ. HS001 tạo 38 block trang 1 và 33 block trang 2. 19 vùng nguồn ground truth khớp đoạn văn khi đọc lại tọa độ bằng PDFium. Đây là kiểm tra cục bộ, chưa đo citation Gemini.
+- Remediation cấu hình chấp nhận dấu chấm trong model ID và hỗ trợ tùy chọn GEMINI_THINKING_LEVEL cho model có tính năng này. Test request qua SDK xác minh tham số thực sự được gửi.
+- Từ backend chạy cùng bộ pytest Batch 3 với .venv và --basetemp trong workspace ghi được. 84/84 PASS. Ruff check và format check cho cấu hình, parser, provider, pipeline và test liên quan đều đạt. Một cảnh báo deprecation Starlette/AnyIO.
+- CLI dừng preflight với EXTRACTION_CONFIG trước khi sửa model ID, không gửi request. Lượt live 1 dùng gemini-3.8-flash, extraction_v2, timeout 30 giây, kết thúc EXTRACTION_TIMEOUT sau 29.578 ms. Lượt live 2 dùng cùng model và prompt với thinking low, timeout nghiên cứu 45 giây, kết thúc EXTRACTION_UNAVAILABLE sau 3.625 ms. Mỗi lượt thực hiện một request, không retry tự động. Cả hai không có JSON, token usage hoặc metadata model trả về.
+- Bằng chứng cục bộ nằm trong research/medical_record/experiments/HS001 gồm ground truth, kiểm tra tọa độ, hai log inference, log preflight, metadata và báo cáo đối chiếu. Cần một lượt live được duyệt thêm khi Gemini/transport ổn định, với đủ năm nhóm và nguồn để đánh giá. T009 chưa DONE, Milestone A PARTIAL, T010 vẫn chờ.
 
 ## Batch 4 · US2 tích hợp · Codex
 

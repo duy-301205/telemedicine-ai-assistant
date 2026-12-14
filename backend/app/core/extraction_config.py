@@ -26,6 +26,7 @@ class ExtractionConfig:
     manifest: Path | None = None
     timeout_seconds: int = 30
     max_retries: int = 1
+    thinking_level: Literal["low", "medium", "high"] | None = None
 
 
 def load_extraction_config(env: Mapping[str, str] | None = None) -> ExtractionConfig:
@@ -40,7 +41,8 @@ def load_extraction_config(env: Mapping[str, str] | None = None) -> ExtractionCo
     manifest = Path(env.get("MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST", ""))
     seconds = env.get("MEDICAL_RECORD_AI_TIMEOUT_SECONDS", "30")
     retries = env.get("MEDICAL_RECORD_AI_MAX_RETRIES", "1")
-    if not key or re.fullmatch(r"[A-Za-z0-9_-]+", model) is None:
+    thinking_level = env.get("GEMINI_THINKING_LEVEL", "").strip()
+    if not key or re.fullmatch(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*", model) is None:
         raise ExtractionConfigurationError("Gemini key and model are required")
     if not manifest.is_absolute():
         raise ExtractionConfigurationError(
@@ -50,12 +52,19 @@ def load_extraction_config(env: Mapping[str, str] | None = None) -> ExtractionCo
         re.fullmatch(r"[0-9]{1,6}", seconds) is None
         or int(seconds) < 1
         or retries not in {"0", "1"}
+        or thinking_level not in {"", "low", "medium", "high"}
     ):
         raise ExtractionConfigurationError(
             "Invalid Gemini timeout or retry configuration"
         )
     return ExtractionConfig(
-        "gemini", SecretStr(key), model, manifest, int(seconds), int(retries)
+        "gemini",
+        SecretStr(key),
+        model,
+        manifest,
+        int(seconds),
+        int(retries),
+        thinking_level or None,
     )
 
 

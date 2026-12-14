@@ -1,6 +1,8 @@
 import asyncio
 import json
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx2
@@ -20,7 +22,7 @@ from .document_schema import ParsedDocument
 from .extraction_schema import Groups, RawExtractionResult, parse_extraction_json
 from .pdf_parser import UnsupportedDocument, parse_pdf
 
-PROMPT_VERSION = "extraction_v1"
+PROMPT_VERSION = "extraction_v2"
 _PROMPT = Path(__file__).with_name("prompts") / f"{PROMPT_VERSION}.txt"
 
 # These SDK diagnostics can include request headers or document text.
@@ -31,9 +33,17 @@ for name in ("google_genai", "google.genai", "httpx2", "httpcore2"):
 
 
 class GeminiExtractionError(RuntimeError):
-    def __init__(self, code: str):
+    def __init__(self, code: str, retry_after: float = 0):
         self.code = code
+        self.retry_after = retry_after
         super().__init__(code)
+
+
+@dataclass(frozen=True, slots=True)
+class Attempt:
+    result: RawExtractionResult
+    model_version: str | None
+    tokens: dict[str, int] | None
 
 
 def _structured_text(document: ParsedDocument) -> str:
@@ -60,13 +70,44 @@ def _structured_text(document: ParsedDocument) -> str:
 
 def _api_code(error: errors.APIError) -> str:
     if error.code == 429:
-        # The HTTP status alone does not distinguish transient limits from exhausted quota.
+        payload = error.details
+        detail = payload.get("error", {}) if isinstance(payload, dict) else {}
+        entries = detail.get("details", []) if isinstance(detail, dict) else []
+        if isinstance(entries, list):
+            kinds = [entry for entry in entries if isinstance(entry, dict)]
+            if not any(
+                d.get("@type") == "type.googleapis.com/google.rpc.QuotaFailure"
+                for d in kinds
+            ) and any(
+                d.get("@type") == "type.googleapis.com/google.rpc.ErrorInfo"
+                and d.get("reason") == "RATE_LIMIT_EXCEEDED"
+                for d in kinds
+            ):
+                return "EXTRACTION_RATE_LIMIT"
         return "EXTRACTION_QUOTA"
     if error.code in (408, 504):
         return "EXTRACTION_TIMEOUT"
     if error.code in (400, 401, 403, 404):
         return "EXTRACTION_CONFIG"
-    return "EXTRACTION_UNAVAILABLE"
+    return (
+        "EXTRACTION_UNAVAILABLE"
+        if error.code in (500, 502, 503)
+        else "EXTRACTION_CONFIG"
+    )
+
+
+def _retry_after(error: errors.APIError) -> float:
+    # Honor delta-seconds. Unknown Retry-After formats conservatively disable retry.
+    header = (
+        error.response.headers.get("Retry-After")
+        if error.response is not None
+        else None
+    )
+    if header is None:
+        return 0
+    if header.isascii() and header.isdecimal() and len(header) <= 8:
+        return float(header)
+    return float("inf")
 
 
 class GeminiExtractionProvider:
@@ -84,6 +125,7 @@ class GeminiExtractionProvider:
         self._model = config.model
         self._manifest = config.manifest
         self._timeout = config.timeout_seconds
+        self._thinking_level = config.thinking_level
 
     def _prepare(
         self, content: bytes, validated: ValidatedPdf | None
@@ -103,13 +145,46 @@ class GeminiExtractionProvider:
             if timeout_seconds is None
             else min(self._timeout, timeout_seconds)
         )
+        try:
+            async with asyncio.timeout(timeout):
+                document = await asyncio.to_thread(self._prepare, content, validated)
+                attempt = await self._extract_prepared(
+                    content, document, timeout_seconds=timeout
+                )
+        except TimeoutError:
+            raise GeminiExtractionError("EXTRACTION_TIMEOUT") from None
+        for name in Groups.model_fields:
+            for item in getattr(attempt.result.groups, name).items:
+                if any(ref.block_id not in document.index for ref in item.evidence):
+                    raise GeminiExtractionError("UNVERIFIED_SOURCE")
+        return attempt.result
+
+    async def _extract_prepared(
+        self,
+        content: bytes,
+        document: ParsedDocument,
+        *,
+        timeout_seconds: float | None = None,
+        repair_groups: tuple[str, ...] = (),
+        on_request: Callable[[], None] | None = None,
+    ) -> Attempt:
+        timeout = (
+            self._timeout
+            if timeout_seconds is None
+            else min(self._timeout, timeout_seconds)
+        )
         if timeout <= 0:
             raise GeminiExtractionError("EXTRACTION_TIMEOUT")
         try:
             async with asyncio.timeout(timeout):
-                document = await asyncio.to_thread(self._prepare, content, validated)
                 request = _structured_text(document)
                 instruction = _PROMPT.read_text(encoding="utf-8")
+                if repair_groups:
+                    groups = ", ".join(repair_groups)
+                    instruction += (
+                        f"\nKiểm tra lại bằng chứng và ngữ nghĩa của các nhóm: {groups}."
+                        " Điền các nhóm còn lại bằng not_mentioned và items rỗng."
+                    )
                 await asyncio.to_thread(
                     require_synthetic_approval, content, self._manifest
                 )
@@ -124,6 +199,8 @@ class GeminiExtractionProvider:
                         async_client_args={"trust_env": False},
                     ),
                 ).aio as client:
+                    if on_request is not None:
+                        on_request()
                     response = await client.models.generate_content(
                         model=self._model,
                         contents=request,
@@ -132,12 +209,19 @@ class GeminiExtractionProvider:
                             response_mime_type="application/json",
                             response_json_schema=RawExtractionResult.model_json_schema(),
                             candidate_count=1,
+                            thinking_config=(
+                                types.ThinkingConfig(
+                                    thinking_level=self._thinking_level.upper()
+                                )
+                                if self._thinking_level
+                                else None
+                            ),
                         ),
                     )
         except (TimeoutError, httpx2.TimeoutException):
             raise GeminiExtractionError("EXTRACTION_TIMEOUT") from None
         except errors.APIError as exc:
-            raise GeminiExtractionError(_api_code(exc)) from None
+            raise GeminiExtractionError(_api_code(exc), _retry_after(exc)) from None
         except httpx2.TransportError:
             raise GeminiExtractionError("EXTRACTION_UNAVAILABLE") from None
         except (DocumentNotApproved, UnsupportedDocument):
@@ -158,11 +242,17 @@ class GeminiExtractionProvider:
             result = parse_extraction_json(response.text)
         except (ValueError, RecursionError, ValidationError):
             raise GeminiExtractionError("INVALID_EXTRACTION") from None
-        for group_name in Groups.model_fields:
-            for item in getattr(result.groups, group_name).items:
-                if any(
-                    evidence.block_id not in document.index
-                    for evidence in item.evidence
-                ):
-                    raise GeminiExtractionError("UNVERIFIED_SOURCE")
-        return result
+        usage = response.usage_metadata
+        tokens = None
+        if usage is not None:
+            tokens = {
+                key: value
+                for key, value in (
+                    ("input", usage.prompt_token_count),
+                    ("output", usage.candidates_token_count),
+                    ("thinking", usage.thoughts_token_count),
+                    ("total", usage.total_token_count),
+                )
+                if value is not None
+            } or None
+        return Attempt(result, response.model_version, tokens)

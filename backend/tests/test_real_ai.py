@@ -258,3 +258,48 @@ def test_parser_mock_compatibility():
             )
         )
         assert (result.source, result.outcome) == ("mock", expected)
+
+
+def test_parser_running_markers_and_form_fields_with_exact_source():
+    def form(canvas):
+        canvas.drawString(30, 476, "HỒ SƠ NGHIÊN CỨU")
+        canvas.drawString(330, 476, "TEST42")
+        canvas.drawString(30, 400, "Mã hồ sơ: A1")
+        canvas.drawString(238, 400, "Ngày nhận: 12/12")
+        canvas.drawString(30, 365, "Khoa:")
+        canvas.drawString(230, 365, "Nội tổng hợp")
+        canvas.drawString(30, 22, "Mẫu nghiên cứu")
+        canvas.drawString(320, 22, "Trang 1/2")
+
+    doc = parse_pdf(pdf(form, medicines))
+    assert [b.normalized for b in doc.pages[0].blocks] == [
+        "HỒ SƠ NGHIÊN CỨU",
+        "TEST42",
+        "Mã hồ sơ: A1",
+        "Ngày nhận: 12/12",
+        "Khoa: Nội tổng hợp",
+        "Mẫu nghiên cứu",
+        "Trang 1/2",
+    ]
+    label = doc.index["P1-B005"]
+    assert label.text == "Khoa:Nội tổng hợp"
+    assert label.source_spans(5, 6) == ()
+    assert label.spans[4].rect.right < label.spans[5].rect.left
+    assert doc.index["P2-B004"].table == doc.index["P2-B006"].table
+    assert doc.index["P2-B004"].row == doc.index["P2-B006"].row
+
+
+def test_parser_independent_columns_and_borderless_grid_stay_unsupported():
+    def columns(canvas):
+        for y in (450, 430, 410):
+            canvas.drawString(30, y, "Đoạn bên trái")
+            canvas.drawString(245, y, "Đoạn bên phải")
+
+    def unruled(canvas):
+        for y, values in ((450, ("Tên thuốc", "Liều")), (425, ("Amlodipine", "5 mg"))):
+            for x, text in zip((30, 245), values, strict=True):
+                canvas.drawString(x, y, text)
+
+    for draw in (columns, unruled):
+        with pytest.raises(UnsupportedDocument, match="Ambiguous columns"):
+            parse_pdf(pdf(draw))
