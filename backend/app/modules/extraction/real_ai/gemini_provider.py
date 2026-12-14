@@ -22,7 +22,7 @@ from .document_schema import ParsedDocument
 from .extraction_schema import Groups, RawExtractionResult, parse_extraction_json
 from .pdf_parser import UnsupportedDocument, parse_pdf
 
-PROMPT_VERSION = "extraction_v2"
+PROMPT_VERSION = "extraction_v3"
 _PROMPT = Path(__file__).with_name("prompts") / f"{PROMPT_VERSION}.txt"
 
 # These SDK diagnostics can include request headers or document text.
@@ -33,9 +33,18 @@ for name in ("google_genai", "google.genai", "httpx2", "httpcore2"):
 
 
 class GeminiExtractionError(RuntimeError):
-    def __init__(self, code: str, retry_after: float = 0):
+    def __init__(
+        self,
+        code: str,
+        retry_after: float = 0,
+        *,
+        http_status: int | None = None,
+        exception_type: str | None = None,
+    ):
         self.code = code
         self.retry_after = retry_after
+        self.http_status = http_status
+        self.exception_type = exception_type
         super().__init__(code)
 
 
@@ -167,6 +176,7 @@ class GeminiExtractionProvider:
         timeout_seconds: float | None = None,
         repair_groups: tuple[str, ...] = (),
         on_request: Callable[[], None] | None = None,
+        on_response: Callable[[dict], None] | None = None,
     ) -> Attempt:
         timeout = (
             self._timeout
@@ -218,12 +228,21 @@ class GeminiExtractionProvider:
                             ),
                         ),
                     )
-        except (TimeoutError, httpx2.TimeoutException):
-            raise GeminiExtractionError("EXTRACTION_TIMEOUT") from None
+        except (TimeoutError, httpx2.TimeoutException) as exc:
+            raise GeminiExtractionError(
+                "EXTRACTION_TIMEOUT", exception_type=type(exc).__name__
+            ) from None
         except errors.APIError as exc:
-            raise GeminiExtractionError(_api_code(exc), _retry_after(exc)) from None
-        except httpx2.TransportError:
-            raise GeminiExtractionError("EXTRACTION_UNAVAILABLE") from None
+            raise GeminiExtractionError(
+                _api_code(exc),
+                _retry_after(exc),
+                http_status=exc.code,
+                exception_type=type(exc).__name__,
+            ) from None
+        except httpx2.TransportError as exc:
+            raise GeminiExtractionError(
+                "EXTRACTION_UNAVAILABLE", exception_type=type(exc).__name__
+            ) from None
         except (DocumentNotApproved, UnsupportedDocument):
             raise
         except OSError:
@@ -231,17 +250,6 @@ class GeminiExtractionProvider:
         except ValueError:
             raise GeminiExtractionError("INVALID_EXTRACTION") from None
 
-        candidates = response.candidates or []
-        if (
-            len(candidates) != 1
-            or candidates[0].finish_reason != types.FinishReason.STOP
-            or not response.text
-        ):
-            raise GeminiExtractionError("INVALID_EXTRACTION")
-        try:
-            result = parse_extraction_json(response.text)
-        except (ValueError, RecursionError, ValidationError):
-            raise GeminiExtractionError("INVALID_EXTRACTION") from None
         usage = response.usage_metadata
         tokens = None
         if usage is not None:
@@ -255,4 +263,44 @@ class GeminiExtractionProvider:
                 )
                 if value is not None
             } or None
+        candidates = response.candidates or []
+        text = response.text
+        if (
+            len(candidates) != 1
+            or candidates[0].finish_reason != types.FinishReason.STOP
+            or not text
+        ):
+            if on_response is not None:
+                on_response(
+                    {
+                        "raw_text": text,
+                        "schema": "not_checked",
+                        "model_version": response.model_version,
+                        "tokens": tokens,
+                    }
+                )
+            raise GeminiExtractionError("INVALID_EXTRACTION")
+        try:
+            result = parse_extraction_json(text)
+        except (ValueError, RecursionError, ValidationError):
+            if on_response is not None:
+                on_response(
+                    {
+                        "raw_text": text,
+                        "schema": "rejected",
+                        "model_version": response.model_version,
+                        "tokens": tokens,
+                    }
+                )
+            raise GeminiExtractionError("INVALID_EXTRACTION") from None
+        if on_response is not None:
+            on_response(
+                {
+                    "raw_text": text,
+                    "schema": "accepted",
+                    "parsed": result.model_dump(),
+                    "model_version": response.model_version,
+                    "tokens": tokens,
+                }
+            )
         return Attempt(result, response.model_version, tokens)

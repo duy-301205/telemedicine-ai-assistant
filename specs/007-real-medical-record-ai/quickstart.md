@@ -14,7 +14,7 @@ Python 3.12 và uv tại backend, sau T001 chạy uv sync --locked. Sau từng t
 
 Smoke riêng ngoài CI. Chỉ sau khi duyệt mẫu, điều khoản, quota và cấu hình P2 trong môi trường local. Từ root dùng PowerShell, PYTHONPATH chỉ áp dụng cho tiến trình chạy và được khôi phục, không sửa sys.path trong script.
 
-Nạp GEMINI_API_KEY từ môi trường được quản lý, đặt GEMINI_MODEL theo model đã xác minh và đặt MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST thành đường dẫn tuyệt đối tới manifest mẫu đã duyệt. CLI chỉ dùng cấu hình server từ môi trường. JSON xuất vào experiments đã được Git bỏ qua và CLI từ chối ghi đè tệp tồn tại.
+Nạp GEMINI_API_KEY từ môi trường được quản lý hoặc dùng `uv run --env-file .env.local` trong ví dụ dưới đây khi có tệp cấu hình cục bộ. Backend settings và CLI đọc biến môi trường tiến trình, không tự nạp .env.local. Biến đã có trong PowerShell ưu tiên hơn tệp do uv nạp. Đặt GEMINI_MODEL theo model đã xác minh và đặt MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST thành đường dẫn tuyệt đối tới manifest đã duyệt. JSON xuất vào experiments đã được Git bỏ qua và CLI từ chối ghi đè tệp tồn tại.
 
 ~~~powershell
 $oldPath = $env:PYTHONPATH
@@ -33,6 +33,8 @@ try {
 ~~~
 
 Đặt retries=0 khi smoke, tối đa ba request cho full, missing và negated. Kiểm JSON theo contract và từng nguồn với ground truth, báo sai khác, phiên bản, số lượt, token và thời gian đã khử nội dung. Không có key hoặc thiếu bằng chứng AI thật thì G1 còn BLOCKED. Không dùng kết quả mock thay phép đo.
+
+Để chẩn đoán mẫu tổng hợp đã duyệt, bổ sung `--diagnostics-out research/medical_record/experiments/run.diagnostics.json` vào lệnh CLI. Tệp lưu phản hồi và kết quả kiểm tra theo trạng thái accepted hoặc rejected. CLI chỉ tạo JSON tại `--out` khi toàn bộ validation đạt. Để kiểm tra lại một phản hồi hoàn chỉnh, dùng `--replay-from` trỏ tới tệp chẩn đoán live với cùng PDF, model và phiên bản prompt. Replay chạy lại schema, grounding và semantic validation với 0 request. Đo thời gian replay riêng, token trong metadata replay thuộc phản hồi live gốc.
 
 ## G2 · Backend Completion Gate
 

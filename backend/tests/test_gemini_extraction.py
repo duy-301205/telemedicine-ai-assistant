@@ -291,6 +291,8 @@ def test_gemini_http_errors_once_and_redacted(setup, caplog, status, code):
         asyncio.run(provider.extract(data))
     assert len(requests) == 1
     assert caught.value.__suppress_context__
+    assert caught.value.http_status == status
+    assert caught.value.exception_type in {"ClientError", "ServerError"}
     assert "secret clinical" not in caplog.text
     assert "fake-test-key" not in caplog.text
 
@@ -302,9 +304,11 @@ def test_gemini_timeout(setup):
         raise httpx2.ReadTimeout("private transport diagnostics")
 
     state["transport_failure"] = slow
-    with pytest.raises(GeminiExtractionError, match="EXTRACTION_TIMEOUT"):
+    with pytest.raises(GeminiExtractionError, match="EXTRACTION_TIMEOUT") as caught:
         asyncio.run(provider.extract(data))
     assert len(requests) == 1
+    assert caught.value.http_status is None
+    assert caught.value.exception_type == "ReadTimeout"
 
 
 def test_gemini_respects_remaining_deadline(setup):

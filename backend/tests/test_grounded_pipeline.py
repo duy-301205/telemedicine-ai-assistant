@@ -217,6 +217,7 @@ def test_pipeline_never_retries_permanent_or_timeout_errors(run_pipeline, status
     with pytest.raises(PipelineError) as err:
         asyncio.run(pipeline.run(content))
     assert err.value.request_count == len(requests) == 1
+    assert err.value.http_status == status
 
 
 @pytest.mark.parametrize(
@@ -326,3 +327,139 @@ def test_cli_json_and_allowlist(run_pipeline, monkeypatch, tmp_path, capsys):
     streams = capsys.readouterr()
     assert "EXTRACTION_NOT_ALLOWED" in streams.err
     assert "fake-test-key" not in streams.out + streams.err
+
+
+def test_cli_opt_in_diagnostics_and_replay(run_pipeline, monkeypatch, tmp_path, capsys):
+    _, content, _, requests, state, config = run_pipeline
+    path = (
+        Path(__file__).parents[2] / "research/medical_record/scripts/run_extraction.py"
+    )
+    spec = importlib.util.spec_from_file_location("mt1_diagnostics_cli", path)
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    experiments = tmp_path / "experiments"
+    monkeypatch.setattr(cli, "_EXPERIMENTS", experiments)
+    monkeypatch.setattr(
+        cli, "load_extraction_config", lambda: replace(config, max_retries=0)
+    )
+    value = output()
+    value["groups"]["symptoms"]["items"][0]["assertion"] = "present"
+    _set_output(state, value)
+    pdf_path = tmp_path / "synthetic.pdf"
+    pdf_path.write_bytes(content)
+    out = tmp_path / "result.json"
+    diag = experiments / "diagnostics.json"
+    args = ["--pdf", str(pdf_path), "--out", str(out)]
+    assert cli.main(args) == 4
+    assert not experiments.exists() and not out.exists()
+    assert cli.main([*args, "--diagnostics-out", str(tmp_path / "outside.json")]) == 2
+    assert len(requests) == 1
+    assert cli.main([*args, "--diagnostics-out", str(diag)]) == 4
+    artifact = json.loads(diag.read_text(encoding="utf-8"))
+    assert artifact["status"] == "rejected" and not out.exists()
+    assert len(requests) == 2
+    response = artifact["events"][0]
+    assert json.loads(response["raw_text"]) == value
+    assert response["schema"] == "accepted" and response["parsed"] == value
+    assert response["tokens"] == {"input": 12}
+    failure = next(e for e in artifact["events"] if e.get("semantic") == "rejected")
+    assert failure["rule_id"] == "POLARITY_MISMATCH" and failure["group"] == "symptoms"
+    assert failure["grounding"] == "passed" and failure["resolved_evidence"]
+    replay = experiments / "replay.json"
+    assert (
+        cli.main([*args, "--diagnostics-out", str(replay), "--replay-from", str(diag)])
+        == 4
+    )
+    assert json.loads(replay.read_text(encoding="utf-8"))["request_count"] == 0
+    assert not out.exists() and len(requests) == 2
+    stdout, stderr = capsys.readouterr()
+    assert "Không sốt" not in stdout + stderr and "fake-test-key" not in stdout + stderr
+    config.manifest.unlink()
+    assert cli.main([*args, "--replay-from", str(diag)]) == 3
+    assert len(requests) == 2
+
+
+@pytest.mark.parametrize("row_gap,accepted", [(15, True), (65, False)])
+def test_semantic_context_crosses_only_adjacent_wrapped_lines(row_gap, accepted):
+    from app.modules.extraction.real_ai.extraction_schema import Group
+    from app.modules.extraction.real_ai.pipeline import _ground_group
+    from app.modules.extraction.real_ai.validation import SemanticValidationError
+
+    def draw(c):
+        c.drawString(40, 450, "Người bệnh chóng mặt từ")
+        c.drawString(40, 450 - row_gap, "ngày 01/12/2026")
+
+    item = _item(
+        "chóng mặt", "P1-B001", "Người bệnh chóng mặt từ", time="từ ngày 01/12/2026"
+    )
+    item["evidence"].append({"block_id": "P1-B002", "quote": "ngày 01/12/2026"})
+    doc = parse_pdf(pdf(draw))
+    group = Group.model_validate({"status": "documented", "items": [item]})
+    if accepted:
+        result = _ground_group(doc, "symptoms", group, "local")
+        assert len(result["items"][0]["evidence"]) == 2
+    else:
+        with pytest.raises(SemanticValidationError) as err:
+            _ground_group(doc, "symptoms", group, "local")
+        assert err.value.rule_id == "CONTEXT_NOT_SUPPORTED"
+
+
+def test_diagnostic_schema_failure_without_sdk_usage(run_pipeline):
+    _, content, _, requests, state, config = run_pipeline
+    state["body"] = response("{")
+    events = []
+    with pytest.raises(PipelineError, match="INVALID_EXTRACTION"):
+        asyncio.run(
+            ExtractionPipeline(replace(config, max_retries=0)).run(
+                content, diagnostics=events
+            )
+        )
+    assert len(requests) == 1
+    (event,) = events
+    assert event["schema"] == "rejected" and event["raw_text"] == "{"
+    assert event["tokens"] is None
+
+
+@pytest.mark.parametrize("row_gap,accepted", [(15, True), (65, False)])
+def test_semantic_negation_crosses_only_adjacent_wrapped_lines(row_gap, accepted):
+    from app.modules.extraction.real_ai.extraction_schema import Group
+    from app.modules.extraction.real_ai.pipeline import _ground_group
+    from app.modules.extraction.real_ai.validation import SemanticValidationError
+
+    def draw(c):
+        c.drawString(40, 450, "Người bệnh không ghi")
+        c.drawString(40, 450 - row_gap, "nhận dị ứng hải sản.")
+
+    item = _item("dị ứng hải sản", "P1-B001", "Người bệnh không ghi", "negated")
+    item["evidence"].append({"block_id": "P1-B002", "quote": "nhận dị ứng hải sản."})
+    doc = parse_pdf(pdf(draw))
+    group = Group.model_validate({"status": "documented", "items": [item]})
+    if accepted:
+        result = _ground_group(doc, "allergies", group, "local")
+        assert len(result["items"][0]["evidence"]) == 2
+    else:
+        with pytest.raises(SemanticValidationError) as err:
+            _ground_group(doc, "allergies", group, "local")
+        assert err.value.rule_id == "POLARITY_MISMATCH"
+
+
+def test_duplicate_assertions_record_conflicting_item():
+    from app.modules.extraction.real_ai.extraction_schema import Group
+    from app.modules.extraction.real_ai.pipeline import _ground_group
+    from app.modules.extraction.real_ai.validation import SemanticValidationError
+
+    def draw(c):
+        c.drawString(40, 450, "Có sốt.")
+        c.drawString(40, 420, "Không sốt.")
+
+    items = [
+        _item("sốt", "P1-B001", "Có sốt."),
+        _item("sốt", "P1-B002", "Không sốt.", "negated"),
+    ]
+    group = Group.model_validate({"status": "documented", "items": items})
+    events = []
+    with pytest.raises(SemanticValidationError):
+        _ground_group(parse_pdf(pdf(draw)), "symptoms", group, "local", events)
+    (event,) = events
+    assert event["rule_id"] == "DUPLICATE_ASSERTION_CONFLICT"
+    assert event["item_index"] == 1

@@ -8,7 +8,9 @@ from .grounding import Citation, normalize
 
 
 class SemanticValidationError(ValueError):
-    pass
+    def __init__(self, rule_id: str, reason: str):
+        self.rule_id = rule_id
+        super().__init__(reason)
 
 
 _NEGATION = re.compile(r"\b(?:không|chưa|phủ nhận)\b")
@@ -35,6 +37,43 @@ def _clauses(text: str) -> list[str]:
     return re.split(r"[;\n]|(?<!\d),(?!\d)|[.!?](?!\d)|\bnhưng\b", text)
 
 
+def _context_sources(
+    citations: tuple[Citation, ...],
+    document: ParsedDocument,
+    *,
+    full_blocks: bool = False,
+) -> list[str]:
+    """Join only cited spans that actually meet at a paragraph's wrapped line break."""
+    sources: list[str] = []
+    previous = None
+    for citation in citations:
+        block = document.index[citation.block_id]
+        text = _text(block.text if full_blocks else citation.source_text)
+        if previous is not None:
+            prior, prior_block = previous
+            page = document.pages[citation.page - 1]
+            if (
+                prior.page == citation.page
+                and prior_block.paragraph is not None
+                and prior_block.paragraph == block.paragraph
+                and prior_block.kind == block.kind == "line"
+                and not prior_block.text[prior.end :].strip()
+                and not block.text[: citation.start].strip()
+                and not prior.source_text.rstrip().endswith((".", "!", "?", ";"))
+                and any(
+                    left.id == prior_block.id and right.id == block.id
+                    for left, right in zip(page.blocks, page.blocks[1:])
+                )
+            ):
+                sources[-1] += " " + text
+            else:
+                sources.append(text)
+        else:
+            sources.append(text)
+        previous = citation, block
+    return sources
+
+
 def validate_item(
     group: str,
     item: Item,
@@ -42,6 +81,7 @@ def validate_item(
     document: ParsedDocument,
 ) -> None:
     sources = [_text(c.source_text) for c in citations]
+    context_sources = _context_sources(citations, document)
     value = _text(item.value)
     # A model may add or omit the leading negation in its value. Verify it from the source clause.
     target = (
@@ -49,13 +89,15 @@ def validate_item(
     )
     quoted_clauses = [
         clause
-        for src in sources
+        for src in context_sources
         for clause in _clauses(src)
         if target and _contains(target, clause)
     ]
     if not quoted_clauses:
-        raise SemanticValidationError("Value not supported by evidence")
-    context_lines = [_text(document.index[c.block_id].text) for c in citations]
+        raise SemanticValidationError(
+            "VALUE_NOT_SUPPORTED", "Value not supported by evidence"
+        )
+    context_lines = _context_sources(citations, document, full_blocks=True)
     headings = [
         _text(document.index[block.heading_id].text)
         for citation in citations
@@ -69,9 +111,11 @@ def validate_item(
     ]
     for context in (item.context.subject, item.context.time, item.context.dose):
         if context is not None and not any(
-            _contains(_text(context), s) for s in sources
+            _contains(_text(context), s) for s in context_sources
         ):
-            raise SemanticValidationError("Context not supported by evidence")
+            raise SemanticValidationError(
+                "CONTEXT_NOT_SUPPORTED", "Context not supported by evidence"
+            )
 
     if group in {"symptoms", "allergies"}:
         # Check the preceding clause so a later negated finding does not negate this item.
@@ -81,15 +125,20 @@ def validate_item(
         }
         if item.assertion == "conflicting":
             if len(polarity) != 2 or len(quoted_polarity) != 2:
-                raise SemanticValidationError("Conflict requires opposing evidence")
+                raise SemanticValidationError(
+                    "CONFLICT_EVIDENCE_REQUIRED", "Conflict requires opposing evidence"
+                )
         elif item.assertion in {"present", "negated"} and (
             polarity != {item.assertion == "negated"}
             or quoted_polarity != {item.assertion == "negated"}
         ):
-            raise SemanticValidationError("Evidence polarity contradicts assertion")
+            raise SemanticValidationError(
+                "POLARITY_MISMATCH", "Evidence polarity contradicts assertion"
+            )
         elif len(polarity) == 2:
             raise SemanticValidationError(
-                "Opposing evidence requires conflicting status"
+                "CONFLICT_ASSERTION_REQUIRED",
+                "Opposing evidence requires conflicting status",
             )
     if group == "medications":
         cited_rows = set()
@@ -104,17 +153,23 @@ def validate_item(
                     if cell.table == block.table and cell.row == block.row
                 )
         if len(cited_rows) > 1:
-            raise SemanticValidationError("Medication context spans unrelated rows")
+            raise SemanticValidationError(
+                "MEDICATION_ROW_MISMATCH", "Medication context spans unrelated rows"
+            )
         if any(_INACTIVE.search(s) for s in context_lines) or not any(
             _ACTIVE.search(s) for s in sources
         ):
-            raise SemanticValidationError("Medication not documented as current")
+            raise SemanticValidationError(
+                "MEDICATION_NOT_CURRENT", "Medication not documented as current"
+            )
     if group == "medical_history" and any(
         _FAMILY.search(s) for s in context_lines + headings
     ):
         subject = _text(item.context.subject or "")
         if subject == "" or _PATIENT.search(subject) or not _FAMILY.search(subject):
-            raise SemanticValidationError("Family history lacks family subject")
+            raise SemanticValidationError(
+                "FAMILY_SUBJECT_REQUIRED", "Family history lacks family subject"
+            )
     if group == "test_times":
         time = _text(item.context.time or item.value)
         clauses = [
@@ -124,4 +179,6 @@ def validate_item(
         if not _TIME_VALUE.search(time) or not any(
             _TEST.search(c) and not _OTHER_DATE.search(c) for c in clauses
         ):
-            raise SemanticValidationError("Time not attributable to a test")
+            raise SemanticValidationError(
+                "TEST_TIME_NOT_SUPPORTED", "Time not attributable to a test"
+            )

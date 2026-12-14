@@ -38,7 +38,7 @@ Trích xuất thật từ parse_pdf(pdf(history, medicines)) trong tests/test_re
 
 ## Batch 3 · US1 xác minh độc lập · Codex
 
-- [x] T006 [US1] Viết test G1 grounding và real_ai/{grounding,validation}.py theo P1–2 và data-model.md D2 Grounded.groups, Citation.document_id, Citation.page, Citation.rect, Citation.source_text. Đối chiếu vùng mẫu, phủ định, trùng, mâu thuẫn và ca bị từ chối. Chuyên gia rà quy tắc trước G1. FR03, FR04.
+- [ ] T006 [US1] Viết test G1 grounding và real_ai/{grounding,validation}.py theo P1–2 và data-model.md D2 Grounded.groups, Citation.document_id, Citation.page, Citation.rect, Citation.source_text. Đối chiếu vùng mẫu, phủ định, trùng, mâu thuẫn và ca bị từ chối. Chuyên gia rà quy tắc trước G1. FR03, FR04.
 - [x] T007 [US1] Điều phối real_ai/pipeline.py với clock và SDK giả theo P2, contracts/extraction.md. G1 pipeline kiểm deadline, retry gộp, merge, từ chối toàn phần, log và không fallback. FR02, FR03, FR04, NFR01, NFR02.
 - [x] T008 [US1] Sau T002 và T007, thêm research/medical_record/scripts/run_extraction.py dùng cùng pipeline, test CLI không DB/Web, JSON và mã thoát theo contract. FR05.
 - [ ] T009 [US1] Codex và người dùng chạy G1 smoke theo quickstart.md, ghi bằng chứng an toàn trong tasks.md. Chỉ qua Milestone A khi SC1 đủ bằng chứng thật.
@@ -61,6 +61,48 @@ Trích xuất thật từ parse_pdf(pdf(history, medicines)) trong tests/test_re
 - Từ backend chạy cùng bộ pytest Batch 3 với .venv và --basetemp trong workspace ghi được. 84/84 PASS. Ruff check và format check cho cấu hình, parser, provider, pipeline và test liên quan đều đạt. Một cảnh báo deprecation Starlette/AnyIO.
 - CLI dừng preflight với EXTRACTION_CONFIG trước khi sửa model ID, không gửi request. Lượt live 1 dùng gemini-3.8-flash, extraction_v2, timeout 30 giây, kết thúc EXTRACTION_TIMEOUT sau 29.578 ms. Lượt live 2 dùng cùng model và prompt với thinking low, timeout nghiên cứu 45 giây, kết thúc EXTRACTION_UNAVAILABLE sau 3.625 ms. Mỗi lượt thực hiện một request, không retry tự động. Cả hai không có JSON, token usage hoặc metadata model trả về.
 - Bằng chứng cục bộ nằm trong research/medical_record/experiments/HS001 gồm ground truth, kiểm tra tọa độ, hai log inference, log preflight, metadata và báo cáo đối chiếu. Cần một lượt live được duyệt thêm khi Gemini/transport ổn định, với đủ năm nhóm và nguồn để đánh giá. T009 chưa DONE, Milestone A PARTIAL, T010 vẫn chờ.
+
+
+### T009 · Remediation cấu hình và chẩn đoán
+
+- Baseline a2fc9ca, codex/update. Root .env.local bị Git bỏ qua. Dùng uv run --env-file .env.local, xác minh khóa đến từ tệp cục bộ và cấu hình hiệu lực gemini-3.8-flash, low, 45 giây, retry 0. Kiểm tra credential trong tracked worktree, index, HEAD và checkpoint Batch 2 không phát hiện literal. HS001 vẫn đúng allowlist, hai trang và 71 block. Preflight metadata của model qua async SDK xác nhận generateContent.
+- Hai lượt trước chỉ lưu mã timeout/unavailable, thời gian và số request. Không có dữ liệu cho phép phân biệt chính xác HTTP status và lỗi transport trong các lượt đó. CLI hiện lưu riêng HTTP status và tên exception khi SDK cung cấp, không ghi lỗi thô, headers, khóa hoặc payload.
+- Ruff lint/format đạt. Từ backend chạy Python .venv với `pytest -p no:cacheprovider --basetemp <writable-temp> -q tests/test_gemini_extraction.py tests/test_grounded_pipeline.py --tb=short` đạt 55/55.
+- Lượt live được duyệt thêm trả HTTP 504 (SDK ServerError) sau 44.704 ms. Một request, 0 retry, không JSON hoặc token usage. Gateway timeout trong đường gọi Gemini. Các kiểm tra hiện có không xác định được nguyên nhân sâu hơn và không kết luận thay cho hai lượt trước.
+- Metadata và log mới nằm trong research/medical_record/experiments/HS001/live-remediation-1.*. Kiểm tra ground truth và 19 vùng cục bộ từ lượt trước vẫn giữ nguyên. Không thể đối chiếu extraction hoặc citation live. T009 chưa DONE, Milestone A PARTIAL, T010 chờ.
+
+
+### T009 · Benchmark model Gemini
+
+Người dùng duyệt 7 request tối đa. Chạy 4 Basic, 2 Structured Output và 1 Full MT1, retry 0. Từ root, nạp .env.local qua uv và PYTHONPATH trỏ backend. Chạy uv run --project backend --locked --offline --no-cache --env-file .env.local python -m research.medical_record.scripts.benchmark_gemini --out research/medical_record/experiments/HS001/model-benchmark-1.jsonl. Test tests/test_gemini_benchmark.py đạt 5/5 và Ruff lint/format đạt. Basic và Structured dùng deadline 30 giây và thinking mặc định.
+
+| Model | Basic | Structured Output |
+|---|---|---|
+| gemini-3.5-flash-lite | PASS HTTP 200, 1.390 ms, 7 token | PASS HTTP 200, 1.141 ms, 223 token |
+| gemini-3.1-flash-lite | PASS HTTP 200, 1.906 ms, 7 token | PASS HTTP 200, 1.391 ms, 225 token |
+| gemini-2.5-flash | HTTP 404 ClientError, 281 ms | Chưa thử |
+| gemini-3.8-flash | PASS HTTP 200, 11.359 ms, 89 token | Chưa thử |
+
+Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt kiểm tra ho khan, không sốt, tăng huyết áp và trích dẫn nguyên văn. Full dùng cùng CLI, model mặc định minimal theo tài liệu Google, 45 giây và retry 0. HS001 và manifest giữ nguyên. Inference dừng SEMANTIC_VALIDATION_FAILED sau 5.484 ms, một request. CLI không xuất JSON hoặc lưu chi tiết quy tắc, token và dữ liệu nguồn của phản hồi bị từ chối. Không thể đối chiếu năm nhóm hoặc citation live. Không thay mặc định production. Artefact cục bộ model-benchmark-1.jsonl và live-benchmark-1.* trong experiments/HS001. T009 mở, Milestone A PARTIAL, T010 chờ.
+
+
+### T009 · Remediation semantic và replay
+
+- Baseline phát triển chọn gemini-3.5-flash-lite, đối chứng gemini-3.1-flash-lite. Không benchmark lại. Hai lượt HS001 được duyệt, 0 retry. Research CLI chỉ lưu raw, parsed, rule ID, bằng chứng và metadata khi chỉ định --diagnostics-out trong experiments. Tệp chẩn đoán phân biệt accepted/rejected. Replay kiểm lại allowlist, digest, model và schema rồi chạy lại chính validator và grounding, không gọi SDK.
+- Live 1 extraction_v2 từ chối CONTEXT_NOT_SUPPORTED. Item mệt mỏi có cụm thời gian ở hai dòng liền nhau, validator cũ không nối nguồn. Amlodipine và lấy mẫu công thức máu có chủ thể Bệnh nhân không nằm trong quote. Live 1 5.156 ms, 6.328 token. Sau khi hỗ trợ span tiếp giáp trong cùng đoạn, replay 1 qua item mệt mỏi nhưng vẫn chặn chủ thể tự điền ở sốt, nhóm thuốc và xét nghiệm.
+- Prompt extraction_v3 yêu cầu từng trường context có nguồn nguyên văn hoặc null. Live 2 hết lỗi chủ thể nhưng từ chối POLARITY_MISMATCH ở mục dị ứng thức ăn, do cụm không ghi nhận bị ngắt dòng. Live 2 8.156 ms, 7.115 token. Sau sửa phạm vi phủ định trên các span sát nhau, replay 2 chạy 437 ms và 0 request, cho kết quả đủ năm nhóm từ nguyên văn phản hồi live 2. 26/26 citation khớp PDFium. Đủ 12 sự kiện cốt lõi, có hai mục ho/khó thở bổ sung có nguồn và các chi tiết mở rộng. Ghi đối chiếu trong experiments/HS001/semantic-remediation-comparison.md.
+- Ruff check và format check đạt. Targeted Windows từ backend với .venv và --basetemp ghi được, pytest tests/test_grounded_pipeline.py tests/test_gemini_extraction.py tests/test_real_ai.py tests/test_gemini_benchmark.py đạt 91/91.
+- Bằng chứng kỹ thuật từ live và replay đã có. Chưa có xác nhận chuyên gia theo T006/G1 cho các quy tắc đã sửa. T009 còn mở và Milestone A PARTIAL. Chưa mở T010.
+
+
+### Milestone A · Chốt kỹ thuật và chuẩn bị G1
+
+- T006 đã hoàn thành triển khai và kiểm thử. Checkbox để mở vì dòng task yêu cầu chuyên gia rà quy tắc trước G1 và hiện chưa có xác nhận. T007 và T008 đã hoàn thành. T009 còn mở, T010 chưa Ready.
+- G1 theo [quickstart](quickstart.md#g1--milestone-a), SC1 và T009 yêu cầu có dữ liệu Gemini thật trên hồ sơ đủ năm nhóm, đối chiếu từng nguồn, kiểm riêng dữ liệu thiếu và phủ định, ca âm và trạng thái nguồn hợp lệ. HS001 live + replay cùng raw đủ làm bằng chứng kỹ thuật cho hồ sơ năm nhóm. Các ca thiếu/phủ định đã kiểm tra offline. Replay không thay thế lượt inference gốc hoặc xác nhận chuyên gia.
+- Constitution và AGENTS.md giao chuyên gia duyệt quy tắc, nhãn hồ sơ và nhận định chuyên môn. Phiếu [expert-review.md](expert-review.md) đối chiếu 11 rule ID thực tế, các trường hợp dễ suy diễn, nhãn HS001 và ngữ nghĩa chi tiết bổ sung. Chờ người có chuyên môn điền nhận xét, phiên bản và kết luận. Người dùng nghiệm thu sau khi đủ bằng chứng.
+- T009/G1 không đặt điều kiện gọi lại end-to-end chỉ vì tạo checkpoint nếu giữ prompt và cấu hình, có nguồn live truy vết được và replay qua pipeline. Yêu cầu Full-stack CI trên revision cuối thuộc G4. Nếu chuyên gia yêu cầu đổi prompt hoặc hành vi có ảnh hưởng bằng chứng, đánh giá lại các ca bị ảnh hưởng rồi xác định phép thử mới cần thiết.
+- Scoped review không phát hiện lỗi cản trở closure kỹ thuật. Phạm vi nối quote dựa trên đầu/cuối span, trang, đoạn và thứ tự block, giữ citation riêng. Giá trị context chỉ có khi quote hỗ trợ. Diagnostics yêu cầu allowlist, cờ tường minh và đường dẫn trong experiments. Kết quả rejected lưu riêng và giữ token/model nếu SDK trả. Giới hạn semantic hiện hành được ghi trong phiếu chuyên gia.
+- Lượt closure không sửa code. Tái sử dụng 91/91 targeted tests và Ruff đã đạt trên cùng nội dung mã. Giữ nguyên artefact live/replay, ground truth và báo cáo. Không gửi request Gemini trong phiên. Milestone A PARTIAL, Batch 4 chờ G1.
 
 ## Batch 4 · US2 tích hợp · Codex
 

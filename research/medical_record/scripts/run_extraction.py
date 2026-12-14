@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import hashlib
 import json
 import sys
 from dataclasses import asdict
@@ -13,17 +14,55 @@ from app.core.extraction_config import (
     DocumentNotApproved,
     ExtractionConfigurationError,
     load_extraction_config,
+    require_synthetic_approval,
 )
 from app.modules.documents.storage import MAX_PDF_BYTES
+from app.modules.extraction.real_ai.gemini_provider import PROMPT_VERSION
 from app.modules.extraction.real_ai.pdf_parser import UnsupportedDocument
-from app.modules.extraction.real_ai.pipeline import ExtractionPipeline, PipelineError
+from app.modules.extraction.real_ai.pipeline import (
+    PARSER_VERSION,
+    PIPELINE_VERSION,
+    SCHEMA_VERSION,
+    ExtractionPipeline,
+    PipelineError,
+)
+
+_EXPERIMENTS = Path(__file__).resolve().parents[1] / "experiments"
+
+
+def _experiment_path(path: Path) -> Path:
+    root = _EXPERIMENTS.resolve()
+    resolved = path.resolve()
+    if root != _EXPERIMENTS or not resolved.is_relative_to(root) or resolved == root:
+        raise ValueError("Research artifact must be inside experiments")
+    return resolved
+
+
+def _write_json(path: Path, value: dict, *, redact: str = "") -> None:
+    text = json.dumps(value, ensure_ascii=False, indent=2)
+    if redact:
+        text = text.replace(redact, "<redacted>")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as output:
+        output.write(text + "\n")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pdf", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--diagnostics-out", type=Path, help="Opt in to local research diagnostics"
+    )
+    parser.add_argument(
+        "--replay-from",
+        type=Path,
+        help="Replay a stored live research response offline",
+    )
     args = parser.parse_args(argv)
+    diagnostics = [] if args.diagnostics_out else None
+    diagnostic_path = None
+    replay = None
     try:
         config = load_extraction_config()
         pipeline = ExtractionPipeline(config)
@@ -34,11 +73,32 @@ def main(argv: list[str] | None = None) -> int:
         if args.out.exists():
             print("OUTPUT_EXISTS", file=sys.stderr)
             return 2
-        result = asyncio.run(pipeline.run(content))
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        with args.out.open("x", encoding="utf-8") as output:
-            json.dump(asdict(result), output, ensure_ascii=False, indent=2)
-            output.write("\n")
+        if args.diagnostics_out or args.replay_from:
+            require_synthetic_approval(content, config.manifest)
+        if args.diagnostics_out:
+            diagnostic_path = _experiment_path(args.diagnostics_out)
+            if diagnostic_path.exists() or diagnostic_path == args.out.resolve():
+                raise ValueError("Diagnostics output already exists or aliases result")
+        digest = hashlib.sha256(content).hexdigest()
+        if args.replay_from:
+            previous = json.loads(
+                _experiment_path(args.replay_from).read_text(encoding="utf-8")
+            )
+            if (
+                previous.get("document_sha256") != digest
+                or previous.get("run_mode") != "live"
+                or previous.get("model") != config.model
+                or previous.get("prompt_version") != PROMPT_VERSION
+            ):
+                raise ValueError("Replay source does not match")
+            attempts = [e for e in previous["events"] if e["stage"] == "response"]
+            if len(attempts) != 1 or attempts[0]["schema"] != "accepted":
+                raise ValueError("Replay requires one complete structured response")
+            replay = attempts[0]
+        result = asyncio.run(
+            pipeline.run(content, diagnostics=diagnostics, replay=replay)
+        )
+        _write_json(args.out, asdict(result))
     except ExtractionConfigurationError:
         print("EXTRACTION_CONFIG", file=sys.stderr)
         return 2
@@ -52,14 +112,60 @@ def main(argv: list[str] | None = None) -> int:
         print(exc.detail, file=sys.stderr)
         return 3
     except PipelineError as exc:
+        details = ""
+        if exc.http_status is not None:
+            details += f" http_status={exc.http_status}"
+        if exc.exception_type is not None:
+            details += f" exception_type={exc.exception_type}"
         print(
-            f"{exc.code} requests={exc.request_count} elapsed_ms={exc.elapsed_ms}",
+            f"{exc.code} requests={exc.request_count} elapsed_ms={exc.elapsed_ms}{details}",
             file=sys.stderr,
         )
+        if diagnostic_path is not None:
+            try:
+                _write_json(
+                    diagnostic_path,
+                    {
+                        "status": "rejected",
+                        "code": exc.code,
+                        "document_sha256": digest,
+                        "run_mode": "replay" if replay else "live",
+                        "model": config.model,
+                        "prompt_version": PROMPT_VERSION,
+                        "pipeline_version": PIPELINE_VERSION,
+                        "parser_version": PARSER_VERSION,
+                        "schema_version": SCHEMA_VERSION,
+                        "elapsed_ms": exc.elapsed_ms,
+                        "request_count": exc.request_count,
+                        "http_status": exc.http_status,
+                        "exception_type": exc.exception_type,
+                        "events": diagnostics,
+                    },
+                    redact=config.api_key.get_secret_value(),
+                )
+            except OSError:
+                print("DIAGNOSTIC_WRITE_ERROR", file=sys.stderr)
         return 4
+    except (ValueError, KeyError, TypeError):
+        print("INVALID_RESEARCH_ARTIFACT", file=sys.stderr)
+        return 2
     except OSError:
         print("LOCAL_FILE_ERROR", file=sys.stderr)
         return 2
+    if diagnostic_path is not None:
+        try:
+            _write_json(
+                diagnostic_path,
+                {
+                    "status": "accepted",
+                    **result.metadata,
+                    "events": diagnostics,
+                },
+                redact=config.api_key.get_secret_value(),
+            )
+        except OSError:
+            print("DIAGNOSTIC_WRITE_ERROR", file=sys.stderr)
+            return 2
     print(
         f"succeeded requests={result.metadata['request_count']} elapsed_ms={result.metadata['elapsed_ms']}"
     )

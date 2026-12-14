@@ -11,9 +11,10 @@ from app.core.extraction_config import ExtractionConfig
 from app.modules.documents.validation import ValidatedPdf
 
 from .document_schema import ParsedDocument
-from .extraction_schema import Group, Groups, RawExtractionResult
+from .extraction_schema import Group, Groups, RawExtractionResult, parse_extraction_json
 from .gemini_provider import (
     PROMPT_VERSION,
+    Attempt,
     GeminiExtractionError,
     GeminiExtractionProvider,
 )
@@ -33,11 +34,21 @@ _RETRYABLE = {
 
 
 class PipelineError(RuntimeError):
-    def __init__(self, code: str, request_count: int, elapsed_ms: int):
+    def __init__(
+        self,
+        code: str,
+        request_count: int,
+        elapsed_ms: int,
+        *,
+        http_status: int | None = None,
+        exception_type: str | None = None,
+    ):
         super().__init__(code)
         self.code = code
         self.request_count = request_count
         self.elapsed_ms = elapsed_ms
+        self.http_status = http_status
+        self.exception_type = exception_type
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,14 +65,14 @@ def _citation_json(citation: Citation, document_id: str) -> dict:
 
 
 def _ground_group(
-    document: ParsedDocument, name: str, group: Group, document_id: str
+    document: ParsedDocument,
+    name: str,
+    group: Group,
+    document_id: str,
+    diagnostics: list[dict] | None = None,
 ) -> dict:
     items = {}
-    for item in group.items:
-        citations = tuple(
-            ground_evidence(document, evidence) for evidence in item.evidence
-        )
-        validate_item(name, item, citations, document)
+    for index, item in enumerate(group.items):
         value = normalize(item.value).casefold()
         key = (
             value.removeprefix("không "),
@@ -74,11 +85,36 @@ def _ground_group(
                 )
             ),
         )
-        if key in items:
-            if items[key]["assertion"] != item.assertion:
+        citations = ()
+        try:
+            citations = tuple(
+                ground_evidence(document, evidence) for evidence in item.evidence
+            )
+            validate_item(name, item, citations, document)
+            if key in items and items[key]["assertion"] != item.assertion:
                 raise SemanticValidationError(
-                    "Inconsistent assertions for the same item"
+                    "DUPLICATE_ASSERTION_CONFLICT",
+                    "Inconsistent assertions for the same item",
                 )
+        except (GroundingError, SemanticValidationError) as exc:
+            if diagnostics is not None:
+                diagnostics.append(
+                    {
+                        "stage": "validation",
+                        "group": name,
+                        "item_index": index,
+                        "item": item.model_dump(),
+                        "grounding": "passed" if citations else "rejected",
+                        "semantic": "rejected" if citations else "not_checked",
+                        "resolved_evidence": [
+                            _citation_json(c, document_id) for c in citations
+                        ],
+                        "rule_id": getattr(exc, "rule_id", "SOURCE_NOT_VERIFIED"),
+                        "reason": str(exc),
+                    }
+                )
+            raise
+        if key in items:
             for citation in citations:
                 evidence = _citation_json(citation, document_id)
                 if evidence not in items[key]["evidence"]:
@@ -108,7 +144,12 @@ class ExtractionPipeline:
         self._config = config
 
     async def run(
-        self, content: bytes, *, validated: ValidatedPdf | None = None
+        self,
+        content: bytes,
+        *,
+        validated: ValidatedPdf | None = None,
+        diagnostics: list[dict] | None = None,
+        replay: dict | None = None,
     ) -> GroundedExtractionResult:
         started = monotonic()
         deadline = started + self._config.timeout_seconds
@@ -129,22 +170,37 @@ class ExtractionPipeline:
                 raise GeminiExtractionError("EXTRACTION_TIMEOUT")
             request_count += 1
 
+        def capture(response: dict) -> None:
+            if diagnostics is not None:
+                diagnostics.append({"stage": "response", **response})
+
         try:
             async with asyncio.timeout(max(0, deadline - monotonic())):
                 document = await asyncio.to_thread(
                     self._provider._prepare, content, validated
                 )
-                for attempt_index in range(1 + self._config.max_retries):
+                retries = self._config.max_retries if replay is None else 0
+                for attempt_index in range(1 + retries):
                     repair = tuple(name for name in wanted if name not in accepted)
                     repairing = bool(rejected)
                     try:
-                        attempt = await self._provider._extract_prepared(
-                            content,
-                            document,
-                            timeout_seconds=deadline - monotonic(),
-                            repair_groups=repair if repairing else (),
-                            on_request=count_request,
-                        )
+                        if replay is None:
+                            attempt = await self._provider._extract_prepared(
+                                content,
+                                document,
+                                timeout_seconds=deadline - monotonic(),
+                                repair_groups=repair if repairing else (),
+                                on_request=count_request,
+                                on_response=capture
+                                if diagnostics is not None
+                                else None,
+                            )
+                        else:
+                            attempt = Attempt(
+                                parse_extraction_json(replay["raw_text"]),
+                                replay.get("model_version"),
+                                replay.get("tokens"),
+                            )
                         token_usage.append(attempt.tokens)
                         model_versions.append(attempt.model_version)
                         failure = None
@@ -155,7 +211,9 @@ class ExtractionPipeline:
                                 failure = "UNVERIFIED_SOURCE"
                                 continue
                             try:
-                                _ground_group(document, name, group, document_id)
+                                grounded = _ground_group(
+                                    document, name, group, document_id, diagnostics
+                                )
                             except GroundingError:
                                 rejected.add(name)
                                 failure = "UNVERIFIED_SOURCE"
@@ -164,6 +222,16 @@ class ExtractionPipeline:
                                 failure = "SEMANTIC_VALIDATION_FAILED"
                             else:
                                 accepted[name] = group
+                                if diagnostics is not None:
+                                    diagnostics.append(
+                                        {
+                                            "stage": "validation",
+                                            "group": name,
+                                            "grounding": "passed",
+                                            "semantic": "passed",
+                                            "grounded_group": grounded,
+                                        }
+                                    )
                         if failure:
                             raise GeminiExtractionError(failure)
                         groups = {
@@ -196,11 +264,12 @@ class ExtractionPipeline:
                                 "elapsed_ms": elapsed_ms(),
                                 "request_count": request_count,
                                 "token_usage_by_response": token_usage,
+                                "run_mode": "live" if replay is None else "replay",
                             },
                         )
                     except GeminiExtractionError as exc:
                         if (
-                            attempt_index >= self._config.max_retries
+                            attempt_index >= retries
                             or exc.code not in _RETRYABLE
                             or deadline - monotonic() < 1.0
                         ):
@@ -217,8 +286,17 @@ class ExtractionPipeline:
                                 raise
         except TimeoutError:
             raise PipelineError(
-                "EXTRACTION_TIMEOUT", request_count, elapsed_ms()
+                "EXTRACTION_TIMEOUT",
+                request_count,
+                elapsed_ms(),
+                exception_type="TimeoutError",
             ) from None
         except GeminiExtractionError as exc:
-            raise PipelineError(exc.code, request_count, elapsed_ms()) from None
+            raise PipelineError(
+                exc.code,
+                request_count,
+                elapsed_ms(),
+                http_status=exc.http_status,
+                exception_type=exc.exception_type,
+            ) from None
         raise AssertionError("Invalid retry configuration")
