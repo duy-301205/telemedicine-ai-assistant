@@ -1992,7 +1992,7 @@ textarea {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   overflow: visible;
   border-radius: var(--radius-md);
   background-color: transparent;

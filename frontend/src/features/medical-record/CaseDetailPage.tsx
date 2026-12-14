@@ -95,7 +95,7 @@ export function CaseDetailPage() {
     caseId: string | undefined;
     tab: CaseWorkspaceTab;
   }>({
-    caseId,
+    caseId: undefined,
     tab: 'record',
   });
   const mountedRef = useRef(true);

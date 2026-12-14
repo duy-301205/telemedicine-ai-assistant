@@ -42,7 +42,7 @@ type SdkRuntimeStatus = 'idle' | 'loading' | 'joined' | 'error' | 'left';
 
 function computeContainerSize(container: HTMLElement | null): { width: number; height: number } {
   const rawWidth = container?.clientWidth ?? 640;
-  const width = Math.max(320, Math.min(rawWidth, 1120));
+  const width = Math.max(320, Math.min(rawWidth - 16, 1120));
   const height = Math.max(240, Math.min(Math.round(width * 0.45), 340));
   return { width, height };
 }

@@ -275,11 +275,16 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
     ).toBeVisible({ timeout: 20_000 });
 
     await page.getByRole('button', { name: 'Ủy quyền tài khoản Zoom chủ trì (OAuth)' }).click();
-    await expect(page).toHaveURL(new RegExp(`/medical-record/cases/${caseId}$`), {
-      timeout: 20_000,
-    });
-
-    await page.getByRole('tab', { name: 'Hội chẩn trực tuyến' }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/medical-record/cases/${caseId}\\?tab=consultation$`),
+      {
+        timeout: 20_000,
+      },
+    );
+    await expect(page.getByRole('tab', { name: 'Hội chẩn trực tuyến' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await page.setViewportSize({ width: 1280, height: 800 });
     await assertNoOverflow(1280, 'before SDK');
     await page.getByRole('button', { name: 'Mở phòng họp Zoom trong trang' }).click();
