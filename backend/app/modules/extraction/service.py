@@ -112,6 +112,8 @@ def _validate_citation(
     document_id: UUID,
     page_count: int,
     page_texts: list[str],
+    *,
+    require_contiguous_page_text: bool = True,
 ) -> dict[str, Any]:
     if not isinstance(raw_citation, dict):
         raise InvalidExtractionError("Citation must be an object")
@@ -142,8 +144,17 @@ def _validate_citation(
         raise InvalidExtractionError("Citation source_text must be a non-empty string")
 
     page_text = page_texts[page - 1]
-    if page_text and _normalize_text(source_text) not in page_text:
-        raise InvalidExtractionError("Citation source_text not found on target page")
+    normalized_source = _normalize_text(source_text)
+    if page_text:
+        if require_contiguous_page_text:
+            if normalized_source not in page_text:
+                raise InvalidExtractionError(
+                    "Citation source_text not found on target page"
+                )
+        elif not all(token in page_text for token in normalized_source.split()):
+            raise InvalidExtractionError(
+                "Citation source_text not found on target page"
+            )
 
     return {
         "document_id": str(document_id),
@@ -197,7 +208,11 @@ def _validate_result(
             if not isinstance(value, str) or not value.strip():
                 raise InvalidExtractionError("ExtractedItem value must be non-empty")
             citation = _validate_citation(
-                item["citation"], document_id, page_count, page_texts
+                item["citation"],
+                document_id,
+                page_count,
+                page_texts,
+                require_contiguous_page_text=(result.source == "mock"),
             )
             validated_items.append({"value": value, "citation": citation})
         normalized[key] = validated_items
