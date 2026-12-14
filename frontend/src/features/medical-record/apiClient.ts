@@ -572,6 +572,7 @@ export function processExtraction(
   options: ActivityRequestOptions = {},
 ): Promise<ProcessExtractionResponse> {
   return requestJson<ProcessExtractionResponse>({
+    timeoutMs: 65_000,
     ...options,
     method: 'POST',
     path: `/api/medical-record/cases/${encodeURIComponent(caseId)}/documents/${encodeURIComponent(documentId)}/extraction`,
