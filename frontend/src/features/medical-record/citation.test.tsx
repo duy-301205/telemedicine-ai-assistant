@@ -564,4 +564,82 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     fireEvent.click(btns[0]);
     expect(screen.queryByTestId('pdf-citation-highlight')).not.toBeInTheDocument();
   });
+
+  it('prevents duplicate POST extraction clicks and isolates late response when switching cases mid-extraction', async () => {
+    const caseBId = '88888888-8888-4888-8888-888888888888';
+    const docBId = '99999999-9999-4999-8999-999999999990';
+
+    let resolveCaseAPost!: (res: Response) => void;
+    const caseAPostDeferred = new Promise<Response>((resolve) => {
+      resolveCaseAPost = resolve;
+    });
+    let caseAPostCount = 0;
+
+    const fetchFn = createAuthFetch((url, init) => {
+      if (
+        url ===
+        `/api/medical-record/cases/${FIXTURE_CASE_ID}/documents/${FIXTURE_DOC_ID}/extraction`
+      ) {
+        if (init?.method === 'POST') {
+          caseAPostCount += 1;
+          return caseAPostDeferred;
+        }
+        return jsonResponse(FIXTURE_EXTRACTION_NOT_STARTED);
+      }
+      if (url === `/api/medical-record/cases/${caseBId}`) {
+        return jsonResponse({
+          id: caseBId,
+          created_at: '2026-12-05T11:00:00Z',
+          can_manage_access: false,
+          document: {
+            id: docBId,
+            case_id: caseBId,
+            original_filename: 'case_b.pdf',
+            size_bytes: 512,
+            page_count: 1,
+            uploaded_at: '2026-12-05T11:01:00Z',
+          },
+        });
+      }
+      if (url === `/api/medical-record/cases/${caseBId}/documents/${docBId}/content`) {
+        return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x01]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' },
+        });
+      }
+      if (url === `/api/medical-record/cases/${caseBId}/documents/${docBId}/extraction`) {
+        return jsonResponse({
+          ...FIXTURE_EXTRACTION_NO_FIXTURE,
+          document_id: docBId,
+        });
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Link to={`/medical-record/cases/${caseBId}`}>Chuyển sang ca B</Link>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    // Wait for auto-triggered extraction loading state on Case A (1 POST only).
+    expect(await screen.findByText(/Đang xử lý trích xuất/)).toBeInTheDocument();
+    expect(caseAPostCount).toBe(1);
+
+    // Switch directly to Case B while Case A extraction is still pending.
+    fireEvent.click(screen.getByRole('link', { name: 'Chuyển sang ca B' }));
+    expect(await screen.findByText('Không có dữ liệu Mock AI cho hồ sơ này')).toBeInTheDocument();
+
+    // Resolve Case A late — must NOT overwrite Case B!
+    resolveCaseAPost(jsonResponse(FIXTURE_EXTRACTION_SUCCESS));
+    await waitFor(() => {
+      expect(screen.getByText('Không có dữ liệu Mock AI cho hồ sơ này')).toBeInTheDocument();
+    });
+    expect(screen.queryByText('Ho khan kéo dài 5 ngày')).not.toBeInTheDocument();
+  });
 });

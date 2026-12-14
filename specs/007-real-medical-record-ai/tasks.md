@@ -136,8 +136,9 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
 
 - **Baseline:** `codex/update` @ `8701acb3044122f0252365114ced5e4b52215d1f`.
 - **Static checks & Build:** `npx tsc -b --noEmit` → PASS; `npm run lint` → PASS; `npm run build` → PASS (`✓ built in 3.23s`).
-- **Targeted Vitest:** `npx vitest run src/features/medical-record/citation.test.tsx src/features/reports/workspace.test.tsx src/features/reports/api.test.ts` → **3 files, 22/22 tests PASS** (mocked API/PDF.js, 0 live Gemini requests).
-- **Playwright E2E (`T017`):** Đã bổ sung kịch bản Gemini mocked trong `frontend/e2e/medical-record.spec.ts` (đã qua `tsc -b --noEmit` và `eslint`), chưa chạy `npm run test:e2e` full-stack + Web thật G3 với người dùng (giữ `T017` `[ ]` đến khi chạy G3).
+- **Targeted Vitest:** `npx vitest run src/features/medical-record/citation.test.tsx` → **8/8 tests PASS** (sau remediation `StructuredRecordPanel` race isolation); cùng `reports/workspace.test.tsx` (8/8) và `reports/api.test.ts` (7/7) ở revision trước không thay đổi logic report.
+- **Targeted Playwright E2E (PostgreSQL 17.9 + FastAPI single-worker + Vite HTTP `--mode e2e`, 0 live Gemini calls):** `npx playwright test e2e/medical-record.spec.ts e2e/report-generation.spec.ts e2e/consultation.spec.ts` (kèm `admin-onboarding`) → **5/5 tests PASS** (`7.1m`, gồm kịch bản mocked Gemini provenance, `stale`/`last_attempt`, click-to-citation và `403 EXTRACTION_NOT_ALLOWED`).
+- **Trạng thái `T017`:** Giữ `[ ]` chờ Project Owner trực tiếp nghiệm thu Web thật G3 tại `https://127.0.0.1:5173/`.
 
 ## Batch 6 · Kiểm duyệt và nghiệm thu
 

@@ -307,15 +307,18 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
   test('displays mocked Gemini extraction provenance, stale/last_attempt preservation, citation highlight, and 403 allowlist error without live Gemini calls', async ({
     page,
   }) => {
+    test.setTimeout(90_000);
     const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     const doctorEmail = `e2e.gemini.${suffix}@example.com`;
 
     await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await expect(page).toHaveURL(/\/$/);
     await createAndOnboardUser(page, doctorEmail, `BS. Gemini ${suffix}`, 'DOCTOR');
     await uiLogout(page);
     await completeFirstLoginPasswordChange(page, doctorEmail);
 
     await uiLogin(page, doctorEmail, USER_PASSWORD);
+    await expect(page.getByTestId('current-user-badge')).toBeVisible();
     await page.getByRole('link', { name: 'Quản lý ca bệnh' }).first().click();
     await page.getByRole('button', { name: 'Tạo ca bệnh' }).click();
     await page.getByRole('dialog', { name: 'Tạo ca bệnh mới' }).getByRole('button', { name: 'Tạo ca bệnh' }).click();

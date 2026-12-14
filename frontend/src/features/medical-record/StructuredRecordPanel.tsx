@@ -103,10 +103,17 @@ export function StructuredRecordPanel({
   const [requestError, setRequestError] = useState<string | null>(null);
   const autoTriggeredForDocRef = useRef<string | null>(null);
   const processingRef = useRef(false);
+  const processRequestIdRef = useRef(0);
+  const processAbortControllerRef = useRef<AbortController | null>(null);
   const activeContextRef = useRef(`${caseId}:${documentId}`);
 
   useEffect(() => {
     activeContextRef.current = `${caseId}:${documentId}`;
+    return () => {
+      processAbortControllerRef.current?.abort();
+      processAbortControllerRef.current = null;
+      processingRef.current = false;
+    };
   }, [caseId, documentId]);
 
   const runProcess = useCallback(
@@ -115,19 +122,36 @@ export function StructuredRecordPanel({
         return;
       }
       const expectedContext = `${caseId}:${documentId}`;
+      const requestId = ++processRequestIdRef.current;
+      const localController = new AbortController();
+      processAbortControllerRef.current?.abort();
+      processAbortControllerRef.current = localController;
+
+      const onExternalAbort = () => localController.abort();
+      if (signal) {
+        if (signal.aborted) {
+          localController.abort();
+        } else {
+          signal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+      }
+
       processingRef.current = true;
       setProcessing(true);
       setRequestError(null);
       try {
         const result = await authorizedRequest((token) =>
-          processExtraction(token, caseId, documentId, { userActivity, signal }),
+          processExtraction(token, caseId, documentId, {
+            userActivity,
+            signal: localController.signal,
+          }),
         );
-        if (!signal?.aborted && activeContextRef.current === expectedContext) {
+        if (!localController.signal.aborted && activeContextRef.current === expectedContext) {
           setState(result);
         }
       } catch (err: unknown) {
         if (
-          signal?.aborted ||
+          localController.signal.aborted ||
           activeContextRef.current !== expectedContext ||
           (err instanceof Error && err.name === 'AbortError')
         ) {
@@ -143,9 +167,12 @@ export function StructuredRecordPanel({
         // Refresh GET state so preserved results and last_attempt metadata stay synchronized.
         try {
           const latest = await authorizedRequest((token) =>
-            getExtraction(token, caseId, documentId, { userActivity: false, signal }),
+            getExtraction(token, caseId, documentId, {
+              userActivity: false,
+              signal: localController.signal,
+            }),
           );
-          if (!signal?.aborted && activeContextRef.current === expectedContext) {
+          if (!localController.signal.aborted && activeContextRef.current === expectedContext) {
             setState(latest);
             if (latest.status !== 'failed') {
               const hasAttemptError =
@@ -157,14 +184,20 @@ export function StructuredRecordPanel({
             }
           }
         } catch {
-          if (!signal?.aborted && activeContextRef.current === expectedContext) {
+          if (!localController.signal.aborted && activeContextRef.current === expectedContext) {
             onSelectCitation(null);
             setRequestError(formatMedicalRecordError(err));
           }
         }
       } finally {
-        processingRef.current = false;
-        if (!signal?.aborted && activeContextRef.current === expectedContext) {
+        signal?.removeEventListener('abort', onExternalAbort);
+        if (processRequestIdRef.current === requestId) {
+          processingRef.current = false;
+          if (processAbortControllerRef.current === localController) {
+            processAbortControllerRef.current = null;
+          }
+        }
+        if (!localController.signal.aborted && activeContextRef.current === expectedContext) {
           setProcessing(false);
         }
       }
