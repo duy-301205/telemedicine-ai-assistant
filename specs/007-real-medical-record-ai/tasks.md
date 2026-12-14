@@ -144,7 +144,7 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
 ## Batch 6 · Kiểm duyệt và nghiệm thu
 
 - [x] T018 Independent Reviewer rà diff backend/, frontend/, contract và bằng chứng G1–3 theo Constitution. Owner xử lý findings, chạy affected regression và reviewer kiểm lại. SC1, SC2, SC3.
-- [ ] T019 Codex và Antigravity chạy G4 theo .github/workflows/foundation.yml, đối chiếu SHA/tree, ghi tasks.md. Người dùng nghiệm thu Functional MVP. Tách SC4 và Zoom live 006, không tự merge.
+- [x] T019 Codex và Antigravity chạy G4 theo .github/workflows/foundation.yml, đối chiếu SHA/tree, ghi tasks.md. Người dùng nghiệm thu Functional MVP. Tách SC4 và Zoom live 006, không tự merge.
 
 ### Batch 6 · Independent Review (T018) · 14/12/2026
 
@@ -159,3 +159,17 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
   - Frontend: `npm run lint` → PASS; `npx prettier --check e2e/medical-record.spec.ts src/features/medical-record/citation.test.tsx src/features/medical-record/StructuredRecordPanel.tsx` → PASS; `npm run typecheck` → PASS; `npm run build` → PASS; `npx vitest run src/features/medical-record/citation.test.tsx` → **9/9 PASS** (toàn bộ Vitest trước remediation đạt 122/122).
 - **Trạng thái Expert Review:** Giữ nguyên `T006` và `T009` `[ ]` (DEFERRED/PENDING theo Project Owner Conditional Approval).
 - **Kết luận T018:** **GO** — Đủ điều kiện chuyển sang **T019 – Final Required CI**.
+
+### Batch 6 · Final Required CI (T019) · 14/12/2026
+
+- **Draft PR:** `#31` (`codex/update` → `main`, không tự merge).
+- **Revision kiểm thử:** `e7e10550bda7eeda6eb9b7e82cf1ea62d45e2f85` (`HEAD^{tree}`: `3522d96bd747801286c244b8e993db7dd34c4f36`).
+- **GitHub Actions Run:** `Full-stack CI` (`49232532192`) — **SUCCESS** (0 live Gemini requests, không dùng API key thật trong CI):
+  - `Backend` (**PASS**, `4m32s`): `uv lock --check`, `ruff check --no-cache .`, `ruff format --check .`, `alembic upgrade head`, `alembic current --check-heads`, Linux storage permissions/link tests, và full `pytest` với PostgreSQL 17.9 → **939 passed, 3 warnings**.
+  - `Frontend` (**PASS**, `42s`): `npm ci`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run test` (19 files, **122 passed**), `npm run build` → **PASS**.
+  - `Playwright E2E` (**PASS**, `2m29s`): `alembic upgrade head`, `alembic current --check-heads`, full Playwright suite với PostgreSQL 17.9 → **15 passed** (14 + 1, 0 skipped).
+- **Trạng thái nghiệm thu:**
+  - **Technical Completion (G1–G4):** **DONE** (Functional MVP kỹ thuật sẵn sàng, chờ Project Owner xác nhận nghiệm thu cuối và rà soát chuyên môn).
+  - **Expert Review (`T006`, `T009`):** **DEFERRED / PENDING** (giữ `[ ]`, chưa có xác nhận chuyên gia y tế).
+  - **Scientific Evaluation (`SC4` / KPI MT1):** **NOT YET MEASURED** (chưa đủ ≥100 hồ sơ kiểm thử và nhãn chuẩn).
+  - **Feature 006:** Vẫn giữ nguyên phạm vi mở `T021–T024` (Live Zoom).
