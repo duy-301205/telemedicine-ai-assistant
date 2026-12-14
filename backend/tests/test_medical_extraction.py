@@ -349,3 +349,426 @@ def test_concurrent_extractions_and_access_revocation(scenario, root, monkeypatc
     expect(send("staff", "POST", ext_b), 404, "NOT_FOUND")
     monkeypatch.setattr(service, "authorized_case_mutation", original_lock)
     assert expect(send("owner", "GET", ext_b), 200).json()["status"] == "not_started"
+
+
+def test_gemini_constraints_pipeline_key_and_citation_adaptation(
+    scenario, root, monkeypatch
+):
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from sqlalchemy.exc import IntegrityError
+
+    from app.core.extraction_config import ExtractionConfig
+    from app.modules.extraction.provider import (
+        UnverifiedSourceError,
+        adapt_grounded_groups,
+        compute_pipeline_key,
+    )
+
+    cfg_a = ExtractionConfig(
+        provider="gemini",
+        api_key="secret-a",
+        model="gemini-3.5-flash-lite",
+        thinking_level="minimal",
+        timeout_seconds=30.0,
+        max_retries=1,
+    )
+    cfg_b = ExtractionConfig(
+        provider="gemini",
+        api_key="secret-b",
+        model="gemini-3.5-flash-lite",
+        thinking_level="minimal",
+        timeout_seconds=30.0,
+        max_retries=1,
+    )
+    assert compute_pipeline_key(cfg_a) == compute_pipeline_key(cfg_b)
+    cfg_c = ExtractionConfig(
+        provider="gemini",
+        api_key="secret-b",
+        model="gemini-3.5-flash-lite",
+        thinking_level="minimal",
+        timeout_seconds=45.0,
+        max_retries=0,
+    )
+    assert compute_pipeline_key(cfg_a) != compute_pipeline_key(cfg_c)
+
+    doc_id = uuid4()
+    merged = adapt_grounded_groups(
+        {
+            "symptoms": {
+                "items": [
+                    {
+                        "value": "Ho khan",
+                        "evidence": [
+                            {
+                                "page": 1,
+                                "rect": {
+                                    "left": 0.1,
+                                    "top": 0.1,
+                                    "right": 0.3,
+                                    "bottom": 0.12,
+                                },
+                                "source_text": "Ho",
+                            },
+                            {
+                                "page": 1,
+                                "rect": {
+                                    "left": 0.32,
+                                    "top": 0.1,
+                                    "right": 0.5,
+                                    "bottom": 0.12,
+                                },
+                                "source_text": "khan",
+                            },
+                        ],
+                    }
+                ]
+            }
+        },
+        doc_id,
+    )
+    assert merged["symptoms"][0]["citation"]["source_text"] == "Ho khan"
+    assert merged["symptoms"][0]["citation"]["rect"] == {
+        "left": 0.1,
+        "top": 0.1,
+        "right": 0.5,
+        "bottom": 0.12,
+    }
+
+    with pytest.raises(UnverifiedSourceError):
+        adapt_grounded_groups(
+            {
+                "symptoms": {
+                    "items": [
+                        {
+                            "value": "Ho",
+                            "evidence": [
+                                {
+                                    "page": 1,
+                                    "rect": {
+                                        "left": 0.1,
+                                        "top": 0.1,
+                                        "right": 0.2,
+                                        "bottom": 0.12,
+                                    },
+                                    "source_text": "A",
+                                },
+                                {
+                                    "page": 1,
+                                    "rect": {
+                                        "left": 0.1,
+                                        "top": 0.6,
+                                        "right": 0.2,
+                                        "bottom": 0.62,
+                                    },
+                                    "source_text": "B",
+                                },
+                            ],
+                        }
+                    ]
+                }
+            },
+            doc_id,
+        )
+
+    # PostgreSQL CHECK constraint rejects gemini row without pipeline_key.
+    engine, _, send, _ = scenario
+    primary_pdf = (_RUNTIME_FIXTURES / "synthetic_case_primary.pdf").read_bytes()
+    _, path = _create(send, "owner")
+    doc = expect(_upload(send, path, primary_pdf), 201).json()
+    with pytest.raises(IntegrityError):
+        with engine.begin() as conn:
+            conn.execute(
+                MedicalExtraction.__table__.insert().values(
+                    document_id=UUID(doc["id"]),
+                    source="gemini",
+                    status="succeeded",
+                    groups=service._empty_groups(),
+                    updated_at=datetime(2026, 12, 14, tzinfo=UTC),
+                )
+            )
+
+
+def test_gemini_two_tx_split_preserve_previous_and_error_mapping(
+    scenario, root, monkeypatch
+):
+    from datetime import UTC, datetime
+
+    from sqlalchemy import event
+
+    from app.modules.extraction.provider import (
+        ExtractionQuotaError,
+        ExtractionTimeoutError,
+        GeminiRealExtractionProvider,
+        UnsupportedDocumentError,
+        UnverifiedSourceError,
+    )
+
+    engine, _, send, _ = scenario
+    primary_pdf = (_RUNTIME_FIXTURES / "synthetic_case_primary.pdf").read_bytes()
+    _, path = _create(send, "owner")
+    doc_ok = expect(_upload(send, path, primary_pdf), 201).json()
+    ext_url = f"{path}/documents/{doc_ok['id']}/extraction"
+
+    manifest_path = root / "synthetic_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "documents": [
+                    {
+                        "sha256": hashlib.sha256(primary_pdf).hexdigest(),
+                        "synthetic_confirmed": True,
+                        "cloud_approved": True,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("MEDICAL_RECORD_AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-fake-key-do-not-use")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "low")
+    monkeypatch.setenv("MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST", str(manifest_path))
+    monkeypatch.setenv("AUTH_WORKERS", "1")
+
+    active_conns = [0]
+
+    def _on_checkout(*_args):
+        active_conns[0] += 1
+
+    def _on_checkin(*_args):
+        active_conns[0] -= 1
+
+    event.listen(engine, "checkout", _on_checkout)
+    event.listen(engine, "checkin", _on_checkin)
+    seen_checkedout: list[int] = []
+
+    def fake_extract(self, doc):
+        seen_checkedout.append(active_conns[0])
+        return ExtractionResult(
+            source="gemini",
+            outcome="succeeded",
+            pipeline_key="a" * 64,
+            metadata={
+                "provider": "gemini",
+                "model": "gemini-3.5-flash-lite",
+                "thinking_level": "minimal",
+                "prompt_version": "extraction_v3",
+                "parser_version": "1",
+                "pipeline_version": "1",
+                "schema_version": "1",
+                "duration_ms": 120,
+                "retry_count": 0,
+                "attempted_at": datetime(2026, 12, 14, tzinfo=UTC).isoformat(),
+            },
+            groups={
+                "symptoms": [
+                    {
+                        "value": "Ho khan keo dai 5 ngay",
+                        "citation": {
+                            "document_id": str(doc.document_id),
+                            "page": 1,
+                            "rect": {
+                                "left": 0.1,
+                                "top": 0.1,
+                                "right": 0.5,
+                                "bottom": 0.2,
+                            },
+                            "source_text": "Trieu chung: Ho khan keo dai 5 ngay",
+                        },
+                    }
+                ],
+                "medical_history": [],
+                "medications": [],
+                "allergies": [],
+                "test_times": [],
+            },
+        )
+
+    monkeypatch.setattr(GeminiRealExtractionProvider, "extract", fake_extract)
+    try:
+        resp_first = send("owner", "POST", ext_url)
+    finally:
+        event.remove(engine, "checkout", _on_checkout)
+        event.remove(engine, "checkin", _on_checkin)
+    assert resp_first.status_code == 200, resp_first.text
+    first = resp_first.json()
+    assert seen_checkedout == [0]
+    assert first["source"] == "gemini"
+    assert first["status"] == "succeeded"
+    assert first["stale"] is False
+    assert "configuration_changed" not in first
+    assert first["provenance"]["model"] == "gemini-3.5-flash-lite"
+    assert first["last_attempt"]["status"] == "succeeded"
+
+    # Subsequent failure (triggered on stale pipeline_key) preserves previous
+    # terminal groups and records last_attempt.
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "medium")
+
+    def fail_timeout(self, _doc):
+        raise ExtractionTimeoutError("deadline exceeded")
+
+    monkeypatch.setattr(GeminiRealExtractionProvider, "extract", fail_timeout)
+    expect(send("owner", "POST", ext_url), 503, "EXTRACTION_TIMEOUT")
+
+    after_fail = expect(send("owner", "GET", ext_url), 200).json()
+    assert after_fail["status"] == "succeeded"
+    assert after_fail["source"] == "gemini"
+    assert after_fail["stale"] is True
+    assert after_fail["groups"] == first["groups"]
+    assert after_fail["last_attempt"]["status"] == "failed"
+    assert after_fail["last_attempt"]["error_code"] == "EXTRACTION_TIMEOUT"
+
+    # Switching configured provider back to mock flags configuration_changed.
+    monkeypatch.setenv("MEDICAL_RECORD_AI_PROVIDER", "mock")
+    switched = expect(send("owner", "GET", ext_url), 200).json()
+    assert switched["source"] == "gemini"
+    assert switched["configured_source"] == "mock"
+    assert switched["configuration_changed"] is True
+    assert switched["stale"] is False
+
+    # Error mappings under Gemini mode.
+    monkeypatch.setenv("MEDICAL_RECORD_AI_PROVIDER", "gemini")
+    for exc_cls, code, detail in (
+        (ExtractionQuotaError, 503, "EXTRACTION_QUOTA"),
+        (UnsupportedDocumentError, 422, "UNSUPPORTED_DOCUMENT"),
+        (UnverifiedSourceError, 500, "UNVERIFIED_SOURCE"),
+    ):
+
+        def _raiser(self, _doc, _cls=exc_cls):
+            raise _cls("boom")
+
+        monkeypatch.setattr(GeminiRealExtractionProvider, "extract", _raiser)
+        expect(send("owner", "POST", ext_url), code, detail)
+
+    # Multi-worker guard.
+    monkeypatch.setenv("AUTH_WORKERS", "2")
+    expect(send("owner", "POST", ext_url), 503, "EXTRACTION_CONFIG")
+    monkeypatch.setenv("AUTH_WORKERS", "1")
+
+    # Non-allowlisted PDF is rejected with 403 EXTRACTION_NOT_ALLOWED.
+    _, path2 = _create(send, "owner")
+    doc_non_synth = expect(_upload(send, path2, pdf_bytes(1)), 201).json()
+    expect(
+        send("owner", "POST", f"{path2}/documents/{doc_non_synth['id']}/extraction"),
+        403,
+        "EXTRACTION_NOT_ALLOWED",
+    )
+
+
+def test_gemini_concurrent_busy_and_stale_digest(scenario, root, monkeypatch):
+    from datetime import UTC, datetime
+    from threading import Event
+
+    from app.modules.extraction.provider import GeminiRealExtractionProvider
+
+    engine, users, send, _ = scenario
+    primary_pdf = (_RUNTIME_FIXTURES / "synthetic_case_primary.pdf").read_bytes()
+    _, path = _create(send, "owner")
+    expect(send("owner", "PUT", f"{path}/members/{users['staff']}"), 204)
+    doc = expect(_upload(send, path, primary_pdf), 201).json()
+    ext_url = f"{path}/documents/{doc['id']}/extraction"
+
+    manifest_path = root / "synthetic_manifest.json"
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "documents": [
+                    {
+                        "sha256": hashlib.sha256(primary_pdf).hexdigest(),
+                        "synthetic_confirmed": True,
+                        "cloud_approved": True,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setenv("MEDICAL_RECORD_AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-fake-key-do-not-use")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "low")
+    monkeypatch.setenv("MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST", str(manifest_path))
+    monkeypatch.setenv("AUTH_WORKERS", "1")
+
+    entered = Event()
+    release = Event()
+
+    def slow_extract(self, document):
+        entered.set()
+        assert release.wait(timeout=5.0)
+        return ExtractionResult(
+            source="gemini",
+            outcome="succeeded",
+            pipeline_key="b" * 64,
+            metadata={
+                "provider": "gemini",
+                "model": "gemini-3.5-flash-lite",
+                "thinking_level": "minimal",
+                "prompt_version": "extraction_v3",
+                "parser_version": "1",
+                "pipeline_version": "1",
+                "schema_version": "1",
+                "duration_ms": 50,
+                "retry_count": 0,
+                "attempted_at": datetime(2026, 12, 14, tzinfo=UTC).isoformat(),
+            },
+            groups=service._empty_groups(),
+        )
+
+    monkeypatch.setattr(GeminiRealExtractionProvider, "extract", slow_extract)
+
+    def first_call():
+        return send("owner", "POST", ext_url)
+
+    def second_call():
+        assert entered.wait(timeout=5.0)
+        try:
+            return send("staff", "POST", ext_url)
+        finally:
+            release.set()
+
+    responses = simultaneous(first_call, second_call)
+    statuses = sorted(r.status_code for r in responses)
+    assert statuses == [200, 409]
+    busy = [r for r in responses if r.status_code == 409][0]
+    expect(busy, 409, "EXTRACTION_BUSY")
+
+    # Concurrent document digest change during inference -> 409 EXTRACTION_STALE.
+    def mutating_extract(self, document):
+        with engine.begin() as conn:
+            conn.execute(
+                service._DOCUMENTS.update()
+                .where(service._DOCUMENTS.c.id == document.document_id)
+                .values(content_sha256="f" * 64)
+            )
+        return ExtractionResult(
+            source="gemini",
+            outcome="succeeded",
+            pipeline_key="c" * 64,
+            metadata={
+                "provider": "gemini",
+                "model": "gemini-3.5-flash-lite",
+                "thinking_level": "minimal",
+                "prompt_version": "extraction_v3",
+                "parser_version": "1",
+                "pipeline_version": "1",
+                "schema_version": "1",
+                "duration_ms": 10,
+                "retry_count": 0,
+                "attempted_at": datetime(2026, 12, 14, tzinfo=UTC).isoformat(),
+            },
+            groups=service._empty_groups(),
+        )
+
+    # Change thinking level so pipeline_key is stale and re-extraction runs,
+    # then mutate document digest during inference -> 409 EXTRACTION_STALE.
+    monkeypatch.setenv("GEMINI_THINKING_LEVEL", "medium")
+    monkeypatch.setattr(GeminiRealExtractionProvider, "extract", mutating_extract)
+    expect(send("owner", "POST", ext_url), 409, "EXTRACTION_STALE")

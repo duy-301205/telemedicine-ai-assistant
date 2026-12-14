@@ -251,3 +251,66 @@ def test_canonical_fingerprint_normalizes_unicode_and_timezone(xray_schema):
     raw["medicalRecord"]["provenance"]["resultUpdatedAt"] = NOW
     second = type(snapshot).model_validate(raw)
     assert source_fingerprint(first) == source_fingerprint(second)
+
+
+def test_gemini_extraction_provenance_and_pipeline_key_fingerprint(xray_schema):
+    from app.modules.reports.sources import (
+        project_sources,
+        source_fingerprint,
+        source_readiness,
+    )
+
+    with xray_schema.begin() as connection:
+        owner = insert_user(connection)
+        case_id = insert_case(connection, owner=owner)
+        doc_id = uuid4()
+        connection.execute(
+            MedicalDocument.__table__.insert().values(
+                id=doc_id,
+                case_id=case_id,
+                original_filename="synthetic.pdf",
+                size_bytes=100,
+                page_count=2,
+                content_sha256="b" * 64,
+                uploaded_at=NOW,
+            )
+        )
+        groups = {group: [] for group in GROUPS}
+        groups["symptoms"].append(
+            {
+                "value": "Ho khan",
+                "citation": {
+                    "document_id": str(doc_id),
+                    "page": 1,
+                    "source_text": "Ho khan",
+                    "rect": {"left": 0.1, "top": 0.1, "right": 0.5, "bottom": 0.2},
+                },
+            }
+        )
+        connection.execute(
+            MedicalExtraction.__table__.insert().values(
+                document_id=doc_id,
+                source="gemini",
+                pipeline_key="k" * 64,
+                metadata_json={"model": "gemini-3.5-flash-lite"},
+                status="succeeded",
+                groups=groups,
+                updated_at=NOW,
+            )
+        )
+        first = project_sources(connection, case_id)
+        assert first.medicalRecord.provenance.providerId == "gemini"
+        assert first.medicalRecord.provenance.providerVersion == "k" * 64
+
+        connection.execute(
+            MedicalExtraction.__table__.update()
+            .where(MedicalExtraction.document_id == doc_id)
+            .values(pipeline_key="m" * 64)
+        )
+        second = project_sources(connection, case_id)
+
+    assert source_fingerprint(first) != source_fingerprint(second)
+    assert (
+        source_readiness(first, GENERATOR).sourceToken
+        != source_readiness(second, GENERATOR).sourceToken
+    )

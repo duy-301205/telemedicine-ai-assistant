@@ -1,28 +1,46 @@
 import io
 import math
+import os
+from datetime import datetime
+from threading import Lock
 from typing import Any
 from uuid import UUID
 
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection, RowMapping
 from starlette.exceptions import HTTPException
 
+from app.core.extraction_config import (
+    ExtractionConfig,
+    ExtractionConfigurationError,
+    load_extraction_config,
+)
 from app.db.medical_record_models import MedicalDocument, MedicalExtraction
 from app.modules.authorization.dependencies import Permission, RequestAuthorization
 from app.modules.cases.authorization import authorized_case_mutation
 from app.modules.documents import service as documents_service
 from app.modules.documents.storage import PrivateStorage
 from app.modules.extraction.provider import (
+    ExtractionConfigError,
     ExtractionDocument,
+    ExtractionNotAllowedError,
     ExtractionProvider,
+    ExtractionQuotaError,
     ExtractionResult,
+    ExtractionTimeoutError,
     ExtractionUnavailableError,
+    GeminiRealExtractionProvider,
     InvalidExtractionError,
     MockExtractionProvider,
+    UnsupportedDocumentError,
+    UnverifiedSourceError,
+    compute_pipeline_key,
+    get_extraction_provider,
 )
+from app.modules.extraction.real_ai.gemini_provider import PROMPT_VERSION
 
 GROUP_KEYS = (
     "symptoms",
@@ -35,6 +53,17 @@ _RECT_KEYS = frozenset({"left", "top", "right", "bottom"})
 _DOCUMENTS = MedicalDocument.__table__
 _EXTRACTIONS = MedicalExtraction.__table__
 _DEFAULT_PROVIDER = MockExtractionProvider()
+_REAL_INFERENCE_LOCK = Lock()
+
+_NON_RETRYABLE_ERRORS = frozenset(
+    {
+        "INVALID_EXTRACTION",
+        "EXTRACTION_CONFIG",
+        "EXTRACTION_QUOTA",
+        "UNSUPPORTED_DOCUMENT",
+        "UNVERIFIED_SOURCE",
+    }
+)
 
 
 def _empty_groups() -> dict[str, list[dict[str, Any]]]:
@@ -130,9 +159,11 @@ def _validate_result(
     page_count: int,
     content: bytes,
 ) -> dict[str, list[dict[str, Any]]] | None:
-    if result.source != "mock":
+    if result.source not in {"mock", "gemini"}:
         raise InvalidExtractionError("Unsupported extraction source")
     if result.outcome == "no_fixture":
+        if result.source != "mock":
+            raise InvalidExtractionError("no_fixture is only supported for mock")
         if result.groups is not None:
             if not isinstance(result.groups, dict) or set(result.groups) != set(
                 GROUP_KEYS
@@ -173,37 +204,120 @@ def _validate_result(
     return normalized
 
 
-def _format_row(document_id: UUID, row: RowMapping | None) -> dict[str, Any]:
+def _configured_context() -> tuple[str, str | None]:
+    raw_provider = os.environ.get("MEDICAL_RECORD_AI_PROVIDER", "mock")
+    if raw_provider == "mock":
+        return "mock", None
+    if raw_provider == "gemini":
+        try:
+            config = load_extraction_config()
+            return "gemini", compute_pipeline_key(config)
+        except ExtractionConfigurationError:
+            return "gemini", None
+    return "mock", None
+
+
+def _provenance_payload(row: RowMapping) -> dict[str, Any]:
+    meta = row["metadata_json"] if isinstance(row["metadata_json"], dict) else {}
+    return {
+        "provider": row["source"],
+        "pipeline_key": row["pipeline_key"],
+        "model": meta.get("model"),
+        "prompt_version": meta.get("prompt_version"),
+    }
+
+
+def _format_row(
+    document_id: UUID,
+    row: RowMapping | None,
+    *,
+    configured_source: str | None = None,
+    configured_pipeline_key: str | None = None,
+) -> dict[str, Any]:
+    if configured_source is None:
+        configured_source, configured_pipeline_key = _configured_context()
+
     if row is None:
         return {
             "document_id": document_id,
-            "source": "mock",
+            "source": configured_source,
             "status": "not_started",
         }
+
     status = row["status"]
+    source = row["source"]
     if status == "succeeded":
-        return {
+        payload: dict[str, Any] = {
             "document_id": document_id,
-            "source": row["source"],
+            "source": source,
             "status": "succeeded",
             "groups": row["groups"],
         }
-    if status == "no_fixture":
-        return {
+    elif status == "no_fixture":
+        payload = {
             "document_id": document_id,
-            "source": row["source"],
+            "source": source,
             "status": "no_fixture",
             "groups": _empty_groups(),
         }
-    error_code = row["error_code"]
+    else:
+        error_code = row["error_code"]
+        payload = {
+            "document_id": document_id,
+            "source": source,
+            "status": "failed",
+            "error": {
+                "code": error_code,
+                "retryable": error_code not in _NON_RETRYABLE_ERRORS,
+            },
+        }
+
+    config_changed = configured_source != source
+    stale = bool(
+        source == "gemini"
+        and configured_source == "gemini"
+        and configured_pipeline_key is not None
+        and row["pipeline_key"] != configured_pipeline_key
+    )
+    last_attempt = row["last_attempt"]
+    has_separate_attempt_error = (
+        isinstance(last_attempt, dict)
+        and status in {"succeeded", "no_fixture"}
+        and last_attempt.get("status") == "failed"
+    )
+    include_real_meta = (
+        source == "gemini" or config_changed or stale or has_separate_attempt_error
+    )
+
+    if config_changed:
+        payload["configured_source"] = configured_source
+        payload["configuration_changed"] = True
+    if include_real_meta:
+        payload["stale"] = stale
+        payload["provenance"] = _provenance_payload(row)
+        if isinstance(last_attempt, dict):
+            payload["last_attempt"] = last_attempt
+    return payload
+
+
+def _build_attempt(
+    *,
+    source: str,
+    status: str,
+    error_code: str | None,
+    pipeline_key: str | None,
+    model: str | None,
+    prompt_version: str | None,
+    attempted_at: datetime,
+) -> dict[str, Any]:
     return {
-        "document_id": document_id,
-        "source": row["source"],
-        "status": "failed",
-        "error": {
-            "code": error_code,
-            "retryable": error_code != "INVALID_EXTRACTION",
-        },
+        "source": source,
+        "status": status,
+        "error_code": error_code,
+        "pipeline_key": pipeline_key,
+        "model": model,
+        "prompt_version": prompt_version,
+        "attempted_at": attempted_at.isoformat(),
     }
 
 
@@ -211,18 +325,25 @@ def _upsert_extraction(
     connection: Connection,
     *,
     document_id: UUID,
+    source: str,
     status: str,
     groups: dict[str, Any] | None,
     error_code: str | None,
-    updated_at: Any,
+    updated_at: datetime,
+    pipeline_key: str | None = None,
+    metadata_json: dict[str, Any] | None = None,
+    last_attempt: dict[str, Any] | None = None,
 ) -> RowMapping:
     stmt = pg_insert(_EXTRACTIONS).values(
         document_id=document_id,
-        source="mock",
+        source=source,
         status=status,
         groups=groups,
         error_code=error_code,
         updated_at=updated_at,
+        pipeline_key=pipeline_key,
+        metadata_json=metadata_json,
+        last_attempt=last_attempt,
     )
     upsert = stmt.on_conflict_do_update(
         index_elements=[_EXTRACTIONS.c.document_id],
@@ -232,9 +353,38 @@ def _upsert_extraction(
             "groups": stmt.excluded.groups,
             "error_code": stmt.excluded.error_code,
             "updated_at": stmt.excluded.updated_at,
+            "pipeline_key": stmt.excluded.pipeline_key,
+            "metadata_json": stmt.excluded.metadata_json,
+            "last_attempt": stmt.excluded.last_attempt,
         },
     ).returning(_EXTRACTIONS)
     return connection.execute(upsert).mappings().one()
+
+
+def _update_last_attempt_only(
+    connection: Connection,
+    *,
+    document_id: UUID,
+    last_attempt: dict[str, Any],
+) -> RowMapping:
+    stmt = (
+        update(_EXTRACTIONS)
+        .where(_EXTRACTIONS.c.document_id == document_id)
+        .values(last_attempt=last_attempt)
+        .returning(_EXTRACTIONS)
+    )
+    return connection.execute(stmt).mappings().one()
+
+
+def _row_snapshot(row: RowMapping | None) -> tuple[Any, ...] | None:
+    if row is None:
+        return None
+    return (
+        row["source"],
+        row["status"],
+        row["pipeline_key"],
+        row["updated_at"],
+    )
 
 
 def get_extraction(
@@ -253,14 +403,60 @@ def get_extraction(
     return _format_row(document_id, row)
 
 
-def process_extraction(
+def _resolve_active_provider(
+    injected: ExtractionProvider | None,
+) -> tuple[str, ExtractionConfig | None, ExtractionProvider, str | None]:
+    if injected is not None:
+        if isinstance(injected, GeminiRealExtractionProvider):
+            return "gemini", injected._config, injected, injected.pipeline_key
+        return "mock", None, injected, None
+
+    raw_provider = os.environ.get("MEDICAL_RECORD_AI_PROVIDER", "mock")
+    if raw_provider == "mock":
+        return "mock", None, _DEFAULT_PROVIDER, None
+    if raw_provider != "gemini":
+        raise HTTPException(503, detail="EXTRACTION_CONFIG")
+
+    if os.environ.get("AUTH_WORKERS", "1") != "1":
+        raise HTTPException(503, detail="EXTRACTION_CONFIG")
+
+    try:
+        config, resolved = get_extraction_provider()
+    except ExtractionConfigError:
+        raise HTTPException(503, detail="EXTRACTION_CONFIG") from None
+
+    assert isinstance(resolved, GeminiRealExtractionProvider)
+    return "gemini", config, resolved, resolved.pipeline_key
+
+
+def _map_exception_to_error(exc: Exception) -> tuple[int, str]:
+    if isinstance(exc, HTTPException):
+        if exc.status_code == 503 and exc.detail == "STORAGE_UNAVAILABLE":
+            return 503, "STORAGE_UNAVAILABLE"
+        raise exc
+    if isinstance(exc, UnsupportedDocumentError):
+        return 422, "UNSUPPORTED_DOCUMENT"
+    if isinstance(exc, ExtractionTimeoutError):
+        return 503, "EXTRACTION_TIMEOUT"
+    if isinstance(exc, ExtractionConfigError):
+        return 503, "EXTRACTION_CONFIG"
+    if isinstance(exc, ExtractionQuotaError):
+        return 503, "EXTRACTION_QUOTA"
+    if isinstance(exc, ExtractionUnavailableError):
+        return 503, "EXTRACTION_UNAVAILABLE"
+    if isinstance(exc, UnverifiedSourceError):
+        return 500, "UNVERIFIED_SOURCE"
+    if isinstance(exc, InvalidExtractionError):
+        return 500, "INVALID_EXTRACTION"
+    return 500, "INVALID_EXTRACTION"
+
+
+def _persist_mock(
     auth: RequestAuthorization,
     case_id: UUID,
     document_id: UUID,
-    *,
-    provider: ExtractionProvider | None = None,
+    active_provider: ExtractionProvider,
 ) -> dict[str, Any]:
-    active_provider = provider or _DEFAULT_PROVIDER
     pending_error: HTTPException | None = None
     response_payload: dict[str, Any] | None = None
 
@@ -288,9 +484,18 @@ def process_extraction(
             .mappings()
             .one_or_none()
         )
-        if existing is not None and existing["status"] in ("succeeded", "no_fixture"):
+        if (
+            existing is not None
+            and existing["status"] in ("succeeded", "no_fixture")
+            and existing["source"] == "mock"
+        ):
             auth.record_mutation_activity(mutation)
-            return _format_row(document_id, existing)
+            return _format_row(
+                document_id,
+                existing,
+                configured_source="mock",
+                configured_pipeline_key=None,
+            )
 
         now = auth.service.clock()
         try:
@@ -311,49 +516,269 @@ def process_extraction(
             saved = _upsert_extraction(
                 connection,
                 document_id=document_id,
+                source="mock",
                 status=result.outcome,
                 groups=validated_groups,
                 error_code=None,
                 updated_at=now,
+                pipeline_key=None,
+                metadata_json=None,
+                last_attempt=_build_attempt(
+                    source="mock",
+                    status=result.outcome,
+                    error_code=None,
+                    pipeline_key=None,
+                    model=None,
+                    prompt_version=None,
+                    attempted_at=now,
+                ),
             )
             auth.record_mutation_activity(mutation)
-            response_payload = _format_row(document_id, saved)
-        except HTTPException as exc:
-            if exc.status_code == 503 and exc.detail == "STORAGE_UNAVAILABLE":
+            response_payload = _format_row(
+                document_id,
+                saved,
+                configured_source="mock",
+                configured_pipeline_key=None,
+            )
+        except Exception as exc:
+            status_code, error_code = _map_exception_to_error(exc)
+            attempt = _build_attempt(
+                source="mock",
+                status="failed",
+                error_code=error_code,
+                pipeline_key=None,
+                model=None,
+                prompt_version=None,
+                attempted_at=now,
+            )
+            if existing is not None and existing["status"] in (
+                "succeeded",
+                "no_fixture",
+            ):
+                _update_last_attempt_only(
+                    connection, document_id=document_id, last_attempt=attempt
+                )
+            else:
                 _upsert_extraction(
                     connection,
                     document_id=document_id,
+                    source="mock",
                     status="failed",
                     groups=None,
-                    error_code="STORAGE_UNAVAILABLE",
+                    error_code=error_code,
                     updated_at=now,
+                    pipeline_key=None,
+                    metadata_json=None,
+                    last_attempt=attempt,
                 )
-                auth.record_mutation_activity(mutation)
-                pending_error = HTTPException(503, detail="STORAGE_UNAVAILABLE")
+            auth.record_mutation_activity(mutation)
+            pending_error = HTTPException(status_code, detail=error_code)
+
+    if pending_error is not None:
+        raise pending_error
+    assert response_payload is not None
+    return response_payload
+
+
+def process_extraction(
+    auth: RequestAuthorization,
+    case_id: UUID,
+    document_id: UUID,
+    *,
+    provider: ExtractionProvider | None = None,
+) -> dict[str, Any]:
+    active_source, active_config, active_provider, active_pipeline_key = (
+        _resolve_active_provider(provider)
+    )
+    if active_source == "mock":
+        return _persist_mock(auth, case_id, document_id, active_provider)
+
+    assert isinstance(active_provider, GeminiRealExtractionProvider)
+    assert active_pipeline_key is not None
+    configured_model = active_config.model if active_config else None
+
+    # Transaction 1: authorize, check cache/reuse, and capture row snapshot.
+    with authorized_case_mutation(auth, case_id) as (mutation, _case):
+        connection = mutation.connection
+        document = (
+            connection.execute(
+                select(_DOCUMENTS).where(
+                    _DOCUMENTS.c.id == document_id,
+                    _DOCUMENTS.c.case_id == case_id,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if document is None:
+            raise HTTPException(404, detail="NOT_FOUND")
+        doc_snapshot = dict(document)
+        existing = (
+            connection.execute(
+                select(_EXTRACTIONS)
+                .where(_EXTRACTIONS.c.document_id == document_id)
+                .with_for_update()
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if (
+            existing is not None
+            and existing["status"] == "succeeded"
+            and existing["source"] == "gemini"
+            and existing["pipeline_key"] == active_pipeline_key
+        ):
+            auth.record_mutation_activity(mutation)
+            return _format_row(
+                document_id,
+                existing,
+                configured_source="gemini",
+                configured_pipeline_key=active_pipeline_key,
+            )
+        initial_row_snapshot = _row_snapshot(existing)
+
+    # Outside DB transaction: read verified bytes and enforce synthetic allowlist.
+    content: bytes | None = None
+    extracted_result: ExtractionResult | None = None
+    validated_groups: dict[str, list[dict[str, Any]]] | None = None
+    failure: tuple[int, str] | None = None
+
+    try:
+        content = documents_service.read_document_bytes(
+            PrivateStorage.from_environment(), doc_snapshot
+        )
+        active_provider.validate_synthetic_allowlist(content)
+    except ExtractionNotAllowedError:
+        raise HTTPException(403, detail="EXTRACTION_NOT_ALLOWED") from None
+    except Exception as exc:
+        failure = _map_exception_to_error(exc)
+
+    if failure is None:
+        assert content is not None
+        if not _REAL_INFERENCE_LOCK.acquire(blocking=False):
+            raise HTTPException(409, detail="EXTRACTION_BUSY")
+        try:
+            # Re-verify current account/session/role before sending to Gemini.
+            auth.require(Permission.ACCOUNT)
+            extracted_result = active_provider.extract(
+                ExtractionDocument(
+                    document_id=doc_snapshot["id"],
+                    content_sha256=doc_snapshot["content_sha256"],
+                    page_count=doc_snapshot["page_count"],
+                    content=content,
+                )
+            )
+            validated_groups = _validate_result(
+                extracted_result,
+                doc_snapshot["id"],
+                doc_snapshot["page_count"],
+                content,
+            )
+        except ExtractionNotAllowedError:
+            raise HTTPException(403, detail="EXTRACTION_NOT_ALLOWED") from None
+        except Exception as exc:
+            failure = _map_exception_to_error(exc)
+        finally:
+            _REAL_INFERENCE_LOCK.release()
+
+    # Transaction 2: re-check access, document digest, and row snapshot before commit.
+    pending_error: HTTPException | None = None
+    response_payload: dict[str, Any] | None = None
+
+    with authorized_case_mutation(auth, case_id) as (mutation, _case):
+        connection = mutation.connection
+        fresh_doc = (
+            connection.execute(
+                select(_DOCUMENTS).where(
+                    _DOCUMENTS.c.id == document_id,
+                    _DOCUMENTS.c.case_id == case_id,
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if (
+            fresh_doc is None
+            or fresh_doc["content_sha256"] != doc_snapshot["content_sha256"]
+        ):
+            raise HTTPException(409, detail="EXTRACTION_STALE")
+
+        current_row = (
+            connection.execute(
+                select(_EXTRACTIONS)
+                .where(_EXTRACTIONS.c.document_id == document_id)
+                .with_for_update()
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if _row_snapshot(current_row) != initial_row_snapshot:
+            raise HTTPException(409, detail="EXTRACTION_STALE")
+
+        now = auth.service.clock()
+        if failure is None:
+            assert extracted_result is not None
+            attempt = _build_attempt(
+                source="gemini",
+                status=extracted_result.outcome,
+                error_code=None,
+                pipeline_key=active_pipeline_key,
+                model=configured_model,
+                prompt_version=PROMPT_VERSION,
+                attempted_at=now,
+            )
+            saved = _upsert_extraction(
+                connection,
+                document_id=document_id,
+                source="gemini",
+                status=extracted_result.outcome,
+                groups=validated_groups,
+                error_code=None,
+                updated_at=now,
+                pipeline_key=active_pipeline_key,
+                metadata_json=extracted_result.metadata,
+                last_attempt=attempt,
+            )
+            auth.record_mutation_activity(mutation)
+            response_payload = _format_row(
+                document_id,
+                saved,
+                configured_source="gemini",
+                configured_pipeline_key=active_pipeline_key,
+            )
+        else:
+            status_code, error_code = failure
+            attempt = _build_attempt(
+                source="gemini",
+                status="failed",
+                error_code=error_code,
+                pipeline_key=active_pipeline_key,
+                model=configured_model,
+                prompt_version=PROMPT_VERSION,
+                attempted_at=now,
+            )
+            if current_row is not None and current_row["status"] in (
+                "succeeded",
+                "no_fixture",
+            ):
+                _update_last_attempt_only(
+                    connection, document_id=document_id, last_attempt=attempt
+                )
             else:
-                raise
-        except ExtractionUnavailableError:
-            _upsert_extraction(
-                connection,
-                document_id=document_id,
-                status="failed",
-                groups=None,
-                error_code="EXTRACTION_UNAVAILABLE",
-                updated_at=now,
-            )
+                _upsert_extraction(
+                    connection,
+                    document_id=document_id,
+                    source="gemini",
+                    status="failed",
+                    groups=None,
+                    error_code=error_code,
+                    updated_at=now,
+                    pipeline_key=active_pipeline_key,
+                    metadata_json=None,
+                    last_attempt=attempt,
+                )
             auth.record_mutation_activity(mutation)
-            pending_error = HTTPException(503, detail="EXTRACTION_UNAVAILABLE")
-        except InvalidExtractionError:
-            _upsert_extraction(
-                connection,
-                document_id=document_id,
-                status="failed",
-                groups=None,
-                error_code="INVALID_EXTRACTION",
-                updated_at=now,
-            )
-            auth.record_mutation_activity(mutation)
-            pending_error = HTTPException(500, detail="INVALID_EXTRACTION")
+            pending_error = HTTPException(status_code, detail=error_code)
 
     if pending_error is not None:
         raise pending_error

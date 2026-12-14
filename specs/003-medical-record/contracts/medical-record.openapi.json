@@ -360,9 +360,10 @@
             }
           },
           "401": {"$ref": "#/components/responses/Authentication"},
-          "403": {"$ref": "#/components/responses/ForbiddenWrite"},
+          "403": {"$ref": "#/components/responses/ExtractionForbiddenWrite"},
           "404": {"$ref": "#/components/responses/ResourceNotFound"},
-          "422": {"$ref": "#/components/responses/Validation"},
+          "409": {"$ref": "#/components/responses/ExtractionConflict"},
+          "422": {"$ref": "#/components/responses/ExtractionValidation"},
           "500": {"$ref": "#/components/responses/InvalidExtraction"},
           "503": {"$ref": "#/components/responses/ExtractionUnavailable"}
         },
@@ -739,13 +740,38 @@
           {"$ref": "#/components/schemas/ExtractionFailed"}
         ]
       },
+      "ExtractionProvenance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["provider","pipeline_key","model","prompt_version"],
+        "properties": {
+          "provider": {"type": "string","nullable": true,"enum": ["mock","gemini",null]},
+          "pipeline_key": {"type": "string","nullable": true},
+          "model": {"type": "string","nullable": true},
+          "prompt_version": {"type": "string","nullable": true}
+        }
+      },
+      "ExtractionAttempt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source","status","error_code","pipeline_key","model","prompt_version","attempted_at"],
+        "properties": {
+          "source": {"type": "string","enum": ["mock","gemini"]},
+          "status": {"type": "string","enum": ["succeeded","no_fixture","failed"]},
+          "error_code": {"type": "string","nullable": true},
+          "pipeline_key": {"type": "string","nullable": true},
+          "model": {"type": "string","nullable": true},
+          "prompt_version": {"type": "string","nullable": true},
+          "attempted_at": {"type": "string","format": "date-time"}
+        }
+      },
       "ExtractionNotStarted": {
         "type": "object",
         "additionalProperties": false,
         "required": ["document_id","source","status"],
         "properties": {
           "document_id": {"type": "string","format": "uuid"},
-          "source": {"type": "string","enum": ["mock"]},
+          "source": {"type": "string","enum": ["mock","gemini"]},
           "status": {"type": "string","enum": ["not_started"]}
         }
       },
@@ -755,7 +781,7 @@
         "required": ["document_id","source","status","groups"],
         "properties": {
           "document_id": {"type": "string","format": "uuid"},
-          "source": {"type": "string","enum": ["mock"]},
+          "source": {"type": "string","enum": ["mock","gemini"]},
           "status": {"type": "string","enum": ["succeeded"]},
           "groups": {
             "type": "object",
@@ -768,7 +794,12 @@
               "allergies": {"type": "array","items": {"$ref": "#/components/schemas/ExtractedItem"}},
               "test_times": {"type": "array","items": {"$ref": "#/components/schemas/ExtractedItem"}}
             }
-          }
+          },
+          "configured_source": {"type": "string","enum": ["mock","gemini"]},
+          "configuration_changed": {"type": "boolean"},
+          "stale": {"type": "boolean"},
+          "provenance": {"$ref": "#/components/schemas/ExtractionProvenance"},
+          "last_attempt": {"$ref": "#/components/schemas/ExtractionAttempt"}
         },
         "example": {
           "document_id": "54f55db4-898a-4dc1-aa52-e549e6d10bdd",
@@ -812,7 +843,12 @@
               "allergies": {"type": "array","items": {"$ref": "#/components/schemas/ExtractedItem"},"maxItems": 0},
               "test_times": {"type": "array","items": {"$ref": "#/components/schemas/ExtractedItem"},"maxItems": 0}
             }
-          }
+          },
+          "configured_source": {"type": "string","enum": ["mock","gemini"]},
+          "configuration_changed": {"type": "boolean"},
+          "stale": {"type": "boolean"},
+          "provenance": {"$ref": "#/components/schemas/ExtractionProvenance"},
+          "last_attempt": {"$ref": "#/components/schemas/ExtractionAttempt"}
         },
         "example": {
           "document_id": "54f55db4-898a-4dc1-aa52-e549e6d10bdd",
@@ -827,20 +863,37 @@
         "required": ["document_id","source","status","error"],
         "properties": {
           "document_id": {"type": "string","format": "uuid"},
-          "source": {"type": "string","enum": ["mock"]},
+          "source": {"type": "string","enum": ["mock","gemini"]},
           "status": {"type": "string","enum": ["failed"]},
           "error": {
             "type": "object",
             "additionalProperties": false,
             "required": ["code","retryable"],
             "properties": {
-              "code": {"type": "string","enum": ["EXTRACTION_UNAVAILABLE","INVALID_EXTRACTION","STORAGE_UNAVAILABLE"]},
+              "code": {
+                "type": "string",
+                "enum": [
+                  "EXTRACTION_UNAVAILABLE",
+                  "INVALID_EXTRACTION",
+                  "STORAGE_UNAVAILABLE",
+                  "EXTRACTION_TIMEOUT",
+                  "EXTRACTION_CONFIG",
+                  "EXTRACTION_QUOTA",
+                  "UNSUPPORTED_DOCUMENT",
+                  "UNVERIFIED_SOURCE"
+                ]
+              },
               "retryable": {
                 "type": "boolean",
-                "description": "false cho INVALID_EXTRACTION; true cho lỗi provider hoặc storage tạm thời."
+                "description": "false cho lỗi cấu hình/quota/tài liệu không hỗ trợ/validation không tự khắc phục; true cho lỗi provider, timeout hoặc storage tạm thời."
               }
             }
-          }
+          },
+          "configured_source": {"type": "string","enum": ["mock","gemini"]},
+          "configuration_changed": {"type": "boolean"},
+          "stale": {"type": "boolean"},
+          "provenance": {"$ref": "#/components/schemas/ExtractionProvenance"},
+          "last_attempt": {"$ref": "#/components/schemas/ExtractionAttempt"}
         }
       },
       "ExtractedItem": {
@@ -1123,8 +1176,8 @@
           }
         }
       },
-      "InvalidExtraction": {
-        "description": "Mã lỗi: INTERNAL_ERROR, INVALID_EXTRACTION.",
+      "ExtractionForbiddenWrite": {
+        "description": "Thiếu quyền, cần đổi mật khẩu, CSRF thất bại hoặc PDF ngoài danh sách tổng hợp.",
         "headers": {"Cache-Control": {"schema": {"type": "string","enum": ["no-store"]}}},
         "content": {
           "application/json": {
@@ -1133,7 +1186,58 @@
               "additionalProperties": false,
               "required": ["code","message"],
               "properties": {
-                "code": {"type": "string","enum": ["INTERNAL_ERROR","INVALID_EXTRACTION"]},
+                "code": {"type": "string","enum": ["ACCESS_DENIED","PASSWORD_CHANGE_REQUIRED","CSRF_REJECTED","EXTRACTION_NOT_ALLOWED"]},
+                "message": {"type": "string"}
+              }
+            }
+          }
+        }
+      },
+      "ExtractionConflict": {
+        "description": "Mã lỗi: EXTRACTION_BUSY, EXTRACTION_STALE.",
+        "headers": {"Cache-Control": {"schema": {"type": "string","enum": ["no-store"]}}},
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code","message"],
+              "properties": {
+                "code": {"type": "string","enum": ["EXTRACTION_BUSY","EXTRACTION_STALE"]},
+                "message": {"type": "string"}
+              }
+            }
+          }
+        }
+      },
+      "ExtractionValidation": {
+        "description": "Mã lỗi: VALIDATION_ERROR, UNSUPPORTED_DOCUMENT.",
+        "headers": {"Cache-Control": {"schema": {"type": "string","enum": ["no-store"]}}},
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code","message"],
+              "properties": {
+                "code": {"type": "string","enum": ["VALIDATION_ERROR","UNSUPPORTED_DOCUMENT"]},
+                "message": {"type": "string"}
+              }
+            }
+          }
+        }
+      },
+      "InvalidExtraction": {
+        "description": "Mã lỗi: INTERNAL_ERROR, INVALID_EXTRACTION, UNVERIFIED_SOURCE.",
+        "headers": {"Cache-Control": {"schema": {"type": "string","enum": ["no-store"]}}},
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code","message"],
+              "properties": {
+                "code": {"type": "string","enum": ["INTERNAL_ERROR","INVALID_EXTRACTION","UNVERIFIED_SOURCE"]},
                 "message": {"type": "string"}
               }
             }
@@ -1158,7 +1262,7 @@
         }
       },
       "ExtractionUnavailable": {
-        "description": "Mã lỗi: SERVICE_UNAVAILABLE, STORAGE_UNAVAILABLE, EXTRACTION_UNAVAILABLE.",
+        "description": "Mã lỗi: SERVICE_UNAVAILABLE, STORAGE_UNAVAILABLE, EXTRACTION_UNAVAILABLE, EXTRACTION_TIMEOUT, EXTRACTION_CONFIG, EXTRACTION_QUOTA.",
         "headers": {"Cache-Control": {"schema": {"type": "string","enum": ["no-store"]}}},
         "content": {
           "application/json": {
@@ -1169,7 +1273,14 @@
               "properties": {
                 "code": {
                   "type": "string",
-                  "enum": ["SERVICE_UNAVAILABLE","STORAGE_UNAVAILABLE","EXTRACTION_UNAVAILABLE"]
+                  "enum": [
+                    "SERVICE_UNAVAILABLE",
+                    "STORAGE_UNAVAILABLE",
+                    "EXTRACTION_UNAVAILABLE",
+                    "EXTRACTION_TIMEOUT",
+                    "EXTRACTION_CONFIG",
+                    "EXTRACTION_QUOTA"
+                  ]
                 },
                 "message": {"type": "string"}
               }

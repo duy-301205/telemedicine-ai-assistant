@@ -168,13 +168,27 @@ def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
         return _UPLOAD_ERRORS[status]
     if operation in _DOCUMENT_OPERATIONS and status == "503":
         return ("SERVICE_UNAVAILABLE", "STORAGE_UNAVAILABLE")
+    if operation == "processExtraction" and status == "403":
+        return (
+            "ACCESS_DENIED",
+            "PASSWORD_CHANGE_REQUIRED",
+            "CSRF_REJECTED",
+            "EXTRACTION_NOT_ALLOWED",
+        )
+    if operation == "processExtraction" and status == "409":
+        return ("EXTRACTION_BUSY", "EXTRACTION_STALE")
+    if operation == "processExtraction" and status == "422":
+        return ("VALIDATION_ERROR", "UNSUPPORTED_DOCUMENT")
     if operation == "processExtraction" and status == "500":
-        return ("INTERNAL_ERROR", "INVALID_EXTRACTION")
+        return ("INTERNAL_ERROR", "INVALID_EXTRACTION", "UNVERIFIED_SOURCE")
     if operation == "processExtraction" and status == "503":
         return (
             "SERVICE_UNAVAILABLE",
             "STORAGE_UNAVAILABLE",
             "EXTRACTION_UNAVAILABLE",
+            "EXTRACTION_TIMEOUT",
+            "EXTRACTION_CONFIG",
+            "EXTRACTION_QUOTA",
         )
     if status == "401":
         return (

@@ -104,14 +104,28 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
 - Scoped review không phát hiện lỗi cản trở closure kỹ thuật. Phạm vi nối quote dựa trên đầu/cuối span, trang, đoạn và thứ tự block, giữ citation riêng. Giá trị context chỉ có khi quote hỗ trợ. Diagnostics yêu cầu allowlist, cờ tường minh và đường dẫn trong experiments. Kết quả rejected lưu riêng và giữ token/model nếu SDK trả. Giới hạn semantic hiện hành được ghi trong phiếu chuyên gia.
 - Lượt closure không sửa code. Tái sử dụng 91/91 targeted tests và Ruff đã đạt trên cùng nội dung mã. Giữ nguyên artefact live/replay, ground truth và báo cáo. Không gửi request Gemini trong phiên. Milestone A PARTIAL, Batch 4 chờ G1.
 
-## Batch 4 · US2 tích hợp · Codex
+### Project Owner Conditional Approval · 14/12/2026
 
-- [ ] T010 [US2] Sau T009, cập nhật specs/003-medical-record/contracts/medical-record.openapi.json theo delta đã duyệt và thêm test contract trước trong tests/test_medical_extraction_contract.py. Ghi nhận test mới chưa đạt cho tới T013. FR06, FR07.
-- [ ] T011 [US2] Sửa backend/app/db/medical_record_models.py, backend/migrations/versions/ và tests/test_medical_extraction.py theo data-model.md D3 Extraction.source, Extraction.status, Extraction.groups, Extraction.error_code, Extraction.updated_at, Extraction.pipeline_key, Extraction.metadata_json, Extraction.last_attempt. Kiểm upgrade, CHECK, bảo toàn Mock và chặn downgrade mất dữ liệu. FR06, FR07.
-- [ ] T012 [US2] Tích hợp extraction/{provider,service}.py với factory và adapter D2, kiểm bytes và validated result từng provider, regression fixture trong tests/test_medical_extraction.py. FR04, FR06.
-- [ ] T013 [US2] Hoàn thiện extraction/{router,service}.py theo P3 và contract, test API/DB race, cache, mất quyền, không giữ transaction, lỗi và activity ở G2, chạy lại T010. FR06, FR07, NFR01, NFR02.
-- [ ] T014 [US2] Cập nhật backend/app/modules/reports/sources.py theo P3, test tests/test_report_sources.py, tests/test_report_generation_api.py và tests/test_doctor_report_transactions.py cho nguồn hỗn hợp, stale và phiên bản 006. FR07.
-- [ ] T015 [US2] Backend Completion Gate G2. Chốt OpenAPI, ghi revision, lệnh và kết quả vào tasks.md. Chỉ giao Antigravity khi SC2 đạt.
+- **Milestone A:** **Technical GO / Conditional Approval** (Project Owner cho phép vượt qua G1 cho mục đích tích hợp kỹ thuật Batch 4 để không trì hoãn phát triển trong thời gian chờ chuyên gia).
+- **Expert Review:** **DEFERRED / PENDING** — Các quy tắc ngữ nghĩa trong [expert-review.md](expert-review.md) sẽ được rà soát lại khi demo với giảng viên hướng dẫn và trước nghiệm thu cuối. Giữ nguyên trạng thái chưa hoàn thành (`[ ]`) của `T006` và `T009` (không giả lập chữ ký hay xác nhận chuyên gia).
+- **Batch 4 (`T010–T015`):** **GO** — Antigravity tiếp quản triển khai Backend Integration theo bàn giao từ Codex tại checkpoint `a175a88f00b46954367e61c52f8bdd83110fa38f`.
+
+## Batch 4 · US2 tích hợp · Antigravity (tiếp quản từ Codex theo Project Owner Conditional Approval)
+
+- [x] T010 [US2] Sau T009, cập nhật specs/003-medical-record/contracts/medical-record.openapi.json theo delta đã duyệt và thêm test contract trước trong tests/test_medical_extraction_contract.py. Ghi nhận test mới chưa đạt cho tới T013. FR06, FR07.
+- [x] T011 [US2] Sửa backend/app/db/medical_record_models.py, backend/migrations/versions/ và tests/test_medical_extraction.py theo data-model.md D3 Extraction.source, Extraction.status, Extraction.groups, Extraction.error_code, Extraction.updated_at, Extraction.pipeline_key, Extraction.metadata_json, Extraction.last_attempt. Kiểm upgrade, CHECK, bảo toàn Mock và chặn downgrade mất dữ liệu. FR06, FR07.
+- [x] T012 [US2] Tích hợp extraction/{provider,service}.py với factory và adapter D2, kiểm bytes và validated result từng provider, regression fixture trong tests/test_medical_extraction.py. FR04, FR06.
+- [x] T013 [US2] Hoàn thiện extraction/{router,service}.py theo P3 và contract, test API/DB race, cache, mất quyền, không giữ transaction, lỗi và activity ở G2, chạy lại T010. FR06, FR07, NFR01, NFR02.
+- [x] T014 [US2] Cập nhật backend/app/modules/reports/sources.py theo P3, test tests/test_report_sources.py, tests/test_report_generation_api.py và tests/test_doctor_report_transactions.py cho nguồn hỗn hợp, stale và phiên bản 006. FR07.
+- [x] T015 [US2] Backend Completion Gate G2. Chốt OpenAPI, ghi revision, lệnh và kết quả vào tasks.md. Chỉ giao Antigravity khi SC2 đạt.
+
+### Batch 4 · Backend Integration & Completion Gate (G2) · 14/12/2026
+
+- **Baseline:** `codex/update` @ `a175a88f00b46954367e61c52f8bdd83110fa38f`.
+- **Database & Migration (PostgreSQL 17.9):** `uv run --locked alembic upgrade head`, `uv run --locked alembic downgrade 0008_medical_case_number`, `uv run --locked alembic upgrade head`, `uv run --locked alembic current --check-heads` → `0009_real_medical_extraction (head)`.
+- **Static checks:** `uv run --locked ruff check --no-cache .` → PASS; `uv run --locked ruff format --check .` → PASS (`164 files already formatted`).
+- **G2 Backend Tests (mocked Gemini SDK/HTTP, 0 live requests):** `uv run --locked pytest -q tests/test_real_ai.py tests/test_medical_record_schema.py tests/test_medical_documents.py tests/test_medical_extraction.py tests/test_medical_extraction_contract.py tests/test_report_sources.py tests/test_report_generation_api.py tests/test_doctor_report_transactions.py tests/test_medical_case_contract.py tests/test_xray_models.py` → `100 passed, 1 warning in 548.85s (0:09:08)` (1 warning: Starlette/AnyIO deprecation).
+- **Trạng thái G2:** **PASS (Developer Technical Verification)** — Sẵn sàng cho Batch 5 (`T016–T017`). `T006` và `T009` giữ `[ ]` (Expert Review DEFERRED/PENDING). Chưa tự xác nhận Independent Review hoặc Live Acceptance.
 
 ## Batch 5 · US3 Web · Antigravity sau T015
 

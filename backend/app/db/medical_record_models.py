@@ -129,15 +129,40 @@ class MedicalExtraction(MedicalRecordBase):
         Column("groups", JSONB(none_as_null=True)),
         Column("error_code", Text),
         Column("updated_at", DateTime(timezone=True), nullable=False),
-        CheckConstraint("source = 'mock'", name="ck_medical_extractions_source"),
+        Column("pipeline_key", Text),
+        Column("metadata_json", JSONB(none_as_null=True)),
+        Column("last_attempt", JSONB(none_as_null=True)),
+        CheckConstraint(
+            "source IN ('mock', 'gemini')", name="ck_medical_extractions_source"
+        ),
         CheckConstraint(
             "status IN ('succeeded', 'no_fixture', 'failed')",
             name="ck_medical_extractions_status",
+        ),
+        CheckConstraint(
+            "NOT (source = 'gemini' AND status = 'no_fixture')",
+            name="ck_medical_extractions_no_fixture_mock_only",
         ),
         CheckConstraint(
             "(status = 'succeeded') = (groups IS NOT NULL) "
             "AND (groups IS NULL OR jsonb_typeof(groups) = 'object') "
             "AND (status = 'failed') = (error_code IS NOT NULL)",
             name="ck_medical_extractions_payload",
+        ),
+        CheckConstraint(
+            "source = 'mock' OR pipeline_key IS NOT NULL",
+            name="ck_medical_extractions_real_pipeline_key",
+        ),
+        CheckConstraint(
+            "metadata_json IS NULL OR jsonb_typeof(metadata_json) = 'object'",
+            name="ck_medical_extractions_metadata_type",
+        ),
+        CheckConstraint(
+            "NOT (source = 'gemini' AND status = 'succeeded') OR metadata_json IS NOT NULL",
+            name="ck_medical_extractions_real_metadata",
+        ),
+        CheckConstraint(
+            "last_attempt IS NULL OR jsonb_typeof(last_attempt) = 'object'",
+            name="ck_medical_extractions_last_attempt_type",
         ),
     )
