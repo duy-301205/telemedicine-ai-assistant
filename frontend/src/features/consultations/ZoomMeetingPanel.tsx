@@ -128,7 +128,7 @@ export function ZoomMeetingPanel({
       if (sdkContainerRef.current) {
         const { width, height } = computeContainerSize(containerRef.current);
         sdkContainerRef.current.style.maxWidth = `${width}px`;
-        sdkContainerRef.current.style.minHeight = `${height}px`;
+        sdkContainerRef.current.style.minHeight = `${height + 64}px`;
       }
     });
     observer.observe(container);
@@ -180,7 +180,7 @@ export function ZoomMeetingPanel({
         }
         const { width, height } = computeContainerSize(containerRef.current);
         rootElement.style.maxWidth = `${width}px`;
-        rootElement.style.minHeight = `${height}px`;
+        rootElement.style.minHeight = `${height + 64}px`;
 
         const client = sdkModule.createClient();
         clientRef.current = client;
