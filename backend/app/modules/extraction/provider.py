@@ -129,6 +129,32 @@ def _format_display_value(item: dict[str, Any]) -> str:
     return value
 
 
+def _evidence_rect(ev: dict[str, Any]) -> dict[str, float]:
+    direct = ev.get("rect")
+    if isinstance(direct, dict):
+        return {
+            "left": float(direct["left"]),
+            "top": float(direct["top"]),
+            "right": float(direct["right"]),
+            "bottom": float(direct["bottom"]),
+        }
+    spans = ev.get("spans")
+    if isinstance(spans, list) and spans:
+        rects = [
+            s["rect"]
+            for s in spans
+            if isinstance(s, dict) and isinstance(s.get("rect"), dict)
+        ]
+        if rects:
+            return {
+                "left": min(float(r["left"]) for r in rects),
+                "top": min(float(r["top"]) for r in rects),
+                "right": max(float(r["right"]) for r in rects),
+                "bottom": max(float(r["bottom"]) for r in rects),
+            }
+    raise UnverifiedSourceError("Evidence entry is missing valid rect or spans")
+
+
 def _merge_evidence(
     evidence_list: list[dict[str, Any]], document_id: UUID
 ) -> dict[str, Any]:
@@ -139,7 +165,7 @@ def _merge_evidence(
         return {
             "document_id": str(document_id),
             "page": ev["page"],
-            "rect": dict(ev["rect"]),
+            "rect": _evidence_rect(ev),
             "source_text": ev["source_text"],
         }
 
@@ -147,15 +173,15 @@ def _merge_evidence(
     if len(pages) != 1:
         raise UnverifiedSourceError("Cross-page evidence cannot form one citation")
 
+    with_rects = [(ev, _evidence_rect(ev)) for ev in evidence_list]
     ordered = sorted(
-        evidence_list,
-        key=lambda ev: (ev["rect"]["top"], ev["rect"]["left"]),
+        with_rects,
+        key=lambda pair: (pair[1]["top"], pair[1]["left"]),
     )
-    merged_rect = dict(ordered[0]["rect"])
-    texts = [str(ordered[0]["source_text"]).strip()]
+    merged_rect = dict(ordered[0][1])
+    texts = [str(ordered[0][0]["source_text"]).strip()]
 
-    for nxt in ordered[1:]:
-        r = nxt["rect"]
+    for nxt_ev, r in ordered[1:]:
         same_line = (
             max(merged_rect["top"], r["top"])
             < min(merged_rect["bottom"], r["bottom"]) + 0.015
@@ -176,13 +202,13 @@ def _merge_evidence(
             "right": max(merged_rect["right"], r["right"]),
             "bottom": max(merged_rect["bottom"], r["bottom"]),
         }
-        nxt_text = str(nxt["source_text"]).strip()
+        nxt_text = str(nxt_ev["source_text"]).strip()
         if nxt_text and nxt_text not in texts:
             texts.append(nxt_text)
 
     return {
         "document_id": str(document_id),
-        "page": ordered[0]["page"],
+        "page": ordered[0][0]["page"],
         "rect": merged_rect,
         "source_text": " ".join(texts),
     }

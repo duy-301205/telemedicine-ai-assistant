@@ -436,6 +436,74 @@ def test_gemini_constraints_pipeline_key_and_citation_adaptation(
         "bottom": 0.12,
     }
 
+    merged_spans = adapt_grounded_groups(
+        {
+            "symptoms": {
+                "items": [
+                    {
+                        "value": "mệt mỏi",
+                        "single_citation_eligible": False,
+                        "evidence": [
+                            {
+                                "page": 1,
+                                "source_text": "Bệnh nhân cảm thấy mệt mỏi từ",
+                                "spans": [
+                                    {
+                                        "start": 0,
+                                        "end": 1,
+                                        "rect": {
+                                            "left": 0.1,
+                                            "top": 0.2,
+                                            "right": 0.2,
+                                            "bottom": 0.22,
+                                        },
+                                    },
+                                    {
+                                        "start": 1,
+                                        "end": 2,
+                                        "rect": {
+                                            "left": 0.2,
+                                            "top": 0.2,
+                                            "right": 0.45,
+                                            "bottom": 0.22,
+                                        },
+                                    },
+                                ],
+                            },
+                            {
+                                "page": 1,
+                                "source_text": "ngày 10/12/2026.",
+                                "spans": [
+                                    {
+                                        "start": 0,
+                                        "end": 1,
+                                        "rect": {
+                                            "left": 0.1,
+                                            "top": 0.225,
+                                            "right": 0.3,
+                                            "bottom": 0.245,
+                                        },
+                                    }
+                                ],
+                            },
+                        ],
+                    }
+                ]
+            }
+        },
+        doc_id,
+    )
+    assert merged_spans["symptoms"][0]["citation"]["rect"] == {
+        "left": 0.1,
+        "top": 0.2,
+        "right": 0.45,
+        "bottom": 0.245,
+    }
+    assert (
+        merged_spans["symptoms"][0]["citation"]["source_text"]
+        == "Bệnh nhân cảm thấy mệt mỏi từ ngày 10/12/2026."
+    )
+
     with pytest.raises(UnverifiedSourceError):
         adapt_grounded_groups(
             {
