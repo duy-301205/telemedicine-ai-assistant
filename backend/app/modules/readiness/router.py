@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.modules.readiness.service import NOT_READY, READY, read_status
@@ -48,5 +48,18 @@ def check_readiness(request: Request) -> JSONResponse:
     return JSONResponse(
         content=payload,
         status_code=200 if payload["status"] == READY["status"] else 503,
+        headers={"Cache-Control": CACHE_CONTROL},
+    )
+
+
+@router.head(
+    "/api/health/ready",
+    include_in_schema=False,
+)
+def check_readiness_head(request: Request) -> Response:
+    payload = read_status(request.app.state.database_engine)
+    return Response(
+        status_code=200 if payload["status"] == READY["status"] else 503,
+        media_type="application/json",
         headers={"Cache-Control": CACHE_CONTROL},
     )

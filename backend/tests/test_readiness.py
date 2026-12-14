@@ -40,6 +40,10 @@ def test_ready_with_real_postgresql(test_database_url, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", test_database_url)
     with TestClient(create_app()) as client:
         assert_response(client.get(PATH), 200, READY)
+        head = client.head(PATH)
+        assert head.status_code == 200
+        assert head.headers["cache-control"] == "no-store"
+        assert head.content == b""
 
 
 def test_startup_rejects_missing_database_url(monkeypatch):
@@ -56,7 +60,11 @@ def test_unavailable_with_real_connection_failure(
     monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
     with TestClient(create_app()) as client:
         response = client.get(PATH)
+        head = client.head(PATH)
     assert_response(response, 503, UNAVAILABLE)
+    assert head.status_code == 503
+    assert head.headers["cache-control"] == "no-store"
+    assert head.content == b""
     assert url.database not in response.text + caplog.text
 
 
@@ -77,7 +85,14 @@ def test_query_failure_double_after_real_connection(
         try:
             response = client.get(PATH)
             assert_response(response, 503, UNAVAILABLE)
+            head = client.head(PATH)
+            assert head.status_code == 503
+            assert head.headers["cache-control"] == "no-store"
+            assert head.content == b""
             assert CANARY not in response.text + caplog.text
         finally:
             event.remove(engine, "before_cursor_execute", fail_query)
         assert_response(client.get(PATH), 200, READY)
+        head_ok = client.head(PATH)
+        assert head_ok.status_code == 200
+        assert head_ok.content == b""
