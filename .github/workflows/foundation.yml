@@ -41,10 +41,15 @@ jobs:
       - name: Start isolated PostgreSQL 17.9
         run: bash .github/scripts/start-ci-postgres.sh telemedicine_test
 
-      - name: Install locked backend dependencies
+      - name: Verify production-only runtime imports (--no-dev)
         working-directory: backend
         run: |
           uv lock --check
+          uv sync --locked --no-dev
+          uv run --no-sync python -c "import httpx, boto3, app.main"
+      - name: Install locked backend dependencies
+        working-directory: backend
+        run: |
           uv sync --locked
       - name: Ruff lint and format
         working-directory: backend
@@ -175,10 +180,15 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install locked backend dependencies
+      - name: Verify production-only runtime imports (--no-dev)
         working-directory: backend
         run: |
           uv lock --check
+          uv sync --locked --no-dev
+          uv run --no-sync python -c "import httpx, boto3, app.main"
+      - name: Install locked backend dependencies
+        working-directory: backend
+        run: |
           uv sync --locked
       - name: Install locked frontend dependencies
         working-directory: frontend
