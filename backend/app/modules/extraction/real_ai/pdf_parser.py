@@ -4,6 +4,7 @@ import hashlib
 import io
 import logging
 import math
+import re
 import unicodedata
 from copy import copy
 
@@ -64,7 +65,52 @@ def _lines(chars):
     return lines
 
 
-def _content(line, crop, rotation):
+def _label(text):
+    name, separator, value = text.strip().partition(":")
+    return bool(
+        separator
+        and 0 < len(name.split()) <= 8
+        and name[0:1].isalpha()
+        and all(c.isalpha() or c in " -_/()" for c in name)
+    ), bool(value.strip())
+
+
+def _split_line(line, viewport):
+    """Separate form fields or short running markers while rejecting other columns."""
+    segments = [[]]
+    previous = None
+    for glyph in sorted(line, key=lambda g: round(g["x0"], 5)):
+        if previous and glyph["x0"] - previous["x1"] > 2 * max(
+            glyph["size"], previous["size"]
+        ):
+            segments.append([])
+        segments[-1].append(glyph)
+        previous = glyph
+    if len(segments) == 1:
+        return [(segments[0], False)]
+    texts = ["".join(g["text"] for g in part).strip() for part in segments]
+    if all(_label(text) == (True, True) for text in texts):
+        return [(part, False) for part in segments]
+    if len(segments) == 2:
+        if _label(texts[0]) == (True, False) and texts[1] and not _label(texts[1])[0]:
+            # Preserve the label and its value within one block. The gap has no glyph.
+            return [(line, True)]
+        x0, top, x1, bottom = viewport
+        margin = 0.08 * (bottom - top)
+        separated = segments[0][-1]["x1"] <= (x0 + x1) / 2 < segments[1][0]["x0"]
+        on_edge = (
+            min(g["top"] for g in line) < top + margin
+            or max(g["bottom"] for g in line) > bottom - margin
+        )
+        marker = re.fullmatch(
+            r"(?:[A-Za-z]{1,8}[-_]?\d{1,12}|(?:Trang|Page)\s+\d{1,3}/\d{1,3})", texts[1]
+        )
+        if separated and on_edge and marker:
+            return [(part, False) for part in segments]
+    raise UnsupportedDocument("Ambiguous columns or overlapping text")
+
+
+def _content(line, crop, rotation, *, label_value_gap=False):
     chunks, spans, origins, normalized = [], [], [], []
     separators = set()
     offset = 0
@@ -84,7 +130,7 @@ def _content(line, crop, rotation):
         if previous:
             gap = g["x0"] - previous["x1"]
             size = max(g["size"], previous["size"])
-            if gap > 2 * size or gap < -0.2 * size:
+            if (gap > 2 * size and not label_value_gap) or gap < -0.2 * size:
                 raise UnsupportedDocument("Ambiguous columns or overlapping text")
             if gap > 0.2 * size and not (chunks[-1].isspace() or text.isspace()):
                 # A geometric separator has no source glyph or invented rectangle.
@@ -180,8 +226,17 @@ def _page(source, remaining):
         heading = None
         paragraph = 0
         last_bottom = None
-        for _, line, cell in _layout(page):
-            text, norm, spans, origins = _content(line, crop, source.rotation)
+        layout = (
+            (segment, cell, allow_gap)
+            for _, line, cell in _layout(page)
+            for segment, allow_gap in (
+                [(line, False)] if cell else _split_line(line, crop)
+            )
+        )
+        for line, cell, allow_gap in layout:
+            text, norm, spans, origins = _content(
+                line, crop, source.rotation, label_value_gap=allow_gap
+            )
             if not norm:
                 continue
             is_heading = norm.endswith(":") or (

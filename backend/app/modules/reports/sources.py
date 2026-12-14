@@ -46,6 +46,7 @@ _SOURCE_ROWS = select(
     _DOCUMENT.c.content_sha256.label("document_digest"),
     _EXTRACTION.c.status.label("extraction_status"),
     _EXTRACTION.c.source.label("extraction_provider"),
+    _EXTRACTION.c.pipeline_key.label("extraction_pipeline_key"),
     _EXTRACTION.c.updated_at.label("extraction_updated"),
     _EXTRACTION.c.groups,
     _IMAGE.c.id.label("image_id"),
@@ -103,7 +104,11 @@ def _medical(row: RowMapping) -> MedicalSourceSnapshot:
             attemptId=None,
             resultUpdatedAt=row["extraction_updated"],
             providerId=row["extraction_provider"],
-            providerVersion=None,
+            providerVersion=(
+                row["extraction_pipeline_key"]
+                if row["extraction_provider"] == "gemini"
+                else None
+            ),
         ),
         documentDigest=row["document_digest"],
         facts=facts,

@@ -174,3 +174,33 @@ def test_extraction_runtime_contract_states_and_access(scenario, root, monkeypat
         "status": "no_fixture",
         "groups": {key: [] for key in service.GROUP_KEYS},
     }
+
+
+def test_real_ai_extraction_contract_schemas_registered(live):
+    post_op = live["paths"][_EXTRACTION_PATH]["post"]
+    assert set(post_op["responses"]) >= {
+        "200",
+        "401",
+        "403",
+        "404",
+        "409",
+        "422",
+        "500",
+        "503",
+    }
+    schemas = live["components"]["schemas"]
+    assert "ExtractionProvenance" in schemas
+    assert "ExtractionAttempt" in schemas
+    failed_schema = _resolve(live, schemas["ExtractionFailed"])
+    error_schema = _resolve(live, failed_schema["properties"]["error"])
+    error_codes = _enum(error_schema["properties"]["code"])
+    assert {
+        "EXTRACTION_UNAVAILABLE",
+        "INVALID_EXTRACTION",
+        "STORAGE_UNAVAILABLE",
+        "EXTRACTION_TIMEOUT",
+        "EXTRACTION_CONFIG",
+        "EXTRACTION_QUOTA",
+        "UNSUPPORTED_DOCUMENT",
+        "UNVERIFIED_SOURCE",
+    }.issubset(error_codes)

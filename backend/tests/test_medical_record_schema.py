@@ -37,11 +37,13 @@ def apply_revision(connection, *, downgrade=False):
     assert revision.down_revision == _PARENT
     with Operations.context(MigrationContext.configure(connection)):
         if downgrade:
+            scripts.get_revision("0009_real_medical_extraction").module.downgrade()
             scripts.get_revision("0008_medical_case_number").module.downgrade()
             revision.module.downgrade()
         else:
             revision.module.upgrade()
             scripts.get_revision("0008_medical_case_number").module.upgrade()
+            scripts.get_revision("0009_real_medical_extraction").module.upgrade()
 
 
 @pytest.fixture

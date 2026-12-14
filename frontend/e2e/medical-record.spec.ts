@@ -303,4 +303,121 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     await expect(page.getByText('Chưa có dữ liệu')).toHaveCount(5);
     await expect(page.getByRole('button', { name: /Xem nguồn/ })).toHaveCount(0);
   });
+
+  test('displays mocked Gemini extraction provenance, stale/last_attempt preservation, citation highlight, and 403 allowlist error without live Gemini calls', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const doctorEmail = `e2e.gemini.${suffix}@example.com`;
+
+    await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await expect(page).toHaveURL(/\/$/);
+    await createAndOnboardUser(page, doctorEmail, `BS. Gemini ${suffix}`, 'DOCTOR');
+    await uiLogout(page);
+    await completeFirstLoginPasswordChange(page, doctorEmail);
+
+    await uiLogin(page, doctorEmail, USER_PASSWORD);
+    await expect(page.getByTestId('current-user-badge')).toBeVisible();
+    await page.getByRole('link', { name: 'Quản lý ca bệnh' }).first().click();
+    await page.getByRole('button', { name: 'Tạo ca bệnh' }).click();
+    await page
+      .getByRole('dialog', { name: 'Tạo ca bệnh mới' })
+      .getByRole('button', { name: 'Tạo ca bệnh' })
+      .click();
+    await expect(page).toHaveURL(/\/medical-record\/cases\/[0-9a-f-]+$/);
+    const caseUrl = page.url();
+    const caseId = caseUrl.split('/').pop()!;
+
+    await page.locator('#medical-pdf-input').setInputFiles(PRIMARY_PDF);
+    await page.getByRole('button', { name: 'Tải lên PDF' }).click();
+    await expect(page.locator('canvas.tm-pdf-canvas')).toBeVisible({ timeout: 15_000 });
+
+    // Intercept extraction endpoint with mocked Gemini payload (zero live Gemini requests).
+    let docId = '';
+    await page.route(
+      `**/api/medical-record/cases/${caseId}/documents/*/extraction`,
+      async (route) => {
+        const req = route.request();
+        const parts = req.url().split('/');
+        docId = parts[parts.length - 2];
+        if (req.method() === 'POST') {
+          await route.fulfill({
+            status: 403,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              code: 'EXTRACTION_NOT_ALLOWED',
+              message: 'PDF is outside synthetic allowlist',
+            }),
+          });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            document_id: docId,
+            source: 'gemini',
+            configured_source: 'gemini',
+            configuration_changed: false,
+            stale: true,
+            status: 'succeeded',
+            provenance: {
+              provider: 'gemini',
+              pipeline_key: 'a'.repeat(64),
+              model: 'gemini-3.5-flash-lite',
+              prompt_version: 'extraction_v3',
+            },
+            last_attempt: {
+              source: 'gemini',
+              status: 'failed',
+              error_code: 'EXTRACTION_TIMEOUT',
+              pipeline_key: 'b'.repeat(64),
+              model: 'gemini-3.5-flash-lite',
+              prompt_version: 'extraction_v3',
+              attempted_at: '2026-12-14T05:00:00Z',
+            },
+            groups: {
+              symptoms: [
+                {
+                  value: 'Ho khan kéo dài 5 ngày',
+                  citation: {
+                    document_id: docId,
+                    page: 1,
+                    rect: { left: 0.1, top: 0.12, right: 0.5, bottom: 0.18 },
+                    source_text: 'Trieu chung: Ho khan keo dai 5 ngay',
+                  },
+                },
+              ],
+              medical_history: [],
+              medications: [],
+              allergies: [],
+              test_times: [],
+            },
+          }),
+        });
+      },
+    );
+
+    await page.reload();
+    await expect(page.getByText('Gemini AI · gemini-3.5-flash-lite')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText(/Kết quả trích xuất này đã cũ/)).toBeVisible();
+    await expect(
+      page.getByText(/Lần xử lý gần nhất thất bại \(EXTRACTION_TIMEOUT\)/),
+    ).toBeVisible();
+    await expect(page.getByText('Ho khan kéo dài 5 ngày')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Trang 1 — Xem nguồn' }).first().click();
+    await expect(page.getByTestId('pdf-citation-highlight')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Trích xuất lại' }).click();
+    await expect(
+      page.getByText(
+        'Tài liệu PDF này chưa nằm trong danh sách hồ sơ tổng hợp được phép gửi sang Gemini AI.',
+      ),
+    ).toBeVisible();
+    await expect(page.getByText('Ho khan kéo dài 5 ngày')).toBeVisible();
+  });
 });

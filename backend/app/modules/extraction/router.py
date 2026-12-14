@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,6 +10,18 @@ from app.modules.cases.router import _require_empty_body
 from app.modules.extraction import service
 
 router = APIRouter(prefix="/api/medical-record/cases")
+
+ExtractionSource = Literal["mock", "gemini"]
+ExtractionErrorCode = Literal[
+    "EXTRACTION_UNAVAILABLE",
+    "INVALID_EXTRACTION",
+    "STORAGE_UNAVAILABLE",
+    "EXTRACTION_TIMEOUT",
+    "EXTRACTION_CONFIG",
+    "EXTRACTION_QUOTA",
+    "UNSUPPORTED_DOCUMENT",
+    "UNVERIFIED_SOURCE",
+]
 
 
 class _StrictModel(BaseModel):
@@ -51,25 +64,43 @@ class ExtractionEmptyGroups(_StrictModel):
 
 
 class ExtractionError(_StrictModel):
-    code: Literal[
-        "EXTRACTION_UNAVAILABLE",
-        "INVALID_EXTRACTION",
-        "STORAGE_UNAVAILABLE",
-    ]
+    code: ExtractionErrorCode
     retryable: bool
+
+
+class ExtractionProvenance(_StrictModel):
+    provider: ExtractionSource | None
+    pipeline_key: str | None
+    model: str | None
+    prompt_version: str | None
+
+
+class ExtractionAttempt(_StrictModel):
+    source: ExtractionSource
+    status: Literal["succeeded", "no_fixture", "failed"]
+    error_code: str | None
+    pipeline_key: str | None
+    model: str | None
+    prompt_version: str | None
+    attempted_at: datetime
 
 
 class ExtractionNotStarted(_StrictModel):
     document_id: UUID
-    source: Literal["mock"]
+    source: ExtractionSource
     status: Literal["not_started"]
 
 
 class ExtractionSuccess(_StrictModel):
     document_id: UUID
-    source: Literal["mock"]
+    source: ExtractionSource
     status: Literal["succeeded"]
     groups: ExtractionGroups
+    configured_source: ExtractionSource | None = None
+    configuration_changed: bool | None = None
+    stale: bool | None = None
+    provenance: ExtractionProvenance | None = None
+    last_attempt: ExtractionAttempt | None = None
 
 
 class ExtractionNoFixture(_StrictModel):
@@ -77,13 +108,23 @@ class ExtractionNoFixture(_StrictModel):
     source: Literal["mock"]
     status: Literal["no_fixture"]
     groups: ExtractionEmptyGroups
+    configured_source: ExtractionSource | None = None
+    configuration_changed: bool | None = None
+    stale: bool | None = None
+    provenance: ExtractionProvenance | None = None
+    last_attempt: ExtractionAttempt | None = None
 
 
 class ExtractionFailed(_StrictModel):
     document_id: UUID
-    source: Literal["mock"]
+    source: ExtractionSource
     status: Literal["failed"]
     error: ExtractionError
+    configured_source: ExtractionSource | None = None
+    configuration_changed: bool | None = None
+    stale: bool | None = None
+    provenance: ExtractionProvenance | None = None
+    last_attempt: ExtractionAttempt | None = None
 
 
 ExtractionResponse = (
@@ -96,6 +137,7 @@ ProcessExtractionResponse = ExtractionSuccess | ExtractionNoFixture
     "/{caseId}/documents/{documentId}/extraction",
     operation_id="getExtraction",
     response_model=ExtractionResponse,
+    response_model_exclude_none=True,
     responses=_errors(401, 403, 404, 422, 500, 503),
 )
 def get_extraction(caseId: UUID, documentId: UUID, auth: RequestAuth):
@@ -106,8 +148,9 @@ def get_extraction(caseId: UUID, documentId: UUID, auth: RequestAuth):
     "/{caseId}/documents/{documentId}/extraction",
     operation_id="processExtraction",
     response_model=ProcessExtractionResponse,
+    response_model_exclude_none=True,
     dependencies=[Depends(_require_empty_body)],
-    responses=_errors(401, 403, 404, 422, 500, 503),
+    responses=_errors(401, 403, 404, 409, 422, 500, 503),
 )
 def process_extraction(caseId: UUID, documentId: UUID, auth: RequestAuth):
     return service.process_extraction(auth, caseId, documentId)

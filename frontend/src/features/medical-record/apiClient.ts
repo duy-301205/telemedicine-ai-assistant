@@ -106,35 +106,72 @@ export type ExtractionGroupKey =
 
 export type ExtractionGroups = Record<ExtractionGroupKey, ExtractedItem[]>;
 
-export type ExtractionErrorCode =
-  'EXTRACTION_UNAVAILABLE' | 'INVALID_EXTRACTION' | 'STORAGE_UNAVAILABLE';
+export type ExtractionSource = 'mock' | 'gemini';
 
-export type ExtractionNotStarted = {
+export type ExtractionErrorCode =
+  | 'EXTRACTION_UNAVAILABLE'
+  | 'INVALID_EXTRACTION'
+  | 'STORAGE_UNAVAILABLE'
+  | 'EXTRACTION_NOT_ALLOWED'
+  | 'EXTRACTION_BUSY'
+  | 'EXTRACTION_STALE'
+  | 'UNSUPPORTED_DOCUMENT'
+  | 'EXTRACTION_TIMEOUT'
+  | 'EXTRACTION_CONFIG'
+  | 'EXTRACTION_QUOTA'
+  | 'UNVERIFIED_SOURCE';
+
+export interface ExtractionProvenance {
+  provider: ExtractionSource;
+  pipeline_key: string | null;
+  model: string | null;
+  prompt_version: string | null;
+}
+
+export interface ExtractionAttempt {
+  source: ExtractionSource;
+  status: 'succeeded' | 'no_fixture' | 'failed';
+  error_code: string | null;
+  pipeline_key: string | null;
+  model: string | null;
+  prompt_version: string | null;
+  attempted_at: string;
+}
+
+export interface ExtractionMetadataFields {
+  configured_source?: ExtractionSource;
+  configuration_changed?: boolean;
+  stale?: boolean;
+  provenance?: ExtractionProvenance | null;
+  last_attempt?: ExtractionAttempt | null;
+}
+
+export type ExtractionNotStarted = ExtractionMetadataFields & {
   document_id: string;
-  source: 'mock';
+  source: ExtractionSource;
   status: 'not_started';
 };
 
-export type ExtractionSuccess = {
+export type ExtractionSuccess = ExtractionMetadataFields & {
   document_id: string;
-  source: 'mock';
+  source: ExtractionSource;
   status: 'succeeded';
   groups: ExtractionGroups;
 };
 
-export type ExtractionNoFixture = {
+export type ExtractionNoFixture = ExtractionMetadataFields & {
   document_id: string;
   source: 'mock';
   status: 'no_fixture';
   groups: ExtractionGroups;
 };
 
-export type ExtractionFailed = {
+export type ExtractionFailed = ExtractionMetadataFields & {
   document_id: string;
-  source: 'mock';
+  source: ExtractionSource;
   status: 'failed';
   error: {
-    code: ExtractionErrorCode;
+    code: ExtractionErrorCode | string;
     retryable: boolean;
   };
 };
@@ -570,9 +607,25 @@ export function formatMedicalRecordError(error: unknown): string {
       case 'STORAGE_UNAVAILABLE':
         return 'Kho lưu trữ tài liệu tạm thời không khả dụng. Vui lòng thử lại.';
       case 'EXTRACTION_UNAVAILABLE':
-        return 'Dịch vụ trích xuất Mock AI tạm thời gián đoạn. Vui lòng thử lại.';
+        return 'Dịch vụ trích xuất AI tạm thời gián đoạn. Vui lòng thử lại.';
       case 'INVALID_EXTRACTION':
         return 'Kết quả trích xuất không hợp lệ hoặc sai nguồn trích dẫn.';
+      case 'EXTRACTION_NOT_ALLOWED':
+        return 'Tài liệu PDF này chưa nằm trong danh sách hồ sơ tổng hợp được phép gửi sang Gemini AI.';
+      case 'EXTRACTION_BUSY':
+        return 'Hệ thống đang xử lý một yêu cầu trích xuất AI khác. Vui lòng chờ giây lát rồi thử lại.';
+      case 'EXTRACTION_STALE':
+        return 'Dữ liệu hồ sơ hoặc cấu hình trích xuất đã thay đổi trong lúc xử lý. Vui lòng tải lại và thử lại.';
+      case 'UNSUPPORTED_DOCUMENT':
+        return 'Tài liệu PDF không đáp ứng điều kiện cấu trúc hoặc an toàn để phân tích.';
+      case 'EXTRACTION_TIMEOUT':
+        return 'Yêu cầu trích xuất AI quá thời gian chờ. Kết quả hợp lệ trước đó (nếu có) vẫn được giữ nguyên.';
+      case 'EXTRACTION_CONFIG':
+        return 'Cấu hình dịch vụ trích xuất AI chưa hợp lệ hoặc chưa sẵn sàng.';
+      case 'EXTRACTION_QUOTA':
+        return 'Dịch vụ trích xuất AI tạm thời vượt hạn mức sử dụng. Vui lòng thử lại sau.';
+      case 'UNVERIFIED_SOURCE':
+        return 'Kết quả trích xuất không thể đối chiếu nguồn trích dẫn hợp lệ trên tài liệu PDF.';
       default:
         break;
     }

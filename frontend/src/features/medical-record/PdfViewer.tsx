@@ -246,6 +246,20 @@ export function PdfViewer({
       return null;
     }
     const { left, top, right, bottom } = activeCitation.rect;
+    if (
+      !Number.isFinite(left) ||
+      !Number.isFinite(top) ||
+      !Number.isFinite(right) ||
+      !Number.isFinite(bottom) ||
+      left < 0 ||
+      top < 0 ||
+      right > 1 ||
+      bottom > 1 ||
+      left >= right ||
+      top >= bottom
+    ) {
+      return null;
+    }
     return {
       left: left * viewportSize.width,
       top: top * viewportSize.height,
