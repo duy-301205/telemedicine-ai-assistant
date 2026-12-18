@@ -762,6 +762,112 @@
           "pipeline_key": {"type": "string","nullable": true},
           "model": {"type": "string","nullable": true},
           "prompt_version": {"type": "string","nullable": true},
+          "partial": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "groups",
+              "group_status"
+            ],
+            "properties": {
+              "groups": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "symptoms",
+                  "medical_history",
+                  "medications",
+                  "allergies",
+                  "test_times"
+                ],
+                "properties": {
+                  "symptoms": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ExtractedItem"
+                    }
+                  },
+                  "medical_history": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ExtractedItem"
+                    }
+                  },
+                  "medications": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ExtractedItem"
+                    }
+                  },
+                  "allergies": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ExtractedItem"
+                    }
+                  },
+                  "test_times": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ExtractedItem"
+                    }
+                  }
+                }
+              },
+              "group_status": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "symptoms",
+                  "medical_history",
+                  "medications",
+                  "allergies",
+                  "test_times"
+                ],
+                "properties": {
+                  "symptoms": {
+                    "type": "string",
+                    "enum": [
+                      "documented",
+                      "not_mentioned",
+                      "unverified"
+                    ]
+                  },
+                  "medical_history": {
+                    "type": "string",
+                    "enum": [
+                      "documented",
+                      "not_mentioned",
+                      "unverified"
+                    ]
+                  },
+                  "medications": {
+                    "type": "string",
+                    "enum": [
+                      "documented",
+                      "not_mentioned",
+                      "unverified"
+                    ]
+                  },
+                  "allergies": {
+                    "type": "string",
+                    "enum": [
+                      "documented",
+                      "not_mentioned",
+                      "unverified"
+                    ]
+                  },
+                  "test_times": {
+                    "type": "string",
+                    "enum": [
+                      "documented",
+                      "not_mentioned",
+                      "unverified"
+                    ]
+                  }
+                }
+              }
+            }
+          },
           "attempted_at": {"type": "string","format": "date-time"}
         }
       },
@@ -902,7 +1008,8 @@
         "required": ["value","citation"],
         "properties": {
           "value": {"type": "string","description": "Giá trị trung thực với hồ sơ.","minLength": 1},
-          "citation": {"$ref": "#/components/schemas/Citation"}
+          "citation": {"$ref": "#/components/schemas/Citation"},
+          "additional_citations": {"type":"array","items":{"$ref":"#/components/schemas/Citation"}}
         }
       },
       "Citation": {
@@ -918,6 +1025,7 @@
             "description": "Tính từ 1 và không vượt page_count của PDF này."
           },
           "rect": {"$ref": "#/components/schemas/SourceRect"},
+          "source_type": {"type":"string","enum":["native","ocr"],"default":"native"},
           "source_text": {"type": "string","description": "Nội dung gốc trong vùng.","minLength": 1}
         },
         "description": "Một nguồn đã kiểm mô tả đúng từng mục, trên đúng document_id. Nhiều mục có thể dùng chung một vùng nguồn. Mỗi mục có một citation trong MVP."

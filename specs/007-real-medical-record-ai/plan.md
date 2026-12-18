@@ -63,3 +63,24 @@ Giữ Protocol.extract và injection provider dùng trong test. Mở rộng Extr
 ## Constitution Check trước và sau thiết kế
 
 I–II và X giữ KPI và tách demo/đo theo SC4, không lấn 008–009. III–V theo FR03–04, D2 và P2–3. VI–VIII chờ duyệt task, contract chung và review độc lập, chỉ xét dependency trực tiếp. IX dùng lại monolith và một pipeline. Chi phí thêm gồm hai thư viện, migration D3 và giới hạn một lượt đồng thời đổi lấy truy vết và an toàn. Nếu cần đa worker phải thiết kế lại claim bền có lease và duyệt hạ tầng riêng. Không có ngoại lệ Constitution.
+
+## Bổ sung 17/12/2026 · FR09–10
+
+Giữ D2/D3 và pipeline production. Sửa format tại provider, tăng phiên bản pipeline để thay pipeline_key. Kiểm từ output CLI đến schema API và reports.sources, đối chiếu Web đọc value. Không backfill. Chạy regression và characterization riêng.
+Đặt đối chứng trong research/medical_record/scripts, không có cờ API. A dùng validator gốc, B chỉ schema và grounding, C thử ràng buộc nguyên văn và xung đột. Dùng lại kiểm tra replay, cùng raw và tài liệu, báo riêng số liệu ứng viên, kết quả toàn hồ sơ và thời gian offline. Không cấp quyền cloud từ manifest development.
+
+## FR11 · Đối chứng Gemini thật
+
+Chỉ 18 digest theo danh sách có SHA-256 13c6b13b49ef2037e0d3b78f2288cf5940106ade337c54a0da1c232bf73157d9 đã được chủ dự án duyệt. Manifest cô lập theo đợt. Giữ mt1-v2, gemini-3.5-flash-lite, low, extraction_v3, pdf-layout-v2, d2-v1, 45 giây, một retry. Dùng phản hồi đầy đủ đầu tiên trước repair theo nhóm, ghi cả chi phí repair. Chỉ dùng lại khi hash PDF và cấu hình khớp. Lỗi provider vẫn nằm trong mẫu số. Đo theo research.md, đối chiếu sai khác với nguồn và báo giới hạn.
+
+## FR12 · C+ nghiên cứu
+
+Dùng validator A và nguồn đã grounding, xử lý hẹp hai phản chứng, tách mục thiếu bằng chứng để rà soát. Giữ strict làm chính, thử thêm so khớp chỉ loại phần liều hoặc giờ lặp nguyên vẹn. Giữ ba mẫu số FR11. Kiểm lại citation, adapter, API và MedicalFact bằng dữ liệu tổng hợp. Đo prompt mới riêng nếu có duyệt live.
+
+## FR13 · Prompt-first
+
+Đóng băng A và các kiểm tra thiết yếu đã thử ở FR12, không tạo thêm bộ luật. V3 và v4 dùng cùng _structured_text, schema và provider. E0/E2 dùng A, E1/E3 dùng chính sách FR12 giữ kiểm tra ngữ cảnh, không thêm regex. Tách đo adapter sau validator. Không sửa dữ liệu cũ. Thử projection nhiều vùng trong research vì OpenAPI 003 cấm field thừa, cần checkpoint trước đổi hợp đồng Web và Report. Khóa pilot DEV012/013/015/016/019 trước khi chạy, chỉ mở rộng nếu nguồn hoặc fact cải thiện và không có lỗi nghiêm trọng mới. Giữ tỷ lệ lỗi và không thay nhãn.
+
+## FR14 · Tích hợp và đánh giá
+
+Kiểm hash, replay 18 input cố định, kiểm API và Report, đo Tesseract vie 200/300 DPI trong 512 MiB rồi đánh giá OCR. Không gọi mới nếu chưa duyệt. Không thay lịch sử.

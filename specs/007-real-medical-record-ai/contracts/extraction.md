@@ -23,3 +23,26 @@ Ví dụ item hợp lệ về hình dạng (tổng hợp, tọa độ minh họa
 ~~~
 
 CLI nhận đường dẫn cục bộ và output, mã thoát 0 khi thành công, khác 0 kèm mã lỗi an toàn khi thất bại. JSON thành công gồm source, status, groups theo D2 kèm assertion, context và verified từng mục, dùng UUID cục bộ cho citation, metadata theo D3 và thời gian toàn lượt. Không trả metadata nội bộ hay raw qua API. Client Web cập nhật union trước khi bật Real. Báo cáo 005 tiếp tục dùng MedicalFact và SourceProvenance, không đổi schema public.
+
+## FR13 · Đề xuất research, chưa có hiệu lực với API
+
+TrialItem giữ value và citation, thêm additional_citations là danh sách Citation theo thứ tự evidence sau nguồn đầu tiên. TrialFact cũng giữ danh sách này với từng phần tử theo schema Citation của Report. Thiếu danh sách tương đương rỗng. Bỏ field mặc định khi xuất dữ liệu cũ. Không gửi field mới cho consumer cũ hoặc cắt mất nguồn thứ hai.
+
+Cần duyệt version contract 003/005 trước khi tích hợp. Backend kiểm tra cùng tài liệu, digest, quan hệ nguồn và từng rect, lưu trọn bộ vào JSONB sau kiểm thử round-trip. Giữ nguyên snapshot cũ, mock và báo cáo đã xác nhận. Nếu thiếu một vùng bắt buộc thì chặn công bố. Antigravity sau khi chốt schema sẽ bổ sung chọn từng nguồn, chuyển trang và highlight đúng rect trong Viewer và Report. Kiểm thử một nguồn cũ, hai vùng cùng trang, khác trang và nguồn không hợp lệ.
+
+## FR14 · Hợp đồng đã duyệt thay phần thử nghiệm FR13
+
+003 giữ citation, thêm additional_citations tùy chọn cho từng item. Mỗi vùng giữ document_id, page 1-based, source_text và rect chuẩn hóa theo viewport PDF.js đã xoay. source_type vắng mặt tương đương native, ocr phải đối chiếu ảnh. 005 giữ từng vùng trong MedicalFact.additional_citations rồi tạo một EvidenceReference riêng cho mỗi vùng với sourceType, cùng được liên kết qua evidenceIds của một statement. Không sửa snapshot đã xác nhận. Không migration.
+
+Handoff Antigravity sau kiểm tra backend
+
+- Cập nhật type và bộ giải mã API. Duyệt [citation, ...(additional_citations ?? [])] theo thứ tự nguồn. Cho chọn từng nguồn và di chuyển PDF Viewer tới đúng trang, highlight từng rect độc lập. Hiện nhãn OCR và yêu cầu đối chiếu ảnh. Giữ đường dẫn cũ cho mock và dữ liệu lịch sử.
+- GET thành công đủ 5 nhóm. Danh sách rỗng mới hiển thị “Chưa có dữ liệu”. UNSUPPORTED_DOCUMENT chỉ trạng thái không đọc được, lỗi provider là xử lý thất bại. UNVERIFIED_SOURCE hoặc INVALID_EXTRACTION cần xác minh lại.
+- Sau POST lỗi, GET lại và kiểm last_attempt.partial trước khi hiển thị. Trạng thái của lần thử vẫn failed, partial gồm groups và group_status đủ 5 khóa. documented có nguồn, not_mentioned không đề cập, unverified để trống vì chưa xác minh. Gắn cảnh báo kết quả một phần. Không trộn với groups của bản succeeded trước đó. Không dùng partial tạo Report. Khi chưa có bản thành công, trạng thái chính là failed. Không lưu partial khi lỗi file, quyền, provider, timeout hoặc schema chung.
+- Kiểm browser với DEV012, DEV015, DEV019, hybrid hai trang, xoay/zoom, mock, lịch sử và quyền bị thu hồi. Chạy full CI và review độc lập sau tích hợp.
+
+### Checkpoint Backend T034–T038
+
+Từ backend với môi trường local đã cấu hình theo quickstart 002/007, chạy uv sync --locked. Cài Tesseract trên máy local, xác nhận tesseract --list-langs có vie. PowerShell dùng `$env:MT1_OCR='tesseract-vie'` rồi `uv run --locked --env-file ../.env.local python -m app.main`. OCR chỉ đi qua pipeline thật, giữ allowlist và không gửi hồ sơ chưa được duyệt. Web dùng mock để tránh gọi Gemini.
+
+Fixture trong backend/app/modules/extraction/fixtures gồm synthetic_case_primary.pdf và synthetic_case_rotated_crop.pdf. Dùng đúng byte để mock nhận SHA. Kiểm frontend/e2e/medical-record.spec.ts và report-generation.spec.ts. Mock GET theo backend/tests/test_medical_extraction.py::test_negated_fact_survives_http_reload_and_report và test_fr14_ocr.py cho partial, hai trang, OCR, nhiều evidenceIds. DEV012/015/019/023/024 chỉ có cục bộ, có thể tái tạo bằng prepare_dev.py trong workspace mới. Không đưa raw hoặc allowlist vào Git.

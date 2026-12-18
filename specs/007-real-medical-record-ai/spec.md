@@ -36,3 +36,24 @@ Hồ sơ thuộc một ca, có tối đa một kết quả hiện hành. Mục t
 - SC4 · Nghiên cứu sau MVP. F1 trích xuất trường ≥0,90 trên ≥100 hồ sơ kiểm thử độc lập. Đo riêng coverage và accuracy. MT3 giữ p95 ≤60 giây từ tải xong tối đa hai trang và một ảnh tới báo cáo sẵn sàng, ≥29/30 kịch bản và đủ hai phiên bản.
 
 Giả định môi trường demo nghiên cứu tách biệt. Hoãn OCR, bố cục phức tạp, so sánh đối chứng và nghiệm thu KPI đến giai đoạn mở rộng. Không thêm MT2 thật, huấn luyện, RAG, dịch vụ mới hay thay nghiệp vụ hội chẩn.
+
+## Bổ sung được giao 17/12/2026 · US1–3
+
+- FR09 · US2–3. Kết quả mới ở Web và MedicalFact phải giữ phủ định đúng một lần, nhãn chưa chắc/mâu thuẫn và ngữ cảnh của mục có nguồn. Không sửa bản lưu cũ, đổi phiên bản để nhận biết kết quả cần chạy lại.
+- FR10 · US1. Cho phép đối chứng A/B/C chỉ bằng replay nghiên cứu offline trên cùng phản hồi. Tách lỗi đã sửa khỏi giới hạn quan sát được, đếm cả ca không hỗ trợ. Chuẩn bị 24 ca development với nhãn dự thảo. Không suy rộng sang SC4. OCR và partial production vẫn hoãn.
+
+## 18/12/2026 · US1 · FR11
+
+Cho phép thu thập phản hồi thật theo danh sách SHA-256 tổng hợp được duyệt riêng cho nghiên cứu. Cùng phản hồi cho A/B/C, báo riêng tập parser đọc được và toàn development, chi phí live và replay. Nhãn dự thảo, không nghiệm thu SC4, không đổi production.
+
+## FR12 · US1 · 18/12/2026
+
+Đối chứng C+ chỉ offline trên cùng dữ liệu FR11. Giữ các kiểm tra an toàn, phân biệt bằng chứng tồn tại với đủ nghĩa. Kiểm riêng chủ thể người thân, cấu trúc “không những … mà còn …”, tiêu đề thuốc và ô ngày lấy mẫu. Không sửa nhãn. Chuẩn bị prompt ứng viên độc lập, chưa áp dụng Web hoặc tự gửi dữ liệu.
+
+## FR13 · US1–3 · Prompt-first
+
+Đo E0–E3 trên toàn tài liệu, cố định đầu vào và so cặp. Prompt v4 chỉ nghiên cứu. Kiểm chứng nhiều vùng độc lập, giữ đủ nguồn qua projection vào Report. Web hiện hành chỉ nhận một vùng, không triển khai contract mới trước checkpoint. Tách chỉ số nguồn, an toàn, inference và validator.
+
+## FR14 · Tích hợp Prompt-first
+
+Phê duyệt mới thay giới hạn research của FR13. Production v4 và E3, additional_citations tùy chọn qua JSONB và Report. Giữ bản thành công, không công bố partial như hoàn chỉnh. Phân biệt trang trắng và trang ảnh. Chỉ bật OCR khi đủ bằng chứng.

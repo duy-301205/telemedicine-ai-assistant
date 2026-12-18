@@ -8,8 +8,6 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
-from starlette.exceptions import HTTPException
-
 from app.core.extraction_config import (
     DocumentNotApproved,
     ExtractionConfigurationError,
@@ -17,6 +15,7 @@ from app.core.extraction_config import (
     require_synthetic_approval,
 )
 from app.modules.documents.storage import MAX_PDF_BYTES
+from app.modules.extraction.provider import compute_pipeline_key
 from app.modules.extraction.real_ai.gemini_provider import PROMPT_VERSION
 from app.modules.extraction.real_ai.pdf_parser import UnsupportedDocument
 from app.modules.extraction.real_ai.pipeline import (
@@ -26,6 +25,7 @@ from app.modules.extraction.real_ai.pipeline import (
     ExtractionPipeline,
     PipelineError,
 )
+from starlette.exceptions import HTTPException
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1] / "experiments"
 
@@ -45,6 +45,33 @@ def _write_json(path: Path, value: dict, *, redact: str = "") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8") as output:
         output.write(text + "\n")
+
+
+def read_record(
+    path: Path, digest: str, model: str, *, prompt=PROMPT_VERSION, parser=PARSER_VERSION
+) -> dict:
+    previous = json.loads(_experiment_path(path).read_text(encoding="utf-8"))
+    if (
+        previous.get("document_sha256") != digest
+        or previous.get("run_mode") != "live"
+        or previous.get("model") != model
+        or previous.get("prompt_version") != prompt
+        or previous.get("parser_version") != parser
+        or previous.get("schema_version") != SCHEMA_VERSION
+    ):
+        raise ValueError("Replay source does not match")
+    return previous
+
+
+def read_replay(
+    path: Path, digest: str, model: str, *, prompt=PROMPT_VERSION, parser=PARSER_VERSION
+) -> dict:
+    """Only replay one complete response tied to the selected document and baseline."""
+    previous = read_record(path, digest, model, prompt=prompt, parser=parser)
+    attempts = [e for e in previous["events"] if e["stage"] == "response"]
+    if len(attempts) != 1 or attempts[0]["schema"] != "accepted":
+        raise ValueError("Replay requires one complete structured response")
+    return attempts[0]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -81,20 +108,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("Diagnostics output already exists or aliases result")
         digest = hashlib.sha256(content).hexdigest()
         if args.replay_from:
-            previous = json.loads(
-                _experiment_path(args.replay_from).read_text(encoding="utf-8")
-            )
-            if (
-                previous.get("document_sha256") != digest
-                or previous.get("run_mode") != "live"
-                or previous.get("model") != config.model
-                or previous.get("prompt_version") != PROMPT_VERSION
-            ):
-                raise ValueError("Replay source does not match")
-            attempts = [e for e in previous["events"] if e["stage"] == "response"]
-            if len(attempts) != 1 or attempts[0]["schema"] != "accepted":
-                raise ValueError("Replay requires one complete structured response")
-            replay = attempts[0]
+            replay = read_replay(args.replay_from, digest, config.model)
         result = asyncio.run(
             pipeline.run(content, diagnostics=diagnostics, replay=replay)
         )
@@ -133,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
                         "model": config.model,
                         "prompt_version": PROMPT_VERSION,
                         "pipeline_version": PIPELINE_VERSION,
+                        "pipeline_key": compute_pipeline_key(config),
                         "parser_version": PARSER_VERSION,
                         "schema_version": SCHEMA_VERSION,
                         "elapsed_ms": exc.elapsed_ms,
@@ -159,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
                 {
                     "status": "accepted",
                     **result.metadata,
+                    "pipeline_key": compute_pipeline_key(config),
                     "events": diagnostics,
                 },
                 redact=config.api_key.get_secret_value(),

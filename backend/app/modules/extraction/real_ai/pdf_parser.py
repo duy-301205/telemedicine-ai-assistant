@@ -1,4 +1,4 @@
-"""Single-column digital PDFs and ruled tables. No OCR or external services."""
+"""Single-column PDFs, ruled tables and opt-in local OCR for raster pages."""
 
 import hashlib
 import io
@@ -220,8 +220,26 @@ def _page(source, remaining):
         if sum(len(g["text"]) for g in page.chars) > remaining:
             raise UnsupportedDocument("Document text limit")
         area = (crop[2] - crop[0]) * (crop[3] - crop[1])
+        if (
+            not page.chars
+            and not page.images
+            and not page.edges
+            and not page.curves
+            and not page.annots
+            and not page.objects
+        ):
+            return DocumentPage(
+                number, source.rotation, tuple(obj.mediabox), tuple(obj.cropbox), ()
+            )
+        if page.images and not page.chars:
+            from .ocr import scan_page
+
+            blocks = scan_page(page, source.rotation, crop, remaining, _rect)
+            return DocumentPage(
+                number, source.rotation, tuple(obj.mediabox), tuple(obj.cropbox), blocks
+            )
         if any(im["width"] * im["height"] > area / 2 for im in page.images):
-            raise UnsupportedDocument("Image-dominated page")
+            raise UnsupportedDocument("Hybrid page with ambiguous image and text")
         blocks = []
         heading = None
         paragraph = 0
@@ -306,6 +324,8 @@ def parse_pdf(
                 parsed = _page(page, remaining)
                 remaining -= sum(len(b.text) for b in parsed.blocks)
                 pages.append(parsed)
+            if not any(p.blocks for p in pages):
+                raise UnsupportedDocument("Blank document")
             return ParsedDocument(tuple(pages))
     except UnsupportedDocument:
         raise

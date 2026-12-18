@@ -974,6 +974,7 @@
             "minimum": 1,
             "maximum": 2
           },
+          "sourceType":{"type":"string","enum":["native","ocr"],"default":"native"},
           "sourceText": {
             "type": "string",
             "minLength": 1

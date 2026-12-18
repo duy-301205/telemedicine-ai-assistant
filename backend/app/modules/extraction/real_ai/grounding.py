@@ -21,6 +21,7 @@ class Citation:
     start: int
     end: int
     spans: tuple[SourceSpan, ...]
+    source_type: str = "native"
 
 
 def normalize(text: str) -> str:
@@ -74,4 +75,12 @@ def ground_evidence(document: ParsedDocument, evidence: Evidence) -> Citation:
             and 0 <= r.top < r.bottom <= 1
         ):
             raise GroundingError("Invalid source coordinates")
-    return Citation(block.id, page.number, block.text[start:end], start, end, spans)
+    return Citation(
+        block.id,
+        page.number,
+        block.text[start:end],
+        start,
+        end,
+        spans,
+        block.source_type,
+    )

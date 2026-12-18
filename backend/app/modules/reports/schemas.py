@@ -93,6 +93,9 @@ class Citation(ReportModel):
     documentId: UUID
     page: Annotated[int, Field(ge=1, le=2, strict=True)]
     sourceText: NonEmpty
+    sourceType: Literal["native", "ocr"] = Field(
+        default="native", exclude_if=lambda v: v == "native"
+    )
     rect: NormalizedBox
 
 
@@ -165,6 +168,18 @@ class MedicalFact(ReportModel):
     group: MedicalGroup
     value: NonEmpty
     citation: Citation | None
+    additional_citations: list[Citation] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+
+    @model_validator(mode="after")
+    def linked(self) -> Self:
+        if any(
+            self.citation is None or c.documentId != self.citation.documentId
+            for c in self.additional_citations
+        ):
+            raise ValueError("Unlinked citation")
+        return self
 
 
 class MedicalSourceSnapshot(ReportModel):

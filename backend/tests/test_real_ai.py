@@ -127,7 +127,6 @@ def scan(c):
     "draw",
     [
         scan,
-        lambda c: None,
         lambda c: (scan(c), c.drawString(20, 480, "Header")),
         lambda c: c.drawString(30, 450, "(cid:123)"),
         lambda c: (c.drawString(40, 420, "A"), c.drawString(300, 420, "B")),
@@ -303,3 +302,13 @@ def test_parser_independent_columns_and_borderless_grid_stay_unsupported():
     for draw in (columns, unruled):
         with pytest.raises(UnsupportedDocument, match="Ambiguous columns"):
             parse_pdf(pdf(draw))
+
+
+def test_blank_pages_keep_original_numbers():
+    def blank(c):
+        return None
+
+    assert not parse_pdf(pdf(history, blank)).pages[1].blocks
+    assert parse_pdf(pdf(blank, history)).pages[1].blocks[0].id == "P2-B001"
+    with pytest.raises(UnsupportedDocument):
+        parse_pdf(pdf(blank))

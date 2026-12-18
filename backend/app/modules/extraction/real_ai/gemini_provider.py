@@ -22,7 +22,7 @@ from .document_schema import ParsedDocument
 from .extraction_schema import Groups, RawExtractionResult, parse_extraction_json
 from .pdf_parser import UnsupportedDocument, parse_pdf
 
-PROMPT_VERSION = "extraction_v3"
+PROMPT_VERSION = "extraction_v4"
 _PROMPT = Path(__file__).with_name("prompts") / f"{PROMPT_VERSION}.txt"
 
 # These SDK diagnostics can include request headers or document text.
@@ -122,6 +122,8 @@ def _retry_after(error: errors.APIError) -> float:
 class GeminiExtractionProvider:
     """One structured extraction attempt. T007 owns the cross-attempt deadline and retry."""
 
+    prompt_path = _PROMPT
+
     def __init__(self, config: ExtractionConfig):
         if (
             config.provider != "gemini"
@@ -188,7 +190,7 @@ class GeminiExtractionProvider:
         try:
             async with asyncio.timeout(timeout):
                 request = _structured_text(document)
-                instruction = _PROMPT.read_text(encoding="utf-8")
+                instruction = self.prompt_path.read_text(encoding="utf-8")
                 if repair_groups:
                     groups = ", ".join(repair_groups)
                     instruction += (

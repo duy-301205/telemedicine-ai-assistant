@@ -84,17 +84,28 @@ def _medical(row: RowMapping) -> MedicalSourceSnapshot:
             if not isinstance(groups[source], list):
                 raise ValueError("Invalid persisted extraction group.")
             for item in groups[source]:
-                ref = item["citation"]
-                citation = Citation(
-                    documentId=ref["document_id"],
-                    page=ref["page"],
-                    sourceText=ref["source_text"],
-                    rect=ref["rect"],
-                )
-                if citation.page > row["page_count"]:
-                    raise ValueError("Citation is outside the captured document.")
+                citations = []
+                for ref in [item["citation"], *item.get("additional_citations", [])]:
+                    citation = Citation(
+                        documentId=ref["document_id"],
+                        page=ref["page"],
+                        sourceText=ref["source_text"],
+                        sourceType=ref.get("source_type", "native"),
+                        rect=ref["rect"],
+                    )
+                    if (
+                        citation.page > row["page_count"]
+                        or citation.documentId != ident
+                    ):
+                        raise ValueError("Citation is outside the captured document.")
+                    citations.append(citation)
                 facts.append(
-                    MedicalFact(group=target, value=item["value"], citation=citation)
+                    MedicalFact(
+                        group=target,
+                        value=item["value"],
+                        citation=citations[0],
+                        additional_citations=citations[1:],
+                    )
                 )
     return MedicalSourceSnapshot(
         provenance=SourceProvenance(
