@@ -53,6 +53,31 @@ describe('Feature 005 Evidence navigation helpers', () => {
         page: 2,
         source_text: 'Ho khan 5 ngày',
         rect: { left: 0.1, top: 0.2, right: 0.5, bottom: 0.3 },
+        source_type: 'native',
+      },
+    });
+  });
+
+  it('preserves ocr sourceType when resolving citation navigation', () => {
+    const ocrEvidence: Evidence = {
+      ...CITATION_EVIDENCE,
+      citation: {
+        ...CITATION_EVIDENCE.citation!,
+        sourceType: 'ocr',
+      },
+    };
+    const ok = resolveCitationNavigation(ocrEvidence, {
+      id: 'case-1',
+      document: { id: DOC_ID },
+    });
+    expect(ok).toEqual({
+      ok: true,
+      citation: {
+        document_id: DOC_ID,
+        page: 2,
+        source_text: 'Ho khan 5 ngày',
+        rect: { left: 0.1, top: 0.2, right: 0.5, bottom: 0.3 },
+        source_type: 'ocr',
       },
     });
   });

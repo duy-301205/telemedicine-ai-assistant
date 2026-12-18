@@ -83,9 +83,12 @@ export interface NormalizedBox {
   bottom: number;
 }
 
+export type CitationSourceType = 'native' | 'ocr';
+
 export interface Citation {
   documentId: string;
   page: number;
+  sourceType?: CitationSourceType;
   sourceText: string;
   rect: NormalizedBox;
 }

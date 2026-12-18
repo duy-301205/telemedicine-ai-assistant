@@ -696,4 +696,247 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     });
     expect(screen.queryByText('Ho khan kéo dài 5 ngày')).not.toBeInTheDocument();
   });
+
+  it('supports multi-region citations across same/different pages and distinguishes OCR from native sources', async () => {
+    const multiRegionExtraction = {
+      document_id: FIXTURE_DOC_ID,
+      source: 'gemini',
+      status: 'succeeded',
+      provenance: {
+        provider: 'gemini',
+        pipeline_key: 'mt1-v3',
+        model: 'gemini-3.5-flash-lite',
+        prompt_version: 'extraction_v4',
+      },
+      groups: {
+        symptoms: [
+          {
+            value: 'Ho khan 5 ngày, sốt nhẹ',
+            citation: {
+              document_id: FIXTURE_DOC_ID,
+              page: 1,
+              rect: { left: 0.1, top: 0.2, right: 0.4, bottom: 0.24 },
+              source_text: 'Ho khan 5 ngày',
+              source_type: 'native',
+            },
+            additional_citations: [
+              {
+                document_id: FIXTURE_DOC_ID,
+                page: 2,
+                rect: { left: 0.15, top: 0.3, right: 0.45, bottom: 0.34 },
+                source_text: 'Sốt nhẹ 38.0 C',
+                source_type: 'ocr',
+              },
+            ],
+          },
+        ],
+        medical_history: [],
+        medications: [],
+        allergies: [],
+        test_times: [],
+      },
+    };
+
+    const fetchFn = createAuthFetch((url) => {
+      if (url.endsWith('/extraction')) {
+        return jsonResponse(multiRegionExtraction);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const source1Btn = await screen.findByRole('button', { name: 'Nguồn 1 · Trang 1' });
+    const source2Btn = await screen.findByRole('button', { name: 'Nguồn 2 · Trang 2 (OCR)' });
+
+    fireEvent.click(source1Btn);
+    await waitFor(() => {
+      expect(screen.getByText('Trang 1 / 2')).toBeInTheDocument();
+    });
+    const nativeHighlight = await screen.findByTestId('pdf-citation-highlight');
+    expect(nativeHighlight).toHaveAttribute('data-source-type', 'native');
+    expect(Number.parseFloat(nativeHighlight.style.left)).toBeCloseTo(0.1 * 600 * 1.1, 1);
+
+    fireEvent.click(source2Btn);
+    await waitFor(() => {
+      expect(screen.getByText('Trang 2 / 2')).toBeInTheDocument();
+    });
+    const ocrHighlight = await screen.findByTestId('pdf-citation-highlight');
+    expect(ocrHighlight).toHaveAttribute('data-source-type', 'ocr');
+    expect(Number.parseFloat(ocrHighlight.style.left)).toBeCloseTo(0.15 * 600 * 1.1, 1);
+    expect(screen.getByTestId('pdf-citation-source-banner')).toHaveTextContent(/Nguồn OCR/);
+  });
+
+  it('renders UNSUPPORTED_DOCUMENT clearly without confusing with not_mentioned', async () => {
+    const fetchFn = createAuthFetch((url) => {
+      if (url.endsWith('/extraction')) {
+        return jsonResponse({
+          document_id: FIXTURE_DOC_ID,
+          source: 'gemini',
+          status: 'failed',
+          error: { code: 'UNSUPPORTED_DOCUMENT', retryable: false },
+        });
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText(/Tài liệu chưa được hỗ trợ hoặc không đọc được/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Chưa có dữ liệu')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Thử xử lý lại' })).not.toBeInTheDocument();
+  });
+
+  it('renders group-level partial results with unverified/not_mentioned when failed without prior success', async () => {
+    const failedWithPartial = {
+      document_id: FIXTURE_DOC_ID,
+      source: 'gemini',
+      status: 'failed',
+      error: { code: 'UNVERIFIED_SOURCE', retryable: false },
+      last_attempt: {
+        source: 'gemini',
+        status: 'failed',
+        error_code: 'UNVERIFIED_SOURCE',
+        pipeline_key: 'mt1-v3',
+        model: 'gemini-3.5-flash-lite',
+        prompt_version: 'extraction_v4',
+        attempted_at: '2026-12-18T08:00:00Z',
+        partial: {
+          groups: {
+            symptoms: [
+              {
+                value: 'Sốt 38.5 C',
+                citation: {
+                  document_id: FIXTURE_DOC_ID,
+                  page: 1,
+                  rect: { left: 0.1, top: 0.1, right: 0.3, bottom: 0.14 },
+                  source_text: 'Sốt 38.5 C',
+                  source_type: 'native',
+                },
+              },
+            ],
+            medical_history: [],
+            medications: [],
+            allergies: [],
+            test_times: [],
+          },
+          group_status: {
+            symptoms: 'documented',
+            medical_history: 'not_mentioned',
+            medications: 'unverified',
+            allergies: 'not_mentioned',
+            test_times: 'unverified',
+          },
+        },
+      },
+    };
+
+    const fetchFn = createAuthFetch((url) => {
+      if (url.endsWith('/extraction')) {
+        return jsonResponse(failedWithPartial);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    const partialSection = await screen.findByTestId('partial-extraction-section');
+    expect(partialSection).toHaveTextContent(/Kết quả phân tích một phần/);
+    expect(partialSection).toHaveTextContent('Sốt 38.5 C');
+    expect(screen.getAllByText('Chưa xác minh được thông tin')).toHaveLength(2);
+    expect(screen.getAllByText('Chưa có dữ liệu')).toHaveLength(2);
+  });
+
+  it('preserves prior succeeded extraction separately from newer failed partial attempt', async () => {
+    const succeededWithPartialAttempt = {
+      ...FIXTURE_EXTRACTION_SUCCESS,
+      source: 'gemini',
+      last_attempt: {
+        source: 'gemini',
+        status: 'failed',
+        error_code: 'EXTRACTION_UNAVAILABLE',
+        pipeline_key: 'mt1-v3',
+        model: 'gemini-3.5-flash-lite',
+        prompt_version: 'extraction_v4',
+        attempted_at: '2026-12-18T08:05:00Z',
+        partial: {
+          groups: {
+            symptoms: [
+              {
+                value: 'Dữ kiện partial mới',
+                citation: {
+                  document_id: FIXTURE_DOC_ID,
+                  page: 1,
+                  rect: { left: 0.2, top: 0.2, right: 0.4, bottom: 0.24 },
+                  source_text: 'Dữ kiện partial mới',
+                  source_type: 'ocr',
+                },
+              },
+            ],
+            medical_history: [],
+            medications: [],
+            allergies: [],
+            test_times: [],
+          },
+          group_status: {
+            symptoms: 'documented',
+            medical_history: 'unverified',
+            medications: 'not_mentioned',
+            allergies: 'not_mentioned',
+            test_times: 'not_mentioned',
+          },
+        },
+      },
+    };
+
+    const fetchFn = createAuthFetch((url) => {
+      if (url.endsWith('/extraction')) {
+        return jsonResponse(succeededWithPartialAttempt);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Kết quả thành công trước đó đang sử dụng')).toBeInTheDocument();
+    expect(screen.getByText('Ho khan kéo dài 5 ngày')).toBeInTheDocument();
+
+    const partialSection = await screen.findByTestId('partial-extraction-section');
+    expect(partialSection).toHaveTextContent('Dữ kiện partial mới');
+    expect(partialSection).toHaveTextContent('Chưa xác minh được thông tin');
+  });
 });

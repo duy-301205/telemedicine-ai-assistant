@@ -1382,6 +1382,29 @@ textarea {
   z-index: 2;
 }
 
+.tm-citation-highlight--ocr {
+  border-color: #0284c7;
+  border-style: dashed;
+  background-color: rgba(14, 165, 233, 0.2);
+}
+
+.tm-citation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.tm-citation-source-tag {
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.tm-partial-section {
+  border-top: 1px dashed var(--color-border);
+  padding-top: var(--space-3);
+}
+
 .tm-extraction-groups {
   display: flex;
   flex-direction: column;

@@ -14,9 +14,14 @@ import { useAuth } from '../authentication/useAuth';
 import {
   EXTRACTION_GROUP_ORDER,
   formatMedicalRecordError,
+  getCitationSourceType,
   getExtraction,
+  getItemCitations,
+  isValidCitation,
   processExtraction,
   type Citation,
+  type ExtractionGroupKey,
+  type ExtractionGroupStatus,
   type ExtractionGroups,
   type ExtractionState,
 } from './apiClient';
@@ -96,6 +101,130 @@ function getProviderLabel(source: 'mock' | 'gemini', model?: string | null): str
     return model ? `Gemini AI · ${model}` : 'Gemini AI';
   }
   return 'Mock AI';
+}
+
+interface ExtractionGroupListProps {
+  groups: ExtractionGroups;
+  groupStatus?: Record<ExtractionGroupKey, ExtractionGroupStatus>;
+  documentId: string;
+  activeCitation: Citation | null;
+  onSelectCitation: (citation: Citation | null) => void;
+  testIdPrefix?: string;
+}
+
+function ExtractionGroupList({
+  groups,
+  groupStatus,
+  documentId,
+  activeCitation,
+  onSelectCitation,
+  testIdPrefix = 'extraction',
+}: ExtractionGroupListProps) {
+  return (
+    <div className="tm-extraction-groups">
+      {EXTRACTION_GROUP_ORDER.map(({ key, label }) => {
+        const items = groups[key] ?? [];
+        const status: ExtractionGroupStatus =
+          groupStatus?.[key] ?? (items.length > 0 ? 'documented' : 'not_mentioned');
+
+        return (
+          <section
+            key={key}
+            className="tm-extraction-group"
+            aria-label={label}
+            data-testid={`${testIdPrefix}-group-${key}`}
+          >
+            <h3 className="tm-extraction-group__title">{label}</h3>
+            {status === 'unverified' ? (
+              <p className="tm-text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
+                Chưa xác minh được thông tin
+              </p>
+            ) : status === 'not_mentioned' || items.length === 0 ? (
+              <p className="tm-text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
+                Chưa có dữ liệu
+              </p>
+            ) : (
+              <ul className="tm-extraction-list">
+                {items.map((item, idx) => {
+                  const citations = getItemCitations(item);
+                  const matchedCitation = citations.find((cit) =>
+                    isSameCitation(activeCitation, cit),
+                  );
+                  const displayCitation = matchedCitation ?? citations[0];
+                  const active = Boolean(matchedCitation);
+                  const hasMultipleCitations = citations.length > 1;
+
+                  return (
+                    <li
+                      key={`${key}-${idx}`}
+                      className={`tm-extraction-item ${active ? 'tm-extraction-item--active' : ''}`}
+                    >
+                      <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+                        {item.value}
+                      </span>
+                      <span className="tm-text-muted" style={{ fontSize: 'var(--text-xs)' }}>
+                        Nguồn: “{displayCitation.source_text}”
+                        {getCitationSourceType(displayCitation) === 'ocr' && (
+                          <span
+                            className="tm-citation-source-tag"
+                            title="Trích xuất qua OCR từ ảnh scan, cần đối chiếu trực tiếp trên tài liệu gốc"
+                          >
+                            {' '}
+                            (OCR)
+                          </span>
+                        )}
+                      </span>
+                      <div className="tm-citation-actions">
+                        {citations.map((cit, citIdx) => {
+                          const citActive = isSameCitation(activeCitation, cit);
+                          const valid = isValidCitation(cit, documentId);
+                          const isOcr = getCitationSourceType(cit) === 'ocr';
+                          const btnLabel = hasMultipleCitations
+                            ? `Nguồn ${citIdx + 1} · Trang ${cit.page}${isOcr ? ' (OCR)' : ''}`
+                            : `Trang ${cit.page} — Xem nguồn${isOcr ? ' (OCR)' : ''}`;
+
+                          return (
+                            <Button
+                              key={`${key}-${idx}-cit-${citIdx}`}
+                              type="button"
+                              size="sm"
+                              variant={citActive ? 'primary' : 'secondary'}
+                              className="tm-citation-btn"
+                              aria-pressed={citActive}
+                              disabled={!valid}
+                              title={
+                                !valid
+                                  ? 'Tọa độ nguồn trích dẫn không hợp lệ'
+                                  : isOcr
+                                    ? 'Nguồn OCR — bấm để đối chiếu trên tài liệu gốc'
+                                    : 'Nguồn văn bản PDF — bấm để xem vị trí trên tài liệu'
+                              }
+                              onClick={() => onSelectCitation(cit)}
+                            >
+                              {btnLabel}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                      {citations.some((cit) => !isValidCitation(cit, documentId)) && (
+                        <span
+                          className="tm-text-danger"
+                          style={{ fontSize: 'var(--text-xs)' }}
+                          role="status"
+                        >
+                          Có vùng nguồn trích dẫn không hợp lệ, không thể định vị trên PDF.
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
 }
 
 export function StructuredRecordPanel({
@@ -309,10 +438,11 @@ export function StructuredRecordPanel({
         ) : state?.status === 'failed' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             {requestError && <Alert variant="danger">{requestError}</Alert>}
-            <Alert variant="danger">
+            <Alert variant={state.error.code === 'UNSUPPORTED_DOCUMENT' ? 'warning' : 'danger'}>
               <strong>
-                Lỗi xử lý {state.source === 'gemini' ? 'Gemini AI' : 'Mock AI'} ({state.error.code}
-                ):
+                {state.error.code === 'UNSUPPORTED_DOCUMENT'
+                  ? 'Tài liệu chưa được hỗ trợ hoặc không đọc được:'
+                  : `Lỗi xử lý ${state.source === 'gemini' ? 'Gemini AI' : 'Mock AI'} (${state.error.code}):`}
               </strong>{' '}
               {formatFailedCode(state.error.code, state.source)}
             </Alert>
@@ -321,6 +451,27 @@ export function StructuredRecordPanel({
                 <Button type="button" disabled={processing} onClick={() => void runProcess(true)}>
                   Thử xử lý lại
                 </Button>
+              </div>
+            )}
+            {state.last_attempt?.partial && (
+              <div
+                className="tm-partial-section"
+                data-testid="partial-extraction-section"
+                style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
+              >
+                <Alert variant="warning">
+                  <strong>Kết quả phân tích một phần (chưa hoàn chỉnh):</strong> Chỉ hiển thị các
+                  nhóm đã xác minh được để bác sĩ tham khảo, không được dùng để tạo báo cáo hội
+                  chẩn.
+                </Alert>
+                <ExtractionGroupList
+                  groups={state.last_attempt.partial.groups}
+                  groupStatus={state.last_attempt.partial.group_status}
+                  documentId={documentId}
+                  activeCitation={activeCitation}
+                  onSelectCitation={onSelectCitation}
+                  testIdPrefix="partial"
+                />
               </div>
             )}
           </div>
@@ -404,55 +555,40 @@ export function StructuredRecordPanel({
             )}
 
             {groupsToRender && (
-              <div className="tm-extraction-groups">
-                {EXTRACTION_GROUP_ORDER.map(({ key, label }) => {
-                  const items = groupsToRender[key];
-                  return (
-                    <section key={key} className="tm-extraction-group" aria-label={label}>
-                      <h3 className="tm-extraction-group__title">{label}</h3>
-                      {items.length === 0 ? (
-                        <p
-                          className="tm-text-muted"
-                          style={{ margin: 0, fontSize: 'var(--text-sm)' }}
-                        >
-                          Chưa có dữ liệu
-                        </p>
-                      ) : (
-                        <ul className="tm-extraction-list">
-                          {items.map((item, idx) => {
-                            const active = isSameCitation(activeCitation, item.citation);
-                            return (
-                              <li
-                                key={`${key}-${idx}`}
-                                className={`tm-extraction-item ${active ? 'tm-extraction-item--active' : ''}`}
-                              >
-                                <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
-                                  {item.value}
-                                </span>
-                                <span
-                                  className="tm-text-muted"
-                                  style={{ fontSize: 'var(--text-xs)' }}
-                                >
-                                  Nguồn: “{item.citation.source_text}”
-                                </span>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant={active ? 'primary' : 'secondary'}
-                                  className="tm-citation-btn"
-                                  aria-pressed={active}
-                                  onClick={() => onSelectCitation(item.citation)}
-                                >
-                                  Trang {item.citation.page} — Xem nguồn
-                                </Button>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </section>
-                  );
-                })}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {hasPreservedLastAttemptError && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Badge variant="success">Kết quả thành công trước đó đang sử dụng</Badge>
+                  </div>
+                )}
+                <ExtractionGroupList
+                  groups={groupsToRender}
+                  documentId={documentId}
+                  activeCitation={activeCitation}
+                  onSelectCitation={onSelectCitation}
+                />
+              </div>
+            )}
+
+            {hasPreservedLastAttemptError && state?.last_attempt?.partial && (
+              <div
+                className="tm-partial-section"
+                data-testid="partial-extraction-section"
+                style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
+              >
+                <Alert variant="warning">
+                  <strong>Kết quả phân tích một phần (lần thử mới nhất — chưa hoàn chỉnh):</strong>{' '}
+                  Tách biệt với kết quả thành công trước đó và không được dùng để tạo báo cáo hội
+                  chẩn.
+                </Alert>
+                <ExtractionGroupList
+                  groups={state.last_attempt.partial.groups}
+                  groupStatus={state.last_attempt.partial.group_status}
+                  documentId={documentId}
+                  activeCitation={activeCitation}
+                  onSelectCitation={onSelectCitation}
+                  testIdPrefix="partial"
+                />
               </div>
             )}
           </div>
