@@ -349,8 +349,8 @@ export function StructuredRecordPanel({
       const expectedContext = `${caseId}:${documentId}`;
       setLoading(true);
       setRequestError(null);
+      // CaseDetailPage owns the selection, including navigation from report evidence.
       setState(null);
-      onSelectCitation(null);
       try {
         const current = await authorizedRequest((token) =>
           getExtraction(token, caseId, documentId, { userActivity: false, signal }),
@@ -384,7 +384,7 @@ export function StructuredRecordPanel({
         }
       }
     },
-    [authorizedRequest, caseId, documentId, onCaseLostAccess, onSelectCitation, runProcess],
+    [authorizedRequest, caseId, documentId, onCaseLostAccess, runProcess],
   );
 
   useEffect(() => {

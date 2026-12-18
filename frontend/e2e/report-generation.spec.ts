@@ -167,6 +167,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
   await expect(pdfNavBtn).toBeEnabled();
   await pdfNavBtn.click();
   await expect(page.getByRole('tabpanel', { name: 'Hồ sơ bệnh án' })).toBeVisible();
+  await expect(page.getByTestId('pdf-citation-highlight')).toBeVisible();
   await saveScreenshot(page, '05-evidence-pdf-citation.png');
 
   await page.getByRole('tab', { name: 'Báo cáo hội chẩn' }).click();
