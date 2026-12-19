@@ -21,9 +21,9 @@ from .gemini_provider import (
 from .grounding import Citation, GroundingError, ground_evidence, normalize
 from .validation import SemanticValidationError, validate_item
 
-PIPELINE_VERSION = "mt1-v1"
+PIPELINE_VERSION = "mt1-v3"
 SCHEMA_VERSION = "d2-v1"
-PARSER_VERSION = "pdf-layout-v2"
+PARSER_VERSION = "pdf-layout-v3"
 _RETRYABLE = {
     "INVALID_EXTRACTION",
     "UNVERIFIED_SOURCE",
@@ -44,6 +44,7 @@ class PipelineError(RuntimeError):
         exception_type: str | None = None,
     ):
         super().__init__(code)
+        self.partial: dict | None = None
         self.code = code
         self.request_count = request_count
         self.elapsed_ms = elapsed_ms
@@ -64,6 +65,21 @@ def _citation_json(citation: Citation, document_id: str) -> dict:
     return {"document_id": document_id, **asdict(citation)}
 
 
+def item_key(item):
+    value = normalize(item.value).casefold()
+    return (
+        value.removeprefix("không "),
+        *(
+            normalize(v).casefold() if v else None
+            for v in (
+                item.context.subject,
+                item.context.time,
+                item.context.dose,
+            )
+        ),
+    )
+
+
 def _ground_group(
     document: ParsedDocument,
     name: str,
@@ -73,18 +89,7 @@ def _ground_group(
 ) -> dict:
     items = {}
     for index, item in enumerate(group.items):
-        value = normalize(item.value).casefold()
-        key = (
-            value.removeprefix("không "),
-            *(
-                normalize(v).casefold() if v else None
-                for v in (
-                    item.context.subject,
-                    item.context.time,
-                    item.context.dose,
-                )
-            ),
-        )
+        key = item_key(item)
         citations = ()
         try:
             citations = tuple(
@@ -115,6 +120,12 @@ def _ground_group(
                 )
             raise
         if key in items:
+            if {e["page"] for e in items[key]["evidence"]} != {
+                c.page for c in citations
+            }:
+                raise SemanticValidationError(
+                    "CONTEXT_NOT_SUPPORTED", "Duplicate on another page"
+                )
             for citation in citations:
                 evidence = _citation_json(citation, document_id)
                 if evidence not in items[key]["evidence"]:
@@ -176,9 +187,7 @@ class ExtractionPipeline:
 
         try:
             async with asyncio.timeout(max(0, deadline - monotonic())):
-                document = await asyncio.to_thread(
-                    self._provider._prepare, content, validated
-                )
+                document = await self._provider.prepare_document(content, validated)
                 retries = self._config.max_retries if replay is None else 0
                 for attempt_index in range(1 + retries):
                     repair = tuple(name for name in wanted if name not in accepted)
@@ -292,11 +301,23 @@ class ExtractionPipeline:
                 exception_type="TimeoutError",
             ) from None
         except GeminiExtractionError as exc:
-            raise PipelineError(
+            error = PipelineError(
                 exc.code,
                 request_count,
                 elapsed_ms(),
                 http_status=exc.http_status,
                 exception_type=exc.exception_type,
-            ) from None
+            )
+            if (
+                exc.code in {"SEMANTIC_VALIDATION_FAILED", "UNVERIFIED_SOURCE"}
+                and rejected
+                and any(g.items for g in accepted.values())
+            ):
+                error.partial = {
+                    name: _ground_group(document, name, accepted[name], document_id)
+                    if name in accepted
+                    else {"status": "unverified", "items": []}
+                    for name in wanted
+                }
+            raise error from None
         raise AssertionError("Invalid retry configuration")

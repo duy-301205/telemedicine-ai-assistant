@@ -265,12 +265,12 @@ def test_pipeline_deadline_and_unsupported(run_pipeline, monkeypatch):
     _, content, approval, requests, state, config = run_pipeline
     pipeline = ExtractionPipeline(replace(config, timeout_seconds=1))
 
-    async def slow(_):
-        await asyncio.sleep(10)
+    from tests.test_gemini_extraction import exercise_deadline
 
-    state["transport_failure"] = slow
-    with pytest.raises(PipelineError, match="EXTRACTION_TIMEOUT"):
-        asyncio.run(pipeline.run(content))
+    with pytest.raises(PipelineError, match="EXTRACTION_TIMEOUT") as caught:
+        asyncio.run(exercise_deadline(monkeypatch, state, pipeline.run(content), 1))
+    assert state["before_deadline"]
+    assert caught.value.request_count == 1
     assert len(requests) == 1
     with pytest.raises(DocumentNotApproved):
         asyncio.run(pipeline.run(pdf(scan)))
@@ -290,6 +290,7 @@ def test_cli_json_and_allowlist(run_pipeline, monkeypatch, tmp_path, capsys):
     module_spec.loader.exec_module(cli)
     monkeypatch.setattr(cli, "load_extraction_config", lambda: config)
     value = output()
+    value["groups"]["symptoms"]["items"][0]["value"] = "sốt"
     medication = _item("Amlodipine", "P2-B004", "Amlodipine", dose="5 mg")
     medication["evidence"].extend(
         [
@@ -320,6 +321,9 @@ def test_cli_json_and_allowlist(run_pipeline, monkeypatch, tmp_path, capsys):
     )
     assert result["groups"]["medications"]["items"][0]["context"]["dose"] == "5 mg"
     assert result["groups"]["allergies"]["items"][0]["assertion"] == "negated"
+    from tests.test_mt1_baseline import assert_public_projection
+
+    assert_public_projection(result, content)
     config.manifest.unlink()
     denied = tmp_path / "denied.json"
     assert cli.main(["--pdf", str(pdf_path), "--out", str(denied)]) == 3
@@ -463,3 +467,24 @@ def test_duplicate_assertions_record_conflicting_item():
     (event,) = events
     assert event["rule_id"] == "DUPLICATE_ASSERTION_CONFLICT"
     assert event["item_index"] == 1
+
+
+def test_deadline_exhausted_in_preparation(run_pipeline, monkeypatch):
+    from app.modules.extraction.real_ai import pipeline as module
+
+    _, content, _, requests, _, config = run_pipeline
+    pipeline = ExtractionPipeline(replace(config, timeout_seconds=1))
+    prepare = pipeline._provider._prepare
+    now = 0.0
+
+    def delayed(*args):
+        nonlocal now
+        doc = prepare(*args)
+        now += 1.01
+        return doc
+
+    monkeypatch.setattr(module, "monotonic", lambda: now)
+    monkeypatch.setattr(pipeline._provider, "_prepare", delayed)
+    with pytest.raises(PipelineError, match="EXTRACTION_TIMEOUT") as caught:
+        asyncio.run(pipeline.run(content))
+    assert caught.value.request_count == 0 and not requests

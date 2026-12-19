@@ -68,7 +68,7 @@ class Document(StrictBody):
     case_id: UUID
     original_filename: Annotated[str, Field(min_length=1, max_length=255)]
     size_bytes: Annotated[int, Field(ge=1, le=10485760)]
-    page_count: Annotated[int, Field(ge=1, le=2)]
+    page_count: Annotated[int, Field(ge=1)]
     uploaded_at: datetime
 
 

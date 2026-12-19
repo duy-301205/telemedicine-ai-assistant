@@ -63,7 +63,7 @@ _ERRORS = {
     "UNSUPPORTED_MEDIA_TYPE": (415, "Expected an uncompressed PDF."),
     "INVALID_PDF": (422, "Invalid PDF."),
     "ENCRYPTED_PDF": (422, "Encrypted PDFs are not accepted."),
-    "INVALID_PAGE_COUNT": (422, "The PDF must have one or two pages."),
+    "INVALID_PAGE_COUNT": (422, "The PDF must have at least one page."),
     "STORAGE_UNAVAILABLE": (503, "Document storage is unavailable."),
     "EXTRACTION_UNAVAILABLE": (503, "Extraction service is unavailable."),
     "EXTRACTION_TIMEOUT": (503, "Extraction timed out."),

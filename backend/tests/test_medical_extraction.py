@@ -25,10 +25,12 @@ from tests.test_case_authorization import (
     auth_schema,
     medical_schema,
 )
+from tests.test_gemini_extraction import setup as gemini_transport
 from tests.test_medical_cases import _create, scenario, setup
 from tests.test_medical_document_contract import _upload, pdf_bytes, root
 
 __all__ = [
+    "gemini_transport",
     "auth_clock",
     "auth_config",
     "auth_db_engine",
@@ -907,3 +909,81 @@ def test_gemini_real_provider_maps_unsupported_and_not_approved_from_pipeline(
             )
         ).one_or_none()
     assert row is None
+
+
+def test_negated_fact_survives_http_reload_and_report(
+    scenario, root, monkeypatch, gemini_transport
+):
+    from app.modules.reports.sources import _medical
+    from tests.test_gemini_extraction import output, response
+
+    engine, _, send, _ = scenario
+    _, content, manifest, approval, requests, state = gemini_transport
+    raw = output()
+    raw["groups"]["symptoms"]["items"][0]["value"] = "sốt"
+    raw["groups"]["symptoms"]["items"][0]["evidence"].append(
+        {"block_id": "P1-B004", "quote": "Không sốt"}
+    )
+    state["body"] = response(json.dumps(raw))
+    monkeypatch.setenv("MEDICAL_RECORD_AI_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "configured-test-model")
+    monkeypatch.setenv("MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST", str(manifest))
+    _, path = _create(send, "owner")
+    doc = expect(_upload(send, path, content), 201).json()
+    url = f"{path}/documents/{doc['id']}/extraction"
+    posted = expect(send("owner", "POST", url), 200).json()
+    saved = expect(send("owner", "GET", url), 200).json()
+    assert saved["groups"] == posted["groups"]
+    assert len(requests) == 1
+    symptom = saved["groups"]["symptoms"][0]
+    assert symptom["value"] == symptom["citation"]["source_text"] == "Không sốt"
+    table = MedicalExtraction.__table__
+    with engine.connect() as connection:
+        row = (
+            connection.execute(
+                select(table).where(table.c.document_id == UUID(doc["id"]))
+            )
+            .mappings()
+            .one()
+        )
+    assert row["groups"] == saved["groups"]
+    snapshot = _medical(
+        {
+            "document_id": row["document_id"],
+            "extraction_status": row["status"],
+            "groups": row["groups"],
+            "page_count": 2,
+            "extraction_updated": row["updated_at"],
+            "extraction_provider": row["source"],
+            "extraction_pipeline_key": row["pipeline_key"],
+            "document_digest": approval["sha256"],
+        }
+    )
+    assert snapshot.facts[0].value == "Không sốt"
+    assert snapshot.facts[0].citation.sourceText == "Không sốt"
+    extra = snapshot.facts[0].additional_citations
+    assert len(extra) == 1 and extra[0].sourceText == "Không sốt"
+    assert extra[0].rect != snapshot.facts[0].citation.rect
+    raw["groups"]["medications"] = {
+        "status": "documented",
+        "items": [
+            {
+                "value": "Amlodipine",
+                "assertion": "present",
+                "context": {"subject": None, "time": None, "dose": None},
+                "evidence": [{"block_id": "P2-B004", "quote": "bad quote"}],
+            }
+        ],
+    }
+    state["body"] = response(json.dumps(raw))
+    monkeypatch.setenv("GEMINI_MODEL", "configured-new-model")
+    expect(send("owner", "POST", url), 500)
+    latest = expect(send("owner", "GET", url), 200).json()
+    assert latest["groups"] == saved["groups"]
+    assert latest["last_attempt"]["status"] == "failed"
+    partial = latest["last_attempt"]["partial"]
+    assert partial["group_status"]["medications"] == "unverified"
+    assert partial["group_status"]["allergies"] == "not_mentioned"
+    assert partial["groups"]["symptoms"] == saved["groups"]["symptoms"]
+    assert not partial["groups"]["medications"]

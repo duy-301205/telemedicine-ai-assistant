@@ -42,6 +42,7 @@ export function resolveCitationNavigation(
       page: evidence.citation.page,
       source_text: evidence.citation.sourceText,
       rect: evidence.citation.rect,
+      source_type: evidence.citation.sourceType === 'ocr' ? 'ocr' : 'native',
     },
   };
 }

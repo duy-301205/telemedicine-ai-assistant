@@ -47,7 +47,7 @@ ParsedDocument dựng Index trong D1. Grounding tra từng evidence đúng ID. T
 
 extraction_config đọc env theo auth_config.py, validate khi chọn provider. MEDICAL_RECORD_AI_PROVIDER mặc định mock, gemini bắt buộc GEMINI_API_KEY bí mật, GEMINI_MODEL có giá trị, MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST trỏ tới manifest cục bộ ngoài Git theo research/medical_record/README.md. CLI và Web dùng chung bộ kiểm tra, từ chối nếu thiếu, lỗi hoặc chưa duyệt. Thiếu cấu hình Real thì chặn có thông báo an toàn. Không tự thêm digest, không tin filename hay cờ từ client. CLI cùng chính sách. Kiểm lại trước mỗi lần gửi. Chỉ cho phép mẫu đã loại tên, ID, liên hệ và định danh trong văn bản tự do khi chuẩn bị dữ liệu. Nếu nghi ngờ thì chặn, regex không chứng minh khử định danh. Không log prompt, nội dung, response, exception SDK thô, khóa, header hay path. Không bật tracing payload. Chỉ cập nhật .env.example và chuyển env backend qua Compose khi cần.
 
-T004 xác minh lại model ứng viên và Structured Output theo tài liệu chính thức và quyền API thực tế, không hardcode. gemini_provider dùng google-genai, một yêu cầu JSON schema từ extraction_schema cho cả hai trang. Chỉ gửi system instruction, prompt có version, schema, page và block ID với text escape thành dữ liệu, không gửi PDF, hash, tọa độ hay ID nghiệp vụ. Không tools, duyệt web hay truy xuất ngoài. Prompt coi mọi chỉ dẫn trong PDF là dữ liệu, yêu cầu tìm quote trước, không tạo ID, kiến thức ngoài, suy luận thiếu hoặc trả chuỗi suy nghĩ. D2 kiểm strict tại backend trước grounding. validation đối chiếu value và context trong cùng mệnh đề/hàng, nhận diện phạm vi phủ định, thuốc ngừng/đề xuất, chủ thể, nhãn ngày xét nghiệm, liều và thông tin trái nhau theo FR03. Gộp trùng cùng nghĩa và ngữ cảnh, giữ riêng ngữ cảnh khác. Mơ hồ có nguồn thì hiển thị nhãn, trái nguồn thì từ chối. Chuyên gia duyệt quy tắc và nhãn. Không bảo đảm đúng lâm sàng.
+T004 xác minh lại model ứng viên và Structured Output theo tài liệu chính thức và quyền API thực tế, không hardcode. gemini_provider dùng google-genai, một yêu cầu JSON schema từ extraction_schema cho toàn bộ PDF trong ngân sách xử lý. Chỉ gửi system instruction, prompt có version, schema, page và block ID với text escape thành dữ liệu, không gửi PDF, hash, tọa độ hay ID nghiệp vụ. Không tools, duyệt web hay truy xuất ngoài. Prompt coi mọi chỉ dẫn trong PDF là dữ liệu, yêu cầu tìm quote trước, không tạo ID, kiến thức ngoài, suy luận thiếu hoặc trả chuỗi suy nghĩ. D2 kiểm strict tại backend trước grounding. validation đối chiếu value và context trong cùng mệnh đề/hàng, nhận diện phạm vi phủ định, thuốc ngừng/đề xuất, chủ thể, nhãn ngày xét nghiệm, liều và thông tin trái nhau theo FR03. Gộp trùng cùng nghĩa và ngữ cảnh, giữ riêng ngữ cảnh khác. Mơ hồ có nguồn thì hiển thị nhãn, trái nguồn thì từ chối. Chuyên gia duyệt quy tắc và nhãn. Không bảo đảm đúng lâm sàng.
 
 pipeline điều phối, dùng monotonic từ nhận xử lý đến kết thúc. MEDICAL_RECORD_AI_TIMEOUT_SECONDS=30, MEDICAL_RECORD_AI_MAX_RETRIES=1 (0–1). Mục tiêu nội bộ p95 25s, dành khoảng 3s parse, 18s lần đầu, tối đa 7s sửa và 2s kiểm/lưu. Áp timeout theo phần còn lại, chặn publish quá hạn, đo cả thời gian thực nếu parser hoặc transport không ngắt ngay. Tắt retry tự động SDK và transport, kiểm số lần HTTP. Retry một lần dùng chung khi lỗi tạm thời, JSON/schema hoặc nguồn sửa được, chỉ khi còn đủ thời gian kể cả Retry-After và backoff có jitter. Nếu tách được nhóm lỗi, yêu cầu lại nhóm đó với toàn ngữ cảnh và mã lỗi, giữ phần tốt, ghép rồi kiểm toàn bộ. Nếu JSON hỏng toàn bộ thì gọi lại đầy đủ. Không retry timeout không rõ trạng thái, key, quota cạn, chặn an toàn hay unsupported. Không cộng timeout mới. MT3 đo end-to-end riêng.
 
@@ -63,3 +63,24 @@ Giữ Protocol.extract và injection provider dùng trong test. Mở rộng Extr
 ## Constitution Check trước và sau thiết kế
 
 I–II và X giữ KPI và tách demo/đo theo SC4, không lấn 008–009. III–V theo FR03–04, D2 và P2–3. VI–VIII chờ duyệt task, contract chung và review độc lập, chỉ xét dependency trực tiếp. IX dùng lại monolith và một pipeline. Chi phí thêm gồm hai thư viện, migration D3 và giới hạn một lượt đồng thời đổi lấy truy vết và an toàn. Nếu cần đa worker phải thiết kế lại claim bền có lease và duyệt hạ tầng riêng. Không có ngoại lệ Constitution.
+
+## Bổ sung 17/12/2026 · FR09–10
+
+Giữ D2/D3 và pipeline production. Sửa format tại provider, tăng phiên bản pipeline để thay pipeline_key. Kiểm từ output CLI đến schema API và reports.sources, đối chiếu Web đọc value. Không backfill. Chạy regression và characterization riêng.
+Đặt đối chứng trong research/medical_record/scripts, không có cờ API. A dùng validator gốc, B chỉ schema và grounding, C thử ràng buộc nguyên văn và xung đột. Dùng lại kiểm tra replay, cùng raw và tài liệu, báo riêng số liệu ứng viên, kết quả toàn hồ sơ và thời gian offline. Không cấp quyền cloud từ manifest development.
+
+## FR11 · Đối chứng Gemini thật
+
+Chỉ 18 digest theo danh sách có SHA-256 13c6b13b49ef2037e0d3b78f2288cf5940106ade337c54a0da1c232bf73157d9 đã được chủ dự án duyệt. Manifest cô lập theo đợt. Giữ mt1-v2, gemini-3.5-flash-lite, low, extraction_v3, pdf-layout-v2, d2-v1, 45 giây, một retry. Dùng phản hồi đầy đủ đầu tiên trước repair theo nhóm, ghi cả chi phí repair. Chỉ dùng lại khi hash PDF và cấu hình khớp. Lỗi provider vẫn nằm trong mẫu số. Đo theo research.md, đối chiếu sai khác với nguồn và báo giới hạn.
+
+## FR12 · C+ nghiên cứu
+
+Dùng validator A và nguồn đã grounding, xử lý hẹp hai phản chứng, tách mục thiếu bằng chứng để rà soát. Giữ strict làm chính, thử thêm so khớp chỉ loại phần liều hoặc giờ lặp nguyên vẹn. Giữ ba mẫu số FR11. Kiểm lại citation, adapter, API và MedicalFact bằng dữ liệu tổng hợp. Đo prompt mới riêng nếu có duyệt live.
+
+## FR13 · Prompt-first
+
+Đóng băng A và các kiểm tra thiết yếu đã thử ở FR12, không tạo thêm bộ luật. V3 và v4 dùng cùng _structured_text, schema và provider. E0/E2 dùng A, E1/E3 dùng chính sách FR12 giữ kiểm tra ngữ cảnh, không thêm regex. Tách đo adapter sau validator. Không sửa dữ liệu cũ. Thử projection nhiều vùng trong research vì OpenAPI 003 cấm field thừa, cần checkpoint trước đổi hợp đồng Web và Report. Khóa pilot DEV012/013/015/016/019 trước khi chạy, chỉ mở rộng nếu nguồn hoặc fact cải thiện và không có lỗi nghiêm trọng mới. Giữ tỷ lệ lỗi và không thay nhãn.
+
+## FR14 · Tích hợp và đánh giá
+
+Kiểm hash, replay 18 input cố định, kiểm API và Report, đo Tesseract vie 200/300 DPI trong 512 MiB rồi đánh giá OCR. Không gọi mới nếu chưa duyệt. Không thay lịch sử.

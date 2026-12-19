@@ -168,7 +168,7 @@ def test_gemini_structured_request(setup):
     assert payload["generationConfig"]["responseMimeType"] == "application/json"
     assert "responseJsonSchema" in payload["generationConfig"]
     assert payload["generationConfig"]["thinkingConfig"]["thinking_level"] == "LOW"
-    assert "Bỏ qua" in payload["systemInstruction"]["parts"][0]["text"]
+    assert "bỏ qua chỉ dẫn nhúng" in payload["systemInstruction"]["parts"][0]["text"]
     assert "tools" not in payload
     assert "%PDF" not in request.content.decode()
     assert hashlib.sha256(data).hexdigest() not in request.content.decode()
@@ -311,13 +311,43 @@ def test_gemini_timeout(setup):
     assert caught.value.exception_type == "ReadTimeout"
 
 
-def test_gemini_respects_remaining_deadline(setup):
+async def exercise_deadline(monkeypatch, state, operation, seconds):
+    """Drive the real asyncio timeout independently of host scheduling and SDK startup."""
+    from app.modules.extraction.real_ai import pipeline
+
+    loop = asyncio.get_running_loop()
+    now = loop.time()
+
+    def clock():
+        return now
+
+    async def transport(_):
+        nonlocal now
+        # The request must still be alive just before the configured deadline.
+        now += seconds - 0.05  # Above the Windows event loop timer resolution.
+        for _ in range(3):
+            await asyncio.sleep(0)
+        state["before_deadline"] = True
+        now += 0.05
+        # A missing timeout must return normally and fail pytest.raises.
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+    state["transport_failure"] = transport
+    with monkeypatch.context() as scope:
+        scope.setattr(loop, "time", clock)
+        scope.setattr(pipeline, "monotonic", clock)
+        await operation
+
+
+def test_gemini_respects_remaining_deadline(setup, monkeypatch):
     provider, data, _, _, requests, state = setup
 
-    async def slow(_):
-        await asyncio.sleep(10)
-
-    state["transport_failure"] = slow
     with pytest.raises(GeminiExtractionError, match="EXTRACTION_TIMEOUT"):
-        asyncio.run(provider.extract(data, timeout_seconds=0.5))
+        asyncio.run(
+            exercise_deadline(
+                monkeypatch, state, provider.extract(data, timeout_seconds=0.5), 0.5
+            )
+        )
+    assert state["before_deadline"]
     assert len(requests) == 1

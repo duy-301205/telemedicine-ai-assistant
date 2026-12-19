@@ -38,6 +38,7 @@ class DocumentBlock:
     table: int | None = None
     row: int | None = None
     column: int | None = None
+    source_type: Literal["native", "ocr"] = "native"
 
     def source_spans(self, start: int, end: int) -> tuple[SourceSpan, ...]:
         """Return individual pieces of evidence without unioning disjoint boxes."""

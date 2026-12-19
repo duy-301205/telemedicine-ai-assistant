@@ -38,8 +38,8 @@ Bác sĩ tải hồ sơ tổng hợp vào đúng ca và đọc PDF trực tiếp
 
 **Acceptance Scenarios**
 
-1. **Given** ca chưa có hồ sơ, **When** bác sĩ tải PDF hợp lệ có một hoặc hai trang trong giới hạn dung lượng, **Then** Web báo tiến độ và kết quả, lưu file cùng metadata vào đúng ca và hiển thị mọi trang ngay trong chi tiết. Mở lại ca vẫn đọc được PDF đã lưu.
-2. **Given** file rỗng, sai định dạng, hỏng, cần mật khẩu, quá hai trang hoặc vượt giới hạn dung lượng, **When** người dùng gửi file, **Then** hệ thống từ chối, hiển thị lý do và cho chọn file khác. Chi tiết ca không hiển thị file lỗi như hồ sơ đã lưu.
+1. **Given** ca chưa có hồ sơ, **When** bác sĩ tải PDF hợp lệ có ít nhất một trang trong giới hạn dung lượng, **Then** Web báo tiến độ và kết quả, lưu file cùng metadata vào đúng ca và hiển thị mọi trang ngay trong chi tiết. Mở lại ca vẫn đọc được PDF đã lưu.
+2. **Given** file rỗng, sai định dạng, hỏng, cần mật khẩu, không có trang hoặc vượt giới hạn dung lượng, **When** người dùng gửi file, **Then** hệ thống từ chối, hiển thị lý do và cho chọn file khác. Chi tiết ca không hiển thị file lỗi như hồ sơ đã lưu.
 3. **Given** lỗi tạm thời trong lúc tải hoặc hiển thị PDF, **When** bác sĩ thử lại sau khi hệ thống phục hồi, **Then** file được tải hoặc hiển thị thành công và ca chỉ có một hồ sơ.
 4. **Given** một PDF đã được lưu, **When** có yêu cầu đọc bằng ngữ cảnh ca khác, tham chiếu đường dẫn tùy ý từ tài khoản chưa xác thực hoặc tài khoản không có quyền trên ca, **Then** hệ thống từ chối và không trả nội dung file hay đường dẫn lưu trữ. Nếu có yêu cầu tải PDF thứ hai vào chính ca đó, hồ sơ hiện tại được giữ nguyên và giao diện giải thích giới hạn.
 5. **Given** người dùng thiếu quyền tải lên hoặc quyền đọc trên ca, **When** gửi trực tiếp yêu cầu upload hoặc đọc PDF bằng ID, **Then** hệ thống từ chối thao tác tương ứng. Nếu quyền đã bị thu hồi, yêu cầu tiếp theo bị từ chối và khi nhận phản hồi từ chối, Web xóa PDF và kết quả đang hiển thị của ca.
@@ -65,7 +65,7 @@ Bác sĩ xem năm nhóm thông tin trong hồ sơ và chọn trích dẫn để 
 
 ### Edge Cases
 
-- PDF hợp lệ đúng hai trang hoặc đúng giới hạn dung lượng được chấp nhận. PDF ba trang hoặc vượt giới hạn một byte bị từ chối.
+- PDF hợp lệ nhiều trang hoặc đúng giới hạn dung lượng được chấp nhận. PDF không có trang hoặc vượt giới hạn một byte bị từ chối.
 - File đổi đuôi thành `.pdf`, PDF rỗng, file hỏng hoặc PDF yêu cầu mật khẩu đều bị từ chối. PDF chỉ chứa ảnh nhưng đọc được vẫn có thể hiển thị và tuân theo quy tắc khớp fixture.
 - Hai ca tải PDF trùng tên vẫn mở đúng tài liệu của từng ca. PDF bị thay đổi nội dung so với fixture không nhận kết quả của fixture cũ.
 - Tải thất bại giữa chừng hoặc hai lượt gửi cạnh tranh không làm lộ hồ sơ dở dang, ghi đè file đã tiếp nhận hoặc tạo hai PDF trên một ca.
@@ -78,7 +78,7 @@ Bác sĩ xem năm nhóm thông tin trong hồ sơ và chọn trích dẫn để 
 
 - **FR-001** — Hệ thống phải cho bác sĩ tạo ca với mã duy nhất, xem danh sách và mở chi tiết theo mã. Ca đã tạo phải tra cứu lại được sau khi tải lại trang.
   - Hiển thị mã cố định dạng `MC001` và cho phép tìm đúng mã trong phạm vi ca được cấp quyền. Ca có sẵn được gán mã theo thứ tự tạo, giải quyết trường hợp cùng thời điểm bằng UUID. UUID tiếp tục là định danh của đường dẫn và liên kết dữ liệu.
-- **FR-002** — Hệ thống phải tiếp nhận tối đa một PDF có thể mở được cho mỗi ca, từ một đến hai trang, tối đa 10 MiB (10.485.760 byte). Hệ thống xác minh nội dung file và nêu lý do khi từ chối file sai định dạng, rỗng, hỏng, cần mật khẩu hoặc vượt giới hạn.
+- **FR-002** — Hệ thống phải tiếp nhận tối đa một PDF có thể mở được cho mỗi ca, ít nhất một trang, tối đa 10 MiB (10.485.760 byte). Hệ thống xác minh nội dung file và nêu lý do khi từ chối file sai định dạng, rỗng, hỏng, cần mật khẩu hoặc vượt giới hạn.
 - **FR-003** — Khi tiếp nhận thành công, hệ thống phải lưu file cùng mã hồ sơ, mã ca, tên file gốc, dung lượng, số trang và thời điểm tiếp nhận. Hồ sơ chỉ xuất hiện sau khi cả file và metadata đã lưu thành công. Gửi lại hoặc gửi đồng thời không được tạo thêm hồ sơ hay ghi đè hồ sơ đã lưu.
 - **FR-004** — Backend áp dụng Authentication, RBAC và trạng thái tài khoản/phiên hiện hành từ Feature 002. Backend quyết định quyền trên từng yêu cầu gồm tạo ca, danh sách, chi tiết, upload, đọc PDF, đọc và xử lý lại kết quả, kể cả khi truy cập trực tiếp bằng ID hoặc từ trích dẫn. Danh sách chỉ trả các ca được phép. PDF và kết quả phải thuộc đúng ca được yêu cầu. Với ADMIN và STAFF, vai trò hệ thống tự nó không cấp quyền lâm sàng. Phiên không hợp lệ, quyền đã thu hồi, tham chiếu chéo ca và đường dẫn tùy ý đều bị từ chối mà không lộ dữ liệu hoặc đường dẫn lưu trữ nội bộ.
 - **FR-005** — Web phải hiển thị PDF đã lưu trong chi tiết ca, cho phép chuyển trang và bố trí trình xem cạnh panel hồ sơ có cấu trúc trên desktop. Dùng lại Design System của Feature 002.
@@ -107,7 +107,7 @@ Bác sĩ xem năm nhóm thông tin trong hồ sơ và chọn trích dẫn để 
 ### Measurable Outcomes
 
 - **SC-001** — Tạo hai ca trong demo, nhận hai mã khác nhau và mở lại đúng 2/2 ca từ danh sách sau khi tải lại. Kiểm tra thành công trạng thái danh sách trống, chi tiết chưa có PDF và mã ca không tồn tại. (FR-001, FR-010)
-- **SC-002** — 100% PDF hợp lệ trong bộ kiểm thử biên được tiếp nhận, lưu đủ metadata và mở lại đúng ca, bao gồm PDF một trang, hai trang và đúng giới hạn dung lượng. 100% mẫu rỗng, sai định dạng, hỏng, cần mật khẩu, ba trang, vượt giới hạn và lượt gửi hồ sơ thứ hai bị từ chối. Lỗi giữa chừng và gửi đồng thời để lại tối đa một hồ sơ hoàn chỉnh cho mỗi ca. (FR-002, FR-003, FR-005)
+- **SC-002** — 100% PDF hợp lệ trong bộ kiểm thử biên được tiếp nhận, lưu đủ metadata và mở lại đúng ca, bao gồm PDF một trang, hai trang, nhiều trang và đúng giới hạn dung lượng. 100% mẫu rỗng, sai định dạng, hỏng, cần mật khẩu, không có trang, vượt giới hạn và lượt gửi hồ sơ thứ hai bị từ chối. Lỗi giữa chừng và gửi đồng thời để lại tối đa một hồ sơ hoàn chỉnh cho mỗi ca. (FR-002, FR-003, FR-005)
 - **SC-003** — 100% yêu cầu trái quyền trong ma trận kiểm thử bị từ chối, gồm phiên không hợp lệ, thiếu quyền theo thao tác hoặc theo ca, quyền đã thu hồi, cặp ca–PDF sai và truy cập qua đường dẫn tùy ý. Có 0 ca ngoài quyền trong danh sách, 0 lượt lộ metadata ca, PDF, kết quả, trích dẫn hoặc đường dẫn lưu trữ và 0 thay đổi trái quyền. (FR-004, FR-010)
 - **SC-004** — Bộ fixture có ít nhất một mục có nguồn cho mỗi nhóm và ít nhất một nhóm thiếu dữ liệu. Với mỗi kết quả fixture, Web hiển thị đúng 5/5 nhóm và nhãn Mock AI. 100% mục có dữ liệu hiển thị đúng nội dung và dẫn tới trang và vùng khớp nguồn trước và sau khi đổi độ phóng đại hoặc kích thước hiển thị trong bộ kiểm thử. 100% nhóm thiếu hiển thị “Chưa có dữ liệu”. Mẫu có trích dẫn không hợp lệ chuyển sang lỗi. (FR-005, FR-006, FR-007, FR-008)
 - **SC-005** — 100% mẫu ngoài fixture trong bộ kiểm thử, gồm PDF trùng tên và PDF đã sửa nội dung, vẫn xem được PDF, có trạng thái thiếu dữ liệu mock rõ ràng và hiển thị 0 trích dẫn. (FR-006, FR-009)

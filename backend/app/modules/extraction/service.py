@@ -119,7 +119,12 @@ def _validate_citation(
         raise InvalidExtractionError("Citation must be an object")
     allowed = {"document_id", "page", "rect", "source_text"}
     required = {"page", "rect", "source_text"}
-    if not required.issubset(raw_citation) or not set(raw_citation).issubset(allowed):
+    if (
+        not required.issubset(raw_citation)
+        or not set(raw_citation).issubset(allowed | {"source_type"})
+        or raw_citation.get("source_type", "native") not in ("native", "ocr")
+        or (require_contiguous_page_text and "source_type" in raw_citation)
+    ):
         raise InvalidExtractionError("Citation keys do not match schema")
 
     if "document_id" in raw_citation:
@@ -161,6 +166,7 @@ def _validate_citation(
         "page": page,
         "rect": rect,
         "source_text": source_text,
+        **({"source_type": "ocr"} if raw_citation.get("source_type") == "ocr" else {}),
     }
 
 
@@ -200,7 +206,10 @@ def _validate_result(
             raise InvalidExtractionError("Group items must be a list")
         validated_items: list[dict[str, Any]] = []
         for item in raw_items:
-            if not isinstance(item, dict) or set(item) != {"value", "citation"}:
+            if not isinstance(item, dict) or set(item) - {"additional_citations"} != {
+                "value",
+                "citation",
+            }:
                 raise InvalidExtractionError(
                     "ExtractedItem must contain value and citation"
                 )
@@ -214,7 +223,22 @@ def _validate_result(
                 page_texts,
                 require_contiguous_page_text=(result.source == "mock"),
             )
-            validated_items.append({"value": value, "citation": citation})
+            extra = item.get("additional_citations", [])
+            if not isinstance(extra, list):
+                raise InvalidExtractionError("Invalid citation list")
+            checked = {"value": value, "citation": citation}
+            if extra:
+                checked["additional_citations"] = [
+                    _validate_citation(
+                        c,
+                        document_id,
+                        page_count,
+                        page_texts,
+                        require_contiguous_page_text=result.source == "mock",
+                    )
+                    for c in extra
+                ]
+            validated_items.append(checked)
         normalized[key] = validated_items
     return normalized
 
@@ -657,6 +681,7 @@ def process_extraction(
     extracted_result: ExtractionResult | None = None
     validated_groups: dict[str, list[dict[str, Any]]] | None = None
     failure: tuple[int, str] | None = None
+    partial = None
 
     try:
         content = documents_service.read_document_bytes(
@@ -693,6 +718,20 @@ def process_extraction(
             raise HTTPException(403, detail="EXTRACTION_NOT_ALLOWED") from None
         except Exception as exc:
             failure = _map_exception_to_error(exc)
+            if isinstance(exc, InvalidExtractionError) and exc.partial:
+                try:
+                    verified = _validate_result(
+                        ExtractionResult("gemini", "succeeded", exc.partial["groups"]),
+                        document_id,
+                        doc_snapshot["page_count"],
+                        content,
+                    )
+                    partial = {
+                        "groups": verified,
+                        "group_status": exc.partial["group_status"],
+                    }
+                except InvalidExtractionError:
+                    partial = None
         finally:
             _REAL_INFERENCE_LOCK.release()
 
@@ -772,6 +811,8 @@ def process_extraction(
                 prompt_version=PROMPT_VERSION,
                 attempted_at=now,
             )
+            if partial:
+                attempt["partial"] = partial
             if current_row is not None and current_row["status"] in (
                 "succeeded",
                 "no_fixture",

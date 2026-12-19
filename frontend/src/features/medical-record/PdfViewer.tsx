@@ -7,6 +7,7 @@ import {
 } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
+  Alert,
   Badge,
   Button,
   Card,
@@ -19,6 +20,8 @@ import { ApiClientError } from '../authentication/apiClient';
 import { useAuth } from '../authentication/useAuth';
 import {
   formatMedicalRecordError,
+  getCitationSourceType,
+  isValidSourceRect,
   readDocumentContent,
   type Citation,
   type DocumentMetadata,
@@ -235,38 +238,36 @@ export function PdfViewer({
     };
   }, [pdfReady, currentPage, scale, stageWidth, renderNonce]);
 
+  const activeCitationForDoc =
+    activeCitation && activeCitation.document_id === docMeta.id ? activeCitation : null;
+
+  const hasInvalidActiveCitation = Boolean(
+    activeCitationForDoc &&
+    (!Number.isInteger(activeCitationForDoc.page) ||
+      activeCitationForDoc.page < 1 ||
+      activeCitationForDoc.page > numPages ||
+      !isValidSourceRect(activeCitationForDoc.rect)),
+  );
+
   const highlightBox = useMemo(() => {
     if (
-      !activeCitation ||
-      activeCitation.document_id !== docMeta.id ||
-      activeCitation.page !== currentPage ||
+      !activeCitationForDoc ||
+      activeCitationForDoc.page !== currentPage ||
       !viewportSize ||
-      renderError
+      renderError ||
+      !isValidSourceRect(activeCitationForDoc.rect)
     ) {
       return null;
     }
-    const { left, top, right, bottom } = activeCitation.rect;
-    if (
-      !Number.isFinite(left) ||
-      !Number.isFinite(top) ||
-      !Number.isFinite(right) ||
-      !Number.isFinite(bottom) ||
-      left < 0 ||
-      top < 0 ||
-      right > 1 ||
-      bottom > 1 ||
-      left >= right ||
-      top >= bottom
-    ) {
-      return null;
-    }
+    const { left, top, right, bottom } = activeCitationForDoc.rect;
     return {
       left: left * viewportSize.width,
       top: top * viewportSize.height,
       width: (right - left) * viewportSize.width,
       height: (bottom - top) * viewportSize.height,
+      sourceType: getCitationSourceType(activeCitationForDoc),
     };
-  }, [activeCitation, currentPage, docMeta.id, renderError, viewportSize]);
+  }, [activeCitationForDoc, currentPage, renderError, viewportSize]);
 
   // Scroll highlighted region into view after target page finishes rendering.
   useEffect(() => {
@@ -342,6 +343,35 @@ export function PdfViewer({
       </div>
 
       <CardBody>
+        {hasInvalidActiveCitation && (
+          <div style={{ marginBottom: '0.75rem' }}>
+            <Alert variant="warning">
+              Không thể định vị vùng nguồn trích dẫn vì tọa độ hoặc số trang không hợp lệ.
+            </Alert>
+          </div>
+        )}
+        {!hasInvalidActiveCitation &&
+          activeCitationForDoc &&
+          activeCitationForDoc.page === currentPage && (
+            <div style={{ marginBottom: '0.75rem' }} data-testid="pdf-citation-source-banner">
+              <Alert
+                variant={getCitationSourceType(activeCitationForDoc) === 'ocr' ? 'warning' : 'info'}
+              >
+                {getCitationSourceType(activeCitationForDoc) === 'ocr' ? (
+                  <>
+                    <strong>Nguồn OCR</strong> · Trang {activeCitationForDoc.page}: “
+                    {activeCitationForDoc.source_text}” — Vui lòng đối chiếu trực tiếp với chữ trên
+                    tài liệu gốc.
+                  </>
+                ) : (
+                  <>
+                    <strong>Nguồn văn bản PDF</strong> · Trang {activeCitationForDoc.page}: “
+                    {activeCitationForDoc.source_text}”
+                  </>
+                )}
+              </Alert>
+            </div>
+          )}
         {loadingPdf ? (
           <LoadingState message="Đang tải tài liệu PDF đã xác thực..." />
         ) : loadError ? (
@@ -366,9 +396,21 @@ export function PdfViewer({
               {highlightBox && (
                 <div
                   ref={highlightRef}
-                  className="tm-citation-highlight"
+                  className={`tm-citation-highlight ${
+                    highlightBox.sourceType === 'ocr' ? 'tm-citation-highlight--ocr' : ''
+                  }`}
                   data-testid="pdf-citation-highlight"
-                  aria-label="Vùng nguồn trích dẫn"
+                  data-source-type={highlightBox.sourceType}
+                  aria-label={
+                    highlightBox.sourceType === 'ocr'
+                      ? 'Vùng nguồn OCR (đối chiếu tài liệu gốc)'
+                      : 'Vùng nguồn trích dẫn'
+                  }
+                  title={
+                    highlightBox.sourceType === 'ocr'
+                      ? 'Nguồn OCR — đối chiếu trực tiếp trên ảnh tài liệu gốc'
+                      : 'Nguồn văn bản PDF'
+                  }
                   style={{
                     left: `${highlightBox.left}px`,
                     top: `${highlightBox.top}px`,

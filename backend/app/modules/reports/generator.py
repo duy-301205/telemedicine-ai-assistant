@@ -171,12 +171,20 @@ def _build_medical_section(
                     xray=None,
                 )
             )
+            ids = [ev_id]
+            for j, extra in enumerate(fact.additional_citations, 2):
+                ids.append(f"{ev_id}-{j}")
+                evidence.append(
+                    EvidenceReference(
+                        id=ids[-1], kind="citation", citation=extra, xray=None
+                    )
+                )
             statements.append(
                 ReportStatement(
                     id=f"stmt-med-{group}-{idx}",
                     group=group,
                     text=f"{label}: {fact.value}",
-                    evidenceIds=[ev_id],
+                    evidenceIds=ids,
                 )
             )
             has_grounded_statement = True

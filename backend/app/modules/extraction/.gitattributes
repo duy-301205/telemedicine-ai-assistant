@@ -1,0 +1,2 @@
+fixtures/*.pdf -text
+real_ai/prompts/*.txt text eol=lf

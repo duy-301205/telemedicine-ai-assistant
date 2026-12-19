@@ -305,13 +305,21 @@ jobs:
             return "$status"
           }
 
-          (
-            cd ../backend
-            uv run --locked alembic upgrade head
-            uv run --locked alembic current --check-heads
-            DEV_ADMIN_EMAIL="$E2E_ADMIN_EMAIL" DEV_ADMIN_PASSWORD="$E2E_ADMIN_INITIAL_PASSWORD" \
-              uv run --locked python dev_bootstrap.py
-            uv run --locked python - <<'PY'
+          # Browser tests share one loopback source. Isolate the two shards so
+          # their combined login traffic does not consume one 60/15min budget.
+          docker exec telemedicine-ci createdb -U telemedicine_ci telemedicine_e2e_second
+          e2e_status=0
+          for shard in 1 2; do
+            database=telemedicine_e2e
+            if [[ "$shard" == 2 ]]; then database=telemedicine_e2e_second; fi
+            (
+              export DATABASE_URL="${DATABASE_URL%/*}/$database?application_name=$FOUNDATION_CANARY"
+              cd ../backend
+              uv run --locked alembic upgrade head
+              uv run --locked alembic current --check-heads
+              DEV_ADMIN_EMAIL="$E2E_ADMIN_EMAIL" DEV_ADMIN_PASSWORD="$E2E_ADMIN_INITIAL_PASSWORD" \
+                uv run --locked python dev_bootstrap.py
+              uv run --locked python - <<'PY'
           import json
           import os
           from datetime import UTC, datetime
@@ -336,21 +344,25 @@ jobs:
           engine.dispose()
           PY
             exec .venv/bin/python -m app.main
-          ) > "$logs/backend.log" 2>&1 &
-          backend_pid=$!
-          if ! curl --fail --silent --output /dev/null --retry 30 --retry-connrefused \
-            --retry-delay 1 --max-time 3 http://127.0.0.1:8000/api/health/ready; then
-            check_log "$logs/backend.log"
-            echo 'FastAPI did not become ready.'
-            exit 1
-          fi
+            ) > "$logs/backend.log" 2>&1 &
+            backend_pid=$!
+            if ! curl --fail --silent --output /dev/null --retry 30 --retry-connrefused \
+              --retry-delay 1 --max-time 3 http://127.0.0.1:8000/api/health/ready; then
+              check_log "$logs/backend.log"
+              echo 'FastAPI did not become ready.'
+              exit 1
+            fi
 
+            (
+              unset DATABASE_URL CI_DB_PASSWORD AUTH_JWT_KEY_HEX AUTH_RATE_HMAC_KEY_HEX
+              run_e2e --shard="$shard/2" --grep-invert 'real backend stopped'
+            ) || e2e_status=$?
+            stop_backend
+            check_log "$logs/backend.log"
+            docker exec telemedicine-ci psql -U telemedicine_ci -d "$database" -Atc \
+              "SELECT 'Shard $shard SOURCE login events: ' || count(*) FROM login_rate_events WHERE scope='SOURCE'"
+          done
           unset DATABASE_URL CI_DB_PASSWORD AUTH_JWT_KEY_HEX AUTH_RATE_HMAC_KEY_HEX
-          e2e_status=0
-          # Playwright includes admin-onboarding before the chromium project, including reports.
-          run_e2e --grep-invert 'real backend stopped' || e2e_status=$?
-          stop_backend
-          check_log "$logs/backend.log"
           down_status=0
           E2E_EXPECT_BACKEND_DOWN=1 run_e2e --project readiness --grep 'real backend stopped' || down_status=$?
           test "$e2e_status" -eq 0

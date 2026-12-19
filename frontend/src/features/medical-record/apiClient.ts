@@ -82,6 +82,8 @@ export interface AccountOptionPage {
   next_cursor: string | null;
 }
 
+export type CitationSourceType = 'native' | 'ocr';
+
 export interface SourceRect {
   left: number;
   top: number;
@@ -94,17 +96,26 @@ export interface Citation {
   page: number;
   rect: SourceRect;
   source_text: string;
+  source_type?: CitationSourceType;
 }
 
 export interface ExtractedItem {
   value: string;
   citation: Citation;
+  additional_citations?: Citation[];
 }
 
 export type ExtractionGroupKey =
   'symptoms' | 'medical_history' | 'medications' | 'allergies' | 'test_times';
 
+export type ExtractionGroupStatus = 'documented' | 'not_mentioned' | 'unverified';
+
 export type ExtractionGroups = Record<ExtractionGroupKey, ExtractedItem[]>;
+
+export interface ExtractionPartial {
+  groups: ExtractionGroups;
+  group_status: Record<ExtractionGroupKey, ExtractionGroupStatus>;
+}
 
 export type ExtractionSource = 'mock' | 'gemini';
 
@@ -135,7 +146,57 @@ export interface ExtractionAttempt {
   pipeline_key: string | null;
   model: string | null;
   prompt_version: string | null;
+  partial?: ExtractionPartial | null;
   attempted_at: string;
+}
+
+export function getCitationSourceType(citation: Citation): CitationSourceType {
+  return citation.source_type === 'ocr' ? 'ocr' : 'native';
+}
+
+export function getItemCitations(item: ExtractedItem): Citation[] {
+  if (!item.additional_citations || item.additional_citations.length === 0) {
+    return [item.citation];
+  }
+  return [item.citation, ...item.additional_citations];
+}
+
+export function isValidSourceRect(rect: SourceRect | undefined | null): boolean {
+  if (!rect) {
+    return false;
+  }
+  const { left, top, right, bottom } = rect;
+  return (
+    Number.isFinite(left) &&
+    Number.isFinite(top) &&
+    Number.isFinite(right) &&
+    Number.isFinite(bottom) &&
+    left >= 0 &&
+    top >= 0 &&
+    right <= 1 &&
+    bottom <= 1 &&
+    left < right &&
+    top < bottom
+  );
+}
+
+export function isValidCitation(
+  citation: Citation | undefined | null,
+  expectedDocumentId?: string,
+): boolean {
+  if (!citation) {
+    return false;
+  }
+  if (expectedDocumentId && citation.document_id !== expectedDocumentId) {
+    return false;
+  }
+  if (!Number.isInteger(citation.page) || citation.page < 1) {
+    return false;
+  }
+  if (typeof citation.source_text !== 'string' || citation.source_text.trim().length === 0) {
+    return false;
+  }
+  return isValidSourceRect(citation.rect);
 }
 
 export interface ExtractionMetadataFields {
@@ -604,7 +665,7 @@ export function formatMedicalRecordError(error: unknown): string {
       case 'ENCRYPTED_PDF':
         return 'Không chấp nhận tệp PDF có mật khẩu bảo vệ.';
       case 'INVALID_PAGE_COUNT':
-        return 'Hồ sơ PDF phải có từ 1 đến 2 trang.';
+        return 'Hồ sơ PDF phải có ít nhất 1 trang.';
       case 'STORAGE_UNAVAILABLE':
         return 'Kho lưu trữ tài liệu tạm thời không khả dụng. Vui lòng thử lại.';
       case 'EXTRACTION_UNAVAILABLE':
@@ -618,7 +679,7 @@ export function formatMedicalRecordError(error: unknown): string {
       case 'EXTRACTION_STALE':
         return 'Dữ liệu hồ sơ hoặc cấu hình trích xuất đã thay đổi trong lúc xử lý. Vui lòng tải lại và thử lại.';
       case 'UNSUPPORTED_DOCUMENT':
-        return 'Tài liệu PDF không đáp ứng điều kiện cấu trúc hoặc an toàn để phân tích.';
+        return 'Không thể phân tích đầy đủ PDF do bố cục, nội dung khó đọc hoặc giới hạn xử lý. Vui lòng xem lại tài liệu gốc.';
       case 'EXTRACTION_TIMEOUT':
         return 'Yêu cầu trích xuất AI quá thời gian chờ. Kết quả hợp lệ trước đó (nếu có) vẫn được giữ nguyên.';
       case 'EXTRACTION_CONFIG':

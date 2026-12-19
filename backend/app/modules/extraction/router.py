@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.authentication.router import RequestAuth, _errors
 from app.modules.cases.router import _require_empty_body
@@ -37,14 +37,20 @@ class SourceRect(_StrictModel):
 
 class Citation(_StrictModel):
     document_id: UUID
-    page: Annotated[int, Field(ge=1, le=2)]
+    page: Annotated[int, Field(ge=1)]
     rect: SourceRect
     source_text: Annotated[str, Field(min_length=1)]
+    source_type: Literal["native", "ocr"] = Field(
+        default="native", exclude_if=lambda v: v == "native"
+    )
 
 
 class ExtractedItem(_StrictModel):
     value: Annotated[str, Field(min_length=1)]
     citation: Citation
+    additional_citations: list[Citation] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
 
 
 class ExtractionGroups(_StrictModel):
@@ -75,7 +81,38 @@ class ExtractionProvenance(_StrictModel):
     prompt_version: str | None
 
 
+PartialStatus = Literal["documented", "not_mentioned", "unverified"]
+
+
+class PartialGroupStatus(_StrictModel):
+    symptoms: PartialStatus
+    medical_history: PartialStatus
+    medications: PartialStatus
+    allergies: PartialStatus
+    test_times: PartialStatus
+
+
+class PartialExtraction(_StrictModel):
+    groups: ExtractionGroups
+    group_status: PartialGroupStatus
+
+    @model_validator(mode="after")
+    def check_groups(self):
+        states = self.group_status.model_dump()
+        if not {"documented", "unverified"} <= set(states.values()):
+            raise ValueError(
+                "Partial result requires both verified and unresolved groups"
+            )
+        for key, status in states.items():
+            if bool(getattr(self.groups, key)) != (status == "documented"):
+                raise ValueError("Partial status does not match group items")
+        return self
+
+
 class ExtractionAttempt(_StrictModel):
+    partial: PartialExtraction | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     source: ExtractionSource
     status: Literal["succeeded", "no_fixture", "failed"]
     error_code: str | None
@@ -83,6 +120,16 @@ class ExtractionAttempt(_StrictModel):
     model: str | None
     prompt_version: str | None
     attempted_at: datetime
+
+    @model_validator(mode="after")
+    def check_partial(self):
+        if self.partial is not None and (
+            self.source != "gemini"
+            or self.status != "failed"
+            or self.error_code not in {"UNVERIFIED_SOURCE", "INVALID_EXTRACTION"}
+        ):
+            raise ValueError("Invalid partial attempt")
+        return self
 
 
 class ExtractionNotStarted(_StrictModel):

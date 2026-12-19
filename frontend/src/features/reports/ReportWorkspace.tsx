@@ -827,7 +827,9 @@ export function ReportWorkspace({
                             </div>
                             {ev.kind === 'citation' && ev.citation ? (
                               <p className="tm-text-muted tm-report-small">
-                                Trang {ev.citation.page} · “{ev.citation.sourceText}”
+                                Trang {ev.citation.page}
+                                {ev.citation.sourceType === 'ocr' ? ' · Nguồn OCR' : ''} · “
+                                {ev.citation.sourceText}”
                               </p>
                             ) : null}
                             {ev.kind === 'xray' && ev.xray ? (

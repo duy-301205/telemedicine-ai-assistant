@@ -173,3 +173,94 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
   - **Expert Review (`T006`, `T009`):** **DEFERRED / PENDING** (giữ `[ ]`, chưa có xác nhận chuyên gia y tế).
   - **Scientific Evaluation (`SC4` / KPI MT1):** **NOT YET MEASURED** (chưa đủ ≥100 hồ sơ kiểm thử và nhãn chuẩn).
   - **Feature 006:** Vẫn giữ nguyên phạm vi mở `T021–T024` (Live Zoom).
+
+## Bổ sung 17/12/2026 · Baseline Fix & Benchmark Preparation
+
+- [x] T020 [US2] Đã kiểm · Codex sửa provider.py và version pipeline.py theo FR09, kiểm API và projection 005 trong backend/tests.
+- [x] T021 [US1] Đã kiểm · Codex thêm characterization hậu kiểm các phản chứng FR03 trong backend/tests.
+- [x] T022 [US1] Đã tạo nháp · Codex chuẩn bị manifest và nhãn nháp 24 ca development trong research/medical_record theo FR10.
+- [x] T023 [US1] Đã kiểm sau T021–22 · Codex bổ sung replay A/B/C, metric, hướng dẫn và test offline theo FR10.
+
+### Bằng chứng T020–T023 · Codex tự kiểm
+
+- Trên nền 135f39f41bfcd1a98aebacf3d984b418d1d0ab03, giữ hai thay đổi chẩn đoán có sẵn. Trước sửa có 3 failure ở phép chiếu phủ định và context. Sau sửa mt1-v2, test_negated_fact_survives_http_reload_and_report dùng mock transport, POST → PostgreSQL 17.9 → GET → MedicalFact giữ “Không sốt”. Dữ liệu lịch sử không backfill, cần kiểm lại nguồn trước khi dùng lại. Không thay semantic rules.
+- Trong backend, python -m pytest -q tests/test_mt1_research.py tests/test_mt1_baseline.py tests/test_grounded_pipeline.py tests/test_gemini_extraction.py tests/test_real_ai.py --tb=short đạt 109. python -m pytest -q tests/test_medical_extraction.py tests/test_medical_extraction_contract.py tests/test_report_sources.py -x --tb=short đạt 33, một cảnh báo deprecation Starlette/AnyIO trên PostgreSQL 17.9 amd64 cô lập. Lượt emulation trước đó bị dừng sau lỗi thiết lập. Frontend vitest run src/features/medical-record/citation.test.tsx đạt 9, không phải browser E2E.
+- Theo research/medical_record/README.md, semantic-abc-v1 chạy mock đủ 24 ca, 6 unsupported vẫn trong mẫu số. Manifest khớp 24 digest nhãn draft. Replay HS001 cục bộ dùng cùng raw, A/B/C mỗi cấu hình nhận 18 mục sau khi C dùng chung quy tắc nối dòng. Không chấm F1 từ HS001. Không request mới, không cấp quyền cloud. T006/T009 chờ chuyên gia, chưa có đối chứng Gemini đủ 24 ca, independent review và CI của revision mới chưa thực hiện.
+
+## FR11 · 18/12/2026
+
+- [x] T024 [US1] Đối chiếu 24 PDF, nhãn, nguồn và SHA-256 bằng tạo lại từng byte và parser. Người dùng duyệt đúng 18 digest theo plan FR11, loại DEV004, DEV020–024.
+- [x] T025 [US1] Đã chạy · Thu thập một lượt CLI mỗi ca đã duyệt trong experiments, kiểm dấu vết cấu hình, chi phí và lỗi.
+- [x] T026 [US1] Đã kiểm · Kiểm công cụ replay, tính hai phạm vi và phân tích đóng góp rule từ T025.
+
+### Bằng chứng T024–T026 · development tạm thời, Codex tự kiểm
+
+- 24/24 PDF và nhãn khớp byte sau tái tạo. 18 hồ sơ gửi qua CLI, 29 request kể cả retry. 15 có phản hồi để replay. HTTP 503 ở DEV001/014/018 không có output, DEV019 có output trước khi repair lỗi 503. Không gọi bù. 6 unsupported vẫn được tính. Không thay allowlist Web.
+- research/medical_record/experiments/mt1-24-live/ chứa 18 diagnostics, abc-v2.json và review.md cục bộ. Theo README, replay lại 24 × 3 khớp hash và quyết định, đối chiếu hàm A thật trên 15 ca. A/B/C Micro-F1 nghiêm ngặt 18 ca lần lượt 0,5000/0,6667/0,7027 và 24 ca 0,4103/0,5652/0,5909. Không đổi nhãn, prompt, production validator hoặc kết luận SC4.
+- Backend pytest tests/test_mt1_research.py và hai test CLI test_cli_opt_in_diagnostics_and_replay, test_cli_json_and_allowlist đạt 9. Chờ chuyên gia thẩm định nhãn và độ đủ citation. Cần phê duyệt riêng trước khi thay validator hay gọi thêm.
+
+## FR12 · 18/12/2026
+
+- [x] T027 [US1] Đã kiểm · C+ trong research/medical_record/scripts và test ngoại lệ hẹp, không sửa production.
+- [x] T028 [US1] Đã kiểm offline · Prompt evidence ứng viên, thử mapping DEV012/015, kiểm luồng API và MedicalFact.
+- [x] T029 [US1] Sau T027–28 · Replay, so sánh strict/normalized, phạm vi 15/18/24, quyết định tích hợp.
+
+### Bằng chứng T027–029 · Codex tự kiểm offline
+
+- pytest -q tests/test_mt1_research.py tests/test_grounded_pipeline.py tests/test_mt1_baseline.py --tb=short trong backend đạt 69. Ruff check và format --check đạt trên ba file Python liên quan. 0 request Gemini mới.
+- Theo README, replay v3 trên 24 ca giữ nguyên digest và quyết định A/B/C. C+ Micro-F1 strict 15/18/24 lần lượt 0,7097 / 0,6286 / 0,5238. 14 mục qua projection API và MedicalFact trong bộ nhớ. Không sửa nhãn. Bằng chứng development cục bộ ở research/medical_record/experiments/mt1-24-live/{abc-plus-final.json,candidate-review.md,candidate-scope.md}.
+- Chưa tích hợp production. DEV012 đủ hai vùng vẫn bị D2 từ chối, DEV015 đủ ô qua được trong test tổng hợp. Prompt ứng viên chưa inference. Chưa duyệt chuyên gia, CI hoặc independent review cho thay đổi mới.
+
+## FR13 · Prompt-first
+
+- [x] T030 [US1] Đã kiểm · Kiểm full input, baseline và một prompt nghiên cứu trong research/medical_record/scripts.
+- [x] T031 [US1] Đã kiểm · Benchmark dùng chung raw, pilot và lượt live trong phạm vi duyệt, tách gọi bù v3.
+- [x] T032 [US2] Đã kiểm · Thử adapter nhiều vùng và MedicalFact trong research cùng regression, không đổi API production.
+- [x] T033 [US3] Sau T030–032 · Đối chứng paired/toàn tập, ghi giới hạn và handoff.
+
+### Bằng chứng T030–033 · Codex tự kiểm research
+
+- Pilot 012/013/015/016/019 cải thiện nguồn, cách ghi liều, giờ và mâu thuẫn, không thấy lỗi nghiêm trọng mới. Mở rộng 13 ca theo duyệt. 21/36 request v4, không gọi bù v3. 19 966 token. Replay theo README. Kết quả cục bộ trong research/medical_record/experiments/mt1-prompt-first/comparison.json và report.md.
+- Micro-F1 strict theo thứ tự E0/E1/E2/E3 trên 15 paired đạt 0,5714/0,7097/0,8667/1,0000. Trên 18 đạt 0,5000/0,6286/0,8947/1,0000. Trên 24 đạt 0,4103/0,5238/0,7556/0,8571. Nhãn dự thảo. E3 giữ 21 mục, 24 vùng trong projection research.
+- backend pytest -q tests/test_prompt_trial.py tests/test_gemini_extraction.py tests/test_grounded_pipeline.py tests/test_mt1_research.py tests/test_mt1_baseline.py --tb=short đạt 109. Chưa duyệt thay đổi contract, production, kiểm thử DB/Web nhiều vùng, review độc lập hoặc full CI.
+
+## FR14 · Integration
+
+- [x] T034 [US1] v4 + E3, replay offline.
+- [x] T035 [US2] Citation qua JSONB, API và Report.
+- [x] T036 [US1] Parser và benchmark OCR.
+- [x] T037 [US1] OCR nếu đạt, partial an toàn và kiểm tra 24 ca.
+- [x] T038 [US2] Handoff Web và kiểm thử.
+
+### Bằng chứng FR14 · development, nhãn chưa duyệt chuyên gia
+
+- codex/update 135f39f41bfcd1a98aebacf3d984b418d1d0ab03 cộng working tree. SHA-256 prompt v4 UTF-8 LF c615f326f4b8e33bf09f9be884f10c958ae80089597ed5d9865b007dfb05aa64. gemini-3.5-flash-lite, low, 45 s, một retry, d2-v1, mt1-v3, pdf-layout-v3. Replay production khớp input và E3 cả 18/18 hồ sơ, 21 fact, 24 vùng. Bộ A cũ chỉ ở research. Đã khóa các lần chạy cũ theo version trước.
+- Phê duyệt riêng 6 ca theo experiments/ocr-fr14/approval.md, SHA-256 b3b434973fc9d83f382b9476c3352479e7a80b6a3aa7aec4aebc01bab919624f. Manifest riêng giữ nguyên allowlist cũ. 7/12 request, 5 thành công, DEV021 EXTRACTION_UNAVAILABLE sau 2 request. Không gọi bù. DEV004 có trang trắng vẫn trả đủ 5 nhóm không đề cập. Đợt mới dùng lại TSV Tesseract sau kiểm byte ảnh và hash payload. Thời gian pipeline ghi nhận không bao gồm thời gian chạy lại engine.
+- experiments/ocr-fr14/results.json theo replay_production.py. Native 19/19, scan 2/3, hybrid 2/2. 23 thành công, không partial, 1 lỗi. TP/FP/FN 27/0/1. Precision 1, recall 0,9643, strict và normalized micro-F1 0,9818. F1 dị ứng 0,8, bốn nhóm còn lại 1. Coverage và completeness trên 27 mục giữ lại đều 1, đủ 30 vùng. Không thấy lỗi semantic trên các mục này so với nhãn nháp. DEV021 vẫn tính FN. p50/p95 bản ghi 24 ca 1969/3484 ms gồm hai thời điểm thu thập khác nhau, không phải E2E MT3.
+- Tesseract vie, một CPU, container 512 MiB, 3 scan + 2 trang ảnh của hybrid + 7 render native. 200 DPI không sai trong 251 ký tự và 65 từ, p50/p95 2619/3678 ms, peak RSS tiến trình OCR 46592 KiB. 300 DPI sai 2 ký tự và 2 từ ở DEV018, p50/p95 3023/4556 ms, peak 66024 KiB. Cả hai giữ số và mg trên 12 mẫu. 65/65 box chứa mực ở cả hai DPI. Đây là kiểm tra hình học, chưa có nhãn box độc lập. Image thử 221 MB so với base 119 MB. Chọn 200 DPI cho thử nghiệm opt-in. Không cài PaddleOCR do chưa cần thêm engine nặng. Chưa đo RSS kết hợp FastAPI, render và Tesseract trên Render Free.
+- Giữ parser theo dòng, thứ tự đọc và bảng kẻ. Không nhận cột mơ hồ, hybrid cùng trang có ảnh lớn hoặc crop OCR chưa hỗ trợ. Chặn hồ sơ chưa đọc hết để tránh công bố nhầm dữ kiện. Partial chỉ giữ nhóm đã xác minh trong last_attempt, không thay thế bản thành công, không cung cấp cho Report. Handoff theo contracts/extraction.md. Chưa bật deployment, chưa kiểm UI/CI, chưa đánh giá ≥100 hồ sơ độc lập.
+- T034–038 do Codex tự kiểm trong phạm vi backend và research. 218 test mục tiêu có kết quả đạt tính cả chạy lại, không phải một lượt CI. 141 test real_ai, prompt_trial, gemini_extraction, grounded_pipeline, mt1_research, mt1_baseline và fr14_ocr, sau đó thêm 2 test FR14. 70 test medical_extraction, report_contract, report_sources và report_generator. 5 test medical_extraction_contract. Đã sửa thứ tự kiểm tra polarity rồi chạy lại. Hai test deadline và hai test setup/quyền DB thất bại khi chạy cùng tải, đạt khi chạy riêng với assertion và timeout nguyên vẹn. Không kết luận chắc chắn nguyên nhân theo tải. Cảnh báo deprecation Starlette/AnyIO. Ruff check và format --check đạt 29 file Python. Handoff chỉ gồm contract và hướng dẫn, chưa triển khai UI.
+
+### Checkpoint bàn giao Backend T034–038
+
+- Kiểm staged checkout riêng. Tái hiện _prepare 531 ms vượt 500 ms trước request. Dùng đồng hồ kiểm soát cho test transport, giữ deadline 0,5/1 s và assertion một request, thêm hết hạn trước request. PostgreSQL loopback có ConnectionTimeout 2015/2031 ms trước setup, không đủ log quy kết mọi lỗi cũ. Không tăng timeout. DB Docker thử không bật SSL, chạy riêng với sslmode=disable và gssencmode=disable chỉ trên loopback tạm.
+- Checkout core.autocrlf làm PDF primary tăng 1296 lên 1402 byte, upload 422. Khóa fixture -text và prompt LF. 7 test cuối đạt trên bản stage gồm hai deadline, hết hạn trước gửi, wrong_document_id, runtime contract/access, HTTP reload/Report/partial và partial contract. Không chạy Gemini hay Full CI. Xem contracts/extraction.md cho Antigravity.
+
+### FR15 · Chuẩn bị Independent Review
+
+- [x] Fast-forward 7a141700 → 6a76c91d. Backend chạy từ git archive, loại trừ 58 dòng local. Giữ contract 003/005/006/007. Kiểm tra chuyển source_type sang sourceType, vùng citation, Report EvidenceReference và quyền theo ca.
+- [x] Pin 17.9-bookworm của Compose và CI là OCI index 47f917f7, child linux/amd64 3a69b9de. Cache local gặp sai kiến trúc và invalid ELF. Giữ pin, dùng builder riêng đóng gói lại filesystem child cho test. PostgreSQL x86_64 17.9, Alembic 0009_real_medical_extraction head, readiness 200. Chưa sửa cache chung.
+- [x] HTTPS loopback Chromium, Secure HttpOnly, login, refresh 200, logout 204, bác sĩ khác 404. API thật, PDF tổng hợp, Tesseract 5.5.0 vie 200 DPI thật, Gemini MockTransport, 0 live. DEV020 scan, DEV023/024 hybrid khác trang, DEV004 trang trắng và missing, DEV012 đa vùng, mẫu 25 CropBox xoay native và 26 scan xoay. Kiểm highlight và zoom. Report v1 chuyển tab đúng trang nhưng mất highlight vì panel xóa lựa chọn khi mount. Giữ selection ở CaseDetailPage, kiểm lại thành công trên DEV023/012 và thêm assertion Playwright.
+- [x] Ép stale trên DEV023 trong DB tạm và mock evidence thuốc lỗi. Retry trả 500, GET giữ nguyên extraction thành công. last_attempt.partial hiển thị medications unverified. Không dùng partial thay bản đã lưu.
+- [x] Docker FastAPI 1 worker, 1 CPU, 512 MiB, image thử 541 MB. Startup lạnh/ấm 43,76/22,17 s, idle 122/118 MiB. Peak cgroup quan sát 209,6 MiB gồm render. RSS mẫu Python tối đa 248536 KiB gồm trang chia sẻ, Tesseract 44916 KiB, không cộng RSS. Không tách riêng renderer. Không OOM/restart tự động trong test, không thấy file OCR tồn dư. 8 lần OCR API 1565–2862 ms, không chạm timeout 10 s. Một lần offline lạnh DEV020 Unreadable layout chưa rõ nguyên nhân, sau đó qua Web đạt. DEV024 readiness và refresh 200 trong khoảng OCR 16:03:11.726–14.031 UTC ngày 18/12/2026.
+- Upload đến phản hồi extraction (ms, mỗi mẫu một lần sau sửa) native 004/012/25 = 2567/2501/2636, scan 020/26 = 8593/4348, hybrid 023/024 = 5192/5978. Không suy rộng sang Render Free hoặc KPI.
+- [ ] Reviewer độc lập kiểm chuyển ca, mất quyền, multi-region, phiên bản Report và cách ly partial. Sau remediation mới chạy full regression/CI. Giữ OCR cloud tắt, cần đo quota đích trước khi bật. Chưa hỗ trợ OCR crop hoặc hybrid phức tạp cùng trang. Chờ chuyên gia và ≥100 ca độc lập. Không gọi bù DEV021.
+- Vitest citation/evidence timeout lúc khởi tạo worker, chạy lại --maxWorkers=1 đạt 19/19, không đổi timeout. ESLint và Prettier 2 file đạt, npm run typecheck đạt. Đã kiểm luồng bằng Chromium HTTPS riêng, chưa chạy lại spec Playwright đã thêm assertion.
+
+### FR16 · Upload PDF nhiều trang
+
+- [x] Theo xác nhận của người dùng, mỗi ca nhận một PDF hợp lệ tối đa 10 MiB, không đặt trần số trang. Hai trang và một phim vẫn là điều kiện đo p95 MT3. Đồng bộ 003, 007, API, metadata, Web và citation báo cáo. Migration 0010_multipage_pdf cần áp dụng trước khi sử dụng. Downgrade từ chối nếu còn PDF trên hai trang.
+- [x] PostgreSQL 18 tạm trên loopback, 73 pytest mục tiêu đạt gồm schema, upload/readback 5 và 20 trang, biên dung lượng, PDF không trang, parser và contract. Chạy lại riêng test đã mở rộng từ parser qua grounding tới schema API và Report trang 3 đạt. Ruff check/format đạt 12 file. Vitest citation 13/13. Không gửi PDF mới tới Gemini.
+- [x] PostgreSQL 17.9 AMD64 tạm riêng, Alembic head → 0009 → 0010. Kiểm bản ghi cũ qua downgrade/upgrade, rollback khi đã có hồ sơ 20 trang. 21 test schema, upload và contract đạt gồm 1/2/5/10/20 trang, 10 MiB, vượt 1 byte, PDF hỏng và upload lần hai.
+- [x] Parser kiểm đủ thứ tự và nội dung từng trang trong payload, đối chiếu grounding, schema API và Report đầu/giữa/cuối. Dừng worker giữa các trang nếu hủy. Không cắt bỏ trang khi quá ngân sách. 107 test mục tiêu parser, pipeline, Gemini mock và OCR đạt trong workspace. Vitest citation 15 đạt với PDF.js giả lập gồm trang 10/20 và 20/20. Typecheck đạt.
+- [ ] Đo riêng chi phí OCR nhiều trang, xác minh PDF dài trên trình duyệt với PDF.js thật. Không suy ra khả năng đọc mọi tệp từ upload thành công. Chưa đo KPI nghiên cứu hoặc thực hiện review độc lập revision này.

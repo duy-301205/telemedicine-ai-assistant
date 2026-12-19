@@ -420,4 +420,149 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     ).toBeVisible();
     await expect(page.getByText('Ho khan kéo dài 5 ngày')).toBeVisible();
   });
+
+  test('renders multi-region citations, OCR highlight, and partial acceptance separately from prior success (mocked extraction)', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const suffix = Date.now();
+    const doctorEmail = `doc.f007.${suffix}@example.com`;
+
+    await uiLogin(page, ADMIN_EMAIL, ADMIN_PASSWORD);
+    await expect(page).toHaveURL(/\/$/);
+    await createAndOnboardUser(page, doctorEmail, `BS. F007 ${suffix}`, 'DOCTOR');
+    await uiLogout(page);
+
+    await completeFirstLoginPasswordChange(page, doctorEmail);
+
+    await uiLogin(page, doctorEmail, USER_PASSWORD);
+    await expect(page.getByTestId('current-user-badge')).toBeVisible();
+    await page.getByRole('link', { name: 'Quản lý ca bệnh' }).first().click();
+    await page.getByRole('button', { name: 'Tạo ca bệnh' }).click();
+    await page
+      .getByRole('dialog', { name: 'Tạo ca bệnh mới' })
+      .getByRole('button', { name: 'Tạo ca bệnh' })
+      .click();
+    await expect(page).toHaveURL(/\/medical-record\/cases\/[0-9a-f-]+$/);
+    const caseId = page.url().split('/').pop()!;
+
+    await page.locator('#medical-pdf-input').setInputFiles(PRIMARY_PDF);
+    await page.getByRole('button', { name: 'Tải lên PDF' }).click();
+    await expect(page.locator('canvas.tm-pdf-canvas')).toBeVisible({ timeout: 15_000 });
+
+    await page.route(
+      `**/api/medical-record/cases/${caseId}/documents/*/extraction`,
+      async (route) => {
+        const req = route.request();
+        const parts = req.url().split('/');
+        const docId = parts[parts.length - 2];
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            document_id: docId,
+            source: 'gemini',
+            status: 'succeeded',
+            provenance: {
+              provider: 'gemini',
+              pipeline_key: 'mt1-v3',
+              model: 'gemini-3.5-flash-lite',
+              prompt_version: 'extraction_v4',
+            },
+            last_attempt: {
+              source: 'gemini',
+              status: 'failed',
+              error_code: 'EXTRACTION_UNAVAILABLE',
+              pipeline_key: 'mt1-v3',
+              model: 'gemini-3.5-flash-lite',
+              prompt_version: 'extraction_v4',
+              attempted_at: '2026-12-18T08:00:00Z',
+              partial: {
+                groups: {
+                  symptoms: [
+                    {
+                      value: 'Sốt 38.2 C (partial mới)',
+                      citation: {
+                        document_id: docId,
+                        page: 1,
+                        rect: { left: 0.1, top: 0.1, right: 0.3, bottom: 0.14 },
+                        source_text: 'Sốt 38.2 C',
+                        source_type: 'ocr',
+                      },
+                    },
+                  ],
+                  medical_history: [],
+                  medications: [],
+                  allergies: [],
+                  test_times: [],
+                },
+                group_status: {
+                  symptoms: 'documented',
+                  medical_history: 'unverified',
+                  medications: 'not_mentioned',
+                  allergies: 'not_mentioned',
+                  test_times: 'not_mentioned',
+                },
+              },
+            },
+            groups: {
+              symptoms: [
+                {
+                  value: 'Ho khan 5 ngày và sốt nhẹ',
+                  citation: {
+                    document_id: docId,
+                    page: 1,
+                    rect: { left: 0.0967, top: 0.1325, right: 0.6, bottom: 0.155 },
+                    source_text: 'Trieu chung: Ho khan keo dai 5 ngay',
+                    source_type: 'native',
+                  },
+                  additional_citations: [
+                    {
+                      document_id: docId,
+                      page: 2,
+                      rect: { left: 0.0967, top: 0.0825, right: 0.5667, bottom: 0.105 },
+                      source_text: 'Sốt nhẹ ghi nhận từ trang 2 (OCR)',
+                      source_type: 'ocr',
+                    },
+                  ],
+                },
+              ],
+              medical_history: [],
+              medications: [],
+              allergies: [],
+              test_times: [],
+            },
+          }),
+        });
+      },
+    );
+
+    await page.reload();
+    await expect(page.getByText('Kết quả thành công trước đó đang sử dụng')).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(page.getByText('Ho khan 5 ngày và sốt nhẹ')).toBeVisible();
+
+    // Multi-region: click source 1 (page 1 native) then source 2 (page 2 OCR).
+    await page.getByRole('button', { name: 'Nguồn 1 · Trang 1' }).click();
+    await expect(page.getByText('Trang 1 / 2')).toBeVisible();
+    await expect(page.getByTestId('pdf-citation-highlight')).toHaveAttribute(
+      'data-source-type',
+      'native',
+    );
+
+    await page.getByRole('button', { name: 'Nguồn 2 · Trang 2 (OCR)' }).click();
+    await expect(page.getByText('Trang 2 / 2')).toBeVisible();
+    await expect(page.getByTestId('pdf-citation-highlight')).toHaveAttribute(
+      'data-source-type',
+      'ocr',
+    );
+    await expect(page.getByTestId('pdf-citation-source-banner')).toContainText('Nguồn OCR');
+
+    // Partial acceptance section is separated and shows unverified group.
+    const partialSection = page.getByTestId('partial-extraction-section');
+    await expect(partialSection).toBeVisible();
+    await expect(partialSection).toContainText('Sốt 38.2 C (partial mới)');
+    await expect(partialSection).toContainText('Chưa xác minh được thông tin');
+  });
 });

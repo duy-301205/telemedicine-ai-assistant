@@ -1,6 +1,9 @@
 import asyncio
 import hashlib
 import json
+import os
+import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -30,6 +33,8 @@ class ExtractionUnavailableError(Exception):
 
 class InvalidExtractionError(Exception):
     """Raised when the extraction provider or fixture produces invalid data."""
+
+    partial: dict | None = None
 
 
 class ExtractionTimeoutError(ExtractionUnavailableError):
@@ -85,7 +90,7 @@ _PROMPTS_DIR = Path(__file__).resolve().parent / "real_ai" / "prompts"
 
 def _prompt_digest() -> str:
     prompt_path = _PROMPTS_DIR / f"{PROMPT_VERSION}.txt"
-    return hashlib.sha256(prompt_path.read_bytes()).hexdigest()
+    return hashlib.sha256(prompt_path.read_text(encoding="utf-8").encode()).hexdigest()
 
 
 def compute_pipeline_key(config: ExtractionConfig) -> str:
@@ -97,6 +102,7 @@ def compute_pipeline_key(config: ExtractionConfig) -> str:
             "thinking_level": config.thinking_level,
             "prompt_version": PROMPT_VERSION,
             "prompt_digest": _prompt_digest(),
+            "ocr": os.environ.get("MT1_OCR") == "tesseract-vie",
             "parser_version": PARSER_VERSION,
             "pipeline_version": PIPELINE_VERSION,
             "schema_version": SCHEMA_VERSION,
@@ -110,16 +116,23 @@ def compute_pipeline_key(config: ExtractionConfig) -> str:
     return hashlib.sha256(canonical).hexdigest()
 
 
-def _format_display_value(item: dict[str, Any]) -> str:
+def _format_display_value(item: dict[str, Any], group: str = "symptoms") -> str:
     value = str(item["value"]).strip()
     assertion = item.get("assertion", "present")
     context = item.get("context") or {}
+    # D2 projects assertion into the public value. Do this before adding context.
+    normalized = " ".join(unicodedata.normalize("NFC", value).casefold().split())
+    if assertion == "negated" and not re.search(
+        r"\b(?:không|chưa|phủ nhận|phủ định)\b", normalized
+    ):
+        value = ("Không " if group == "symptoms" else "Phủ định: ") + value
     parts: list[str] = []
     for key in ("subject", "dose", "time"):
         raw = context.get(key)
         if isinstance(raw, str) and raw.strip():
             text = raw.strip()
-            if text.casefold() not in value.casefold():
+            term = " ".join(unicodedata.normalize("NFC", text).casefold().split())
+            if not re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", normalized):
                 parts.append(text)
     if parts:
         value = f"{value} ({', '.join(parts)})"
@@ -168,6 +181,7 @@ def _merge_evidence(
             "page": ev["page"],
             "rect": _evidence_rect(ev),
             "source_text": ev["source_text"],
+            **({"source_type": "ocr"} if ev.get("source_type") == "ocr" else {}),
         }
 
     pages = {ev["page"] for ev in evidence_list}
@@ -218,15 +232,30 @@ def _merge_evidence(
 def adapt_grounded_groups(
     grounded_groups: dict[str, Any], document_id: UUID
 ) -> dict[str, list[dict[str, Any]]]:
-    """Adapt D2 internal grounded groups into D2 public 1-citation items."""
+    """Adapt D2 internal grounded groups into public items, preserving each independently verified region."""
     adapted: dict[str, list[dict[str, Any]]] = {}
     for key, group in grounded_groups.items():
         items = group.get("items", []) if isinstance(group, dict) else []
         adapted_items: list[dict[str, Any]] = []
         for item in items:
+            evidence = item.get("evidence", [])
+            if (
+                len(evidence) > 1
+                and item.get("verified")
+                and item.get("semantic_validation") == "passed"
+            ):
+                refs = [_merge_evidence([ev], document_id) for ev in evidence]
+                adapted_items.append(
+                    {
+                        "value": _format_display_value(item, key),
+                        "citation": refs[0],
+                        "additional_citations": refs[1:],
+                    }
+                )
+                continue
             adapted_items.append(
                 {
-                    "value": _format_display_value(item),
+                    "value": _format_display_value(item, key),
                     "citation": _merge_evidence(item.get("evidence", []), document_id),
                 }
             )
@@ -324,9 +353,17 @@ class GeminiRealExtractionProvider:
                 raise ExtractionQuotaError(exc.code) from None
             if exc.code in {"EXTRACTION_UNAVAILABLE", "EXTRACTION_RATE_LIMIT"}:
                 raise ExtractionUnavailableError(exc.code) from None
-            if exc.code == "UNVERIFIED_SOURCE":
-                raise UnverifiedSourceError(exc.code) from None
-            raise InvalidExtractionError(exc.code) from None
+            error = (
+                UnverifiedSourceError(exc.code)
+                if exc.code == "UNVERIFIED_SOURCE"
+                else InvalidExtractionError(exc.code)
+            )
+            if exc.partial:
+                error.partial = {
+                    "groups": adapt_grounded_groups(exc.partial, document.document_id),
+                    "group_status": {k: g["status"] for k, g in exc.partial.items()},
+                }
+            raise error from None
 
         public_groups = adapt_grounded_groups(grounded.groups, document.document_id)
         meta = grounded.metadata
