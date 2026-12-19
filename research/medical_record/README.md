@@ -4,7 +4,7 @@ Research CLI dùng pipeline MT1 chung. Chỉ đăng ký dữ liệu hư cấu đ
 
 ## Chuẩn bị mẫu
 
-Trong datasets/development/ đặt 5–10 PDF chữ tiếng Việt ở pdfs/ và nhãn cùng tên gốc ở ground_truth/ (.json). Mỗi hồ sơ một hoặc hai trang, tối đa 10 MiB. Nên có phủ định, nhiều thuốc và bảng kẻ ô, thiếu nhóm, văn bản lặp, dị ứng, nhiều xét nghiệm và mâu thuẫn. Thử riêng scan và lỗi. Nhãn theo [protocol](../../specs/007-real-medical-record-ai/research.md) gồm nhóm, giá trị, assertion, ngữ cảnh, trang, nguyên văn, thiếu và vùng chuẩn nếu có. Dành riêng validation/ và test/ cùng cấu trúc. Không chuyển mẫu phát triển hoặc biến thể vào test độc lập. Lưu đầu ra cục bộ trong experiments/.
+Trong datasets/development/ đặt 5–10 PDF chữ tiếng Việt ở pdfs/ và nhãn cùng tên gốc ở ground_truth/ (.json). Mỗi hồ sơ một PDF tối đa 10 MiB. Kiểm cả hồ sơ dài và thông tin ở trang cuối. Giới hạn hai trang và một ảnh áp dụng khi đo p95 MT3. Nên có phủ định, nhiều thuốc và bảng kẻ ô, thiếu nhóm, văn bản lặp, dị ứng, nhiều xét nghiệm và mâu thuẫn. Thử riêng scan và lỗi. Nhãn theo [protocol](../../specs/007-real-medical-record-ai/research.md) gồm nhóm, giá trị, assertion, ngữ cảnh, trang, nguyên văn, thiếu và vùng chuẩn nếu có. Dành riêng validation/ và test/ cùng cấu trúc. Không chuyển mẫu phát triển hoặc biến thể vào test độc lập. Lưu đầu ra cục bộ trong experiments/.
 
 ## Đăng ký thủ công hồ sơ tổng hợp
 

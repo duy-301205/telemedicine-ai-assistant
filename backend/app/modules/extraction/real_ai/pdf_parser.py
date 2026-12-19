@@ -6,7 +6,9 @@ import logging
 import math
 import re
 import unicodedata
+from contextvars import ContextVar
 from copy import copy
+from threading import Event
 
 import pdfplumber
 from pdfminer.psexceptions import PSException
@@ -29,6 +31,13 @@ for name in ("pdfminer", "pdfplumber"):
     logger = logging.getLogger(name)
     logger.addHandler(logging.NullHandler())
     logger.propagate = False
+
+
+# asyncio.to_thread copies this context but cannot kill a running PDF worker.
+cancel_parse: ContextVar[Event | None] = ContextVar("cancel_parse", default=None)
+
+
+MAX_DOCUMENT_CHARS = 40_000
 
 
 class UnsupportedDocument(ValueError):
@@ -310,7 +319,7 @@ def parse_pdf(
     elif (
         not 0 < len(content) <= MAX_PDF_BYTES
         or validated.size_bytes != len(content)
-        or validated.page_count not in (1, 2)
+        or validated.page_count < 1
         or hashlib.sha256(content).hexdigest() != validated.content_sha256
     ):
         raise UnsupportedDocument("Validated document mismatch")
@@ -318,11 +327,16 @@ def parse_pdf(
         with pdfplumber.open(io.BytesIO(content)) as pdf:
             if len(pdf.pages) != validated.page_count:
                 raise UnsupportedDocument("Page count mismatch")
-            remaining = 40_000
+            remaining = MAX_DOCUMENT_CHARS
             pages = []
+            cancelled = cancel_parse.get()
             for page in pdf.pages:
+                if cancelled is not None and cancelled.is_set():
+                    raise TimeoutError("Extraction cancelled")
                 parsed = _page(page, remaining)
                 remaining -= sum(len(b.text) for b in parsed.blocks)
+                if remaining < 0:
+                    raise UnsupportedDocument("Document text limit")
                 pages.append(parsed)
             if not any(p.blocks for p in pages):
                 raise UnsupportedDocument("Blank document")

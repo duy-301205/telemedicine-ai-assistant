@@ -256,3 +256,11 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
 - Upload đến phản hồi extraction (ms, mỗi mẫu một lần sau sửa) native 004/012/25 = 2567/2501/2636, scan 020/26 = 8593/4348, hybrid 023/024 = 5192/5978. Không suy rộng sang Render Free hoặc KPI.
 - [ ] Reviewer độc lập kiểm chuyển ca, mất quyền, multi-region, phiên bản Report và cách ly partial. Sau remediation mới chạy full regression/CI. Giữ OCR cloud tắt, cần đo quota đích trước khi bật. Chưa hỗ trợ OCR crop hoặc hybrid phức tạp cùng trang. Chờ chuyên gia và ≥100 ca độc lập. Không gọi bù DEV021.
 - Vitest citation/evidence timeout lúc khởi tạo worker, chạy lại --maxWorkers=1 đạt 19/19, không đổi timeout. ESLint và Prettier 2 file đạt, npm run typecheck đạt. Đã kiểm luồng bằng Chromium HTTPS riêng, chưa chạy lại spec Playwright đã thêm assertion.
+
+### FR16 · Upload PDF nhiều trang
+
+- [x] Theo xác nhận của người dùng, mỗi ca nhận một PDF hợp lệ tối đa 10 MiB, không đặt trần số trang. Hai trang và một phim vẫn là điều kiện đo p95 MT3. Đồng bộ 003, 007, API, metadata, Web và citation báo cáo. Migration 0010_multipage_pdf cần áp dụng trước khi sử dụng. Downgrade từ chối nếu còn PDF trên hai trang.
+- [x] PostgreSQL 18 tạm trên loopback, 73 pytest mục tiêu đạt gồm schema, upload/readback 5 và 20 trang, biên dung lượng, PDF không trang, parser và contract. Chạy lại riêng test đã mở rộng từ parser qua grounding tới schema API và Report trang 3 đạt. Ruff check/format đạt 12 file. Vitest citation 13/13. Không gửi PDF mới tới Gemini.
+- [x] PostgreSQL 17.9 AMD64 tạm riêng, Alembic head → 0009 → 0010. Kiểm bản ghi cũ qua downgrade/upgrade, rollback khi đã có hồ sơ 20 trang. 21 test schema, upload và contract đạt gồm 1/2/5/10/20 trang, 10 MiB, vượt 1 byte, PDF hỏng và upload lần hai.
+- [x] Parser kiểm đủ thứ tự và nội dung từng trang trong payload, đối chiếu grounding, schema API và Report đầu/giữa/cuối. Dừng worker giữa các trang nếu hủy. Không cắt bỏ trang khi quá ngân sách. 107 test mục tiêu parser, pipeline, Gemini mock và OCR đạt trong workspace. Vitest citation 15 đạt với PDF.js giả lập gồm trang 10/20 và 20/20. Typecheck đạt.
+- [ ] Đo riêng chi phí OCR nhiều trang, xác minh PDF dài trên trình duyệt với PDF.js thật. Không suy ra khả năng đọc mọi tệp từ upload thành công. Chưa đo KPI nghiên cứu hoặc thực hiện review độc lập revision này.

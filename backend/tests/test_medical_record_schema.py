@@ -37,6 +37,7 @@ def apply_revision(connection, *, downgrade=False):
     assert revision.down_revision == _PARENT
     with Operations.context(MigrationContext.configure(connection)):
         if downgrade:
+            scripts.get_revision("0010_multipage_pdf").module.downgrade()
             scripts.get_revision("0009_real_medical_extraction").module.downgrade()
             scripts.get_revision("0008_medical_case_number").module.downgrade()
             revision.module.downgrade()
@@ -44,6 +45,7 @@ def apply_revision(connection, *, downgrade=False):
             revision.module.upgrade()
             scripts.get_revision("0008_medical_case_number").module.upgrade()
             scripts.get_revision("0009_real_medical_extraction").module.upgrade()
+            scripts.get_revision("0010_multipage_pdf").module.upgrade()
 
 
 @pytest.fixture
@@ -185,7 +187,7 @@ def test_case_membership_pdf_and_extraction_constraints(medical_schema):
             case_id=case,
             original_filename="synthetic.pdf",
             size_bytes=10485760,
-            page_count=2,
+            page_count=3,
             content_sha256="a" * 64,
             uploaded_at=now,
         )
@@ -196,7 +198,7 @@ def test_case_membership_pdf_and_extraction_constraints(medical_schema):
             {"size_bytes": 0},
             {"size_bytes": 10485761},
             {"page_count": 0},
-            {"page_count": 3},
+            {"page_count": -1},
             {"content_sha256": "z" * 64},
             {"original_filename": ""},
             {"original_filename": "x" * 256},
@@ -225,3 +227,41 @@ def test_case_membership_pdf_and_extraction_constraints(medical_schema):
             )
         )
         reject(docs.delete())
+
+
+def test_multipage_round_trip_preserves_documents_and_refuses_loss(medical_schema):
+    scripts = ScriptDirectory(str(Path(__file__).resolve().parents[1] / "migrations"))
+    migration = scripts.get_revision("0010_multipage_pdf").module
+    docs = MedicalDocument.__table__
+    with (
+        medical_schema.begin() as conn,
+        Operations.context(MigrationContext.configure(conn)),
+    ):
+        migration.downgrade()
+        owner = insert_user(conn)
+        ident = uuid4()
+        conn.execute(
+            docs.insert().values(
+                id=ident,
+                case_id=insert_case(conn, owner=owner, creator=owner),
+                original_filename="existing.pdf",
+                size_bytes=128,
+                page_count=2,
+                content_sha256="b" * 64,
+                uploaded_at=datetime.now(UTC),
+            )
+        )
+
+        def saved():
+            return conn.execute(select(docs).where(docs.c.id == ident)).one()
+
+        before = saved()
+        migration.upgrade()
+        assert saved() == before
+        migration.downgrade()
+        assert saved() == before
+        migration.upgrade()
+        conn.execute(docs.update().where(docs.c.id == ident).values(page_count=20))
+        with pytest.raises(IntegrityError), conn.begin_nested():
+            migration.downgrade()
+        assert saved()._mapping == dict(before._mapping, page_count=20)

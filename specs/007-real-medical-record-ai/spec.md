@@ -15,7 +15,7 @@ Bác sĩ chọn một thông tin ở trang hai, thấy đúng đoạn tô sáng 
 
 ## Requirements
 
-- FR01 · US1. Một PDF 1–2 trang ≤10 MiB. Giữ thứ tự, tiêu đề thật, dòng, đoạn và bảng đơn giản. Từ chối tài liệu hỏng, chữ lỗi hoặc bố cục không xác định được, phân biệt lỗi upload với chưa hỗ trợ.
+- FR01 · US1. Một PDF ít nhất một trang ≤10 MiB. Giữ thứ tự, tiêu đề thật, dòng, đoạn và bảng đơn giản. Từ chối tài liệu hỏng, chữ lỗi hoặc bố cục không xác định được, phân biệt lỗi upload với chưa hỗ trợ.
 - FR02 · US1. Đọc chung cả hồ sơ bằng AI thật. Trả đúng triệu chứng, tiền sử, thuốc đang dùng, dị ứng, thời điểm xét nghiệm. Mỗi nhóm có nhiều mục hoặc “Chưa có dữ liệu” khi không đề cập.
 - FR03 · US1. Giữ phủ định rõ như “không dị ứng thuốc”, chủ thể, thời điểm và liều có nguồn. Loại thuốc ngừng/đề xuất khỏi thuốc đang dùng, tách tiền sử gia đình, không dùng ngày nhập viện thay xét nghiệm. Gắn nhãn chưa chắc/mâu thuẫn để bác sĩ kiểm tra, không suy diễn hay chẩn đoán.
 - FR04 · US1. Mọi mục công bố có nguyên văn và vùng nguồn duy nhất xác định được, kể cả nhiều dòng hoặc khối liền nhau. Không xác minh được thì từ chối kết quả và nêu lỗi riêng.

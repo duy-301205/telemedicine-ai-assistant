@@ -4,6 +4,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from threading import Event
 
 import httpx2
 from google import genai
@@ -20,7 +21,7 @@ from app.modules.documents.validation import ValidatedPdf
 
 from .document_schema import ParsedDocument
 from .extraction_schema import Groups, RawExtractionResult, parse_extraction_json
-from .pdf_parser import UnsupportedDocument, parse_pdf
+from .pdf_parser import UnsupportedDocument, cancel_parse, parse_pdf
 
 PROMPT_VERSION = "extraction_v4"
 _PROMPT = Path(__file__).with_name("prompts") / f"{PROMPT_VERSION}.txt"
@@ -144,6 +145,17 @@ class GeminiExtractionProvider:
         require_synthetic_approval(content, self._manifest)
         return parse_pdf(content, validated=validated)
 
+    async def prepare_document(
+        self, content: bytes, validated: ValidatedPdf | None
+    ) -> ParsedDocument:
+        stop = Event()
+        token = cancel_parse.set(stop)
+        try:
+            return await asyncio.to_thread(self._prepare, content, validated)
+        finally:
+            stop.set()
+            cancel_parse.reset(token)
+
     async def extract(
         self,
         content: bytes,
@@ -158,7 +170,7 @@ class GeminiExtractionProvider:
         )
         try:
             async with asyncio.timeout(timeout):
-                document = await asyncio.to_thread(self._prepare, content, validated)
+                document = await self.prepare_document(content, validated)
                 attempt = await self._extract_prepared(
                     content, document, timeout_seconds=timeout
                 )

@@ -152,7 +152,7 @@ export function DocumentUpload({
     <Card>
       <CardHeader
         title="Tải lên hồ sơ bệnh án PDF"
-        subtitle="Mỗi ca lưu tối đa 1 tệp PDF (1–2 trang, tối đa 10 MiB). Tệp được lưu riêng tư theo ca."
+        subtitle="Mỗi ca lưu tối đa 1 tệp PDF (tối đa 10 MiB). Tệp được lưu riêng tư theo ca."
       />
       <CardBody>
         <form

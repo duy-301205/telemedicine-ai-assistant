@@ -477,7 +477,7 @@ export function CaseDetailPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <Card>
                 <CardBody>
-                  <EmptyState message="Chưa có hồ sơ PDF. Tải lên 1 tệp PDF (1–2 trang, tối đa 10 MiB) ở khung bên dưới để xem tài liệu và chạy Mock AI." />
+                  <EmptyState message="Chưa có hồ sơ PDF. Tải lên 1 tệp PDF (tối đa 10 MiB) ở khung bên dưới để xem tài liệu và chạy Mock AI." />
                 </CardBody>
               </Card>
               <DocumentUpload

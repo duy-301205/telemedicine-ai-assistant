@@ -665,7 +665,7 @@ export function formatMedicalRecordError(error: unknown): string {
       case 'ENCRYPTED_PDF':
         return 'Không chấp nhận tệp PDF có mật khẩu bảo vệ.';
       case 'INVALID_PAGE_COUNT':
-        return 'Hồ sơ PDF phải có từ 1 đến 2 trang.';
+        return 'Hồ sơ PDF phải có ít nhất 1 trang.';
       case 'STORAGE_UNAVAILABLE':
         return 'Kho lưu trữ tài liệu tạm thời không khả dụng. Vui lòng thử lại.';
       case 'EXTRACTION_UNAVAILABLE':
@@ -679,7 +679,7 @@ export function formatMedicalRecordError(error: unknown): string {
       case 'EXTRACTION_STALE':
         return 'Dữ liệu hồ sơ hoặc cấu hình trích xuất đã thay đổi trong lúc xử lý. Vui lòng tải lại và thử lại.';
       case 'UNSUPPORTED_DOCUMENT':
-        return 'Tài liệu PDF không đáp ứng điều kiện cấu trúc hoặc an toàn để phân tích.';
+        return 'Không thể phân tích đầy đủ PDF do bố cục, nội dung khó đọc hoặc giới hạn xử lý. Vui lòng xem lại tài liệu gốc.';
       case 'EXTRACTION_TIMEOUT':
         return 'Yêu cầu trích xuất AI quá thời gian chờ. Kết quả hợp lệ trước đó (nếu có) vẫn được giữ nguyên.';
       case 'EXTRACTION_CONFIG':

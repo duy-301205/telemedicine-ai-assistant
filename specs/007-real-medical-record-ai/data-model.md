@@ -1,7 +1,7 @@
 # 007 · Từ tài liệu tới kết quả
 
 ## D1 · Trong bộ nhớ
-- Document.pages gồm 1–2 trang đánh số từ 1 theo PDF, giữ MediaBox, CropBox và rotation. Page.blocks theo thứ tự đọc, Block.id duy nhất dạng P1-B001, Block.text nguyên văn cùng loại và tham chiếu tiêu đề có thật. Block.spans ánh xạ khoảng ký tự nửa mở sang glyph và box gốc kể cả tổ hợp dấu. Block.origins ánh xạ từng ký tự chuẩn hóa tới khoảng chỉ số spans, khoảng rỗng cho khoảng cách hình học. Giữ ánh xạ hai chiều khi NFC, gộp khoảng trắng, tách ô. Dấu phân cách tổng hợp không làm nguồn. OCR sau này cung cấp cùng kiểu.
+- Document.pages gồm ít nhất một trang đánh số từ 1 theo PDF, giữ MediaBox, CropBox và rotation. Page.blocks theo thứ tự đọc, Block.id duy nhất dạng P1-B001, Block.text nguyên văn cùng loại và tham chiếu tiêu đề có thật. Block.spans ánh xạ khoảng ký tự nửa mở sang glyph và box gốc kể cả tổ hợp dấu. Block.origins ánh xạ từng ký tự chuẩn hóa tới khoảng chỉ số spans, khoảng rỗng cho khoảng cách hình học. Giữ ánh xạ hai chiều khi NFC, gộp khoảng trắng, tách ô. Dấu phân cách tổng hợp không làm nguồn. OCR sau này cung cấp cùng kiểu.
 - Index.blocks được triển khai bằng ParsedDocument.index, là dictionary theo ID trong một tài liệu trỏ tới chính block và trang. Không lưu DB hoặc dùng chéo request.
 
 ## D2 · Đầu ra nội bộ

@@ -37,7 +37,7 @@ class SourceRect(_StrictModel):
 
 class Citation(_StrictModel):
     document_id: UUID
-    page: Annotated[int, Field(ge=1, le=2)]
+    page: Annotated[int, Field(ge=1)]
     rect: SourceRect
     source_text: Annotated[str, Field(min_length=1)]
     source_type: Literal["native", "ocr"] = Field(

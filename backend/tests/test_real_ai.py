@@ -1,6 +1,11 @@
+import asyncio
 import io
+import json
 import unicodedata
+from dataclasses import asdict
 from pathlib import Path
+from threading import Event
+from uuid import uuid4
 
 import pytest
 from PIL import Image
@@ -13,6 +18,14 @@ from starlette.exceptions import HTTPException
 
 from app.modules.documents.validation import validate_pdf
 from app.modules.extraction.real_ai import UnsupportedDocument, parse_pdf, pdf_parser
+from app.modules.extraction.real_ai.extraction_schema import Evidence
+from app.modules.extraction.real_ai.gemini_provider import (
+    GeminiExtractionProvider,
+    _structured_text,
+)
+from app.modules.extraction.real_ai.grounding import ground_evidence
+from app.modules.extraction.router import Citation as ApiCitation
+from app.modules.reports.schemas import Citation as ReportCitation
 
 FONT = Path(__file__).parents[1] / "app/modules/reports/assets/NotoSans-Regular.ttf"
 
@@ -143,13 +156,45 @@ def test_parser_unsupported(draw):
         (b"broken", "INVALID_PDF"),
         (b"%PDF-1.7 broken", "INVALID_PDF"),
         (b"x" * (10 * 1024 * 1024 + 1), "PDF_TOO_LARGE"),
-        (pdf(history, history, history), "INVALID_PAGE_COUNT"),
     ],
 )
 def test_parser_validation(raw, code):
     with pytest.raises(HTTPException) as exc:
         parse_pdf(raw)
     assert exc.value.detail == code
+
+
+@pytest.mark.parametrize("count", [1, 2, 5, 10, 20])
+def test_parser_preserves_late_page_sources(count):
+    def draw(c):
+        c.drawString(40, 420, f"Ho khan ngay {c.getPageNumber()}")
+
+    document = parse_pdf(pdf(*([draw] * count)))
+    payload = json.loads(_structured_text(document))["pages"]
+    assert [page["page"] for page in payload] == list(range(1, count + 1))
+    for number, page in enumerate(payload, 1):
+        assert page["blocks"][0]["text"] == f"Ho khan ngay {number}"
+    for number in {1, (count + 1) // 2, count}:
+        _assert_source(document, number)
+
+
+def _assert_source(document, number):
+    block = document.pages[number - 1].blocks[0]
+    citation = ground_evidence(document, Evidence(block_id=block.id, quote=block.text))
+    assert citation.page == number
+    api = ApiCitation(
+        document_id=uuid4(),
+        page=citation.page,
+        source_text=citation.source_text,
+        rect=asdict(citation.spans[0].rect),
+    )
+    report = ReportCitation(
+        documentId=api.document_id,
+        page=api.page,
+        sourceText=api.source_text,
+        rect=api.rect.model_dump(),
+    )
+    assert report.page == number and report.sourceText == f"Ho khan ngay {number}"
 
 
 def test_parser_geometric_space_and_real_space():
@@ -312,3 +357,52 @@ def test_blank_pages_keep_original_numbers():
     assert parse_pdf(pdf(blank, history)).pages[1].blocks[0].id == "P2-B001"
     with pytest.raises(UnsupportedDocument):
         parse_pdf(pdf(blank))
+
+
+def test_over_budget_last_page_rejects_entire_document(monkeypatch):
+    def draw(c):
+        c.drawString(40, 420, "ABCDEFGH")
+
+    raw = pdf(draw, draw, draw)
+    assert validate_pdf(raw).page_count == 3
+    monkeypatch.setattr(pdf_parser, "MAX_DOCUMENT_CHARS", 16)
+    with pytest.raises(UnsupportedDocument, match="Document text limit"):
+        parse_pdf(raw)
+
+
+def test_cancelled_worker_stops_before_next_page(monkeypatch):
+    raw = pdf(history, history, history)
+    first = Event()
+    release = Event()
+    visited = []
+    original = pdf_parser._page
+
+    def pause(page, remaining):
+        visited.append(page.page_number)
+        first.set()
+        release.wait()
+        return original(page, remaining)
+
+    class Local:
+        def _prepare(self, content, validated):
+            return parse_pdf(content, validated=validated)
+
+    async def cancel():
+        task = asyncio.create_task(
+            GeminiExtractionProvider.prepare_document(Local(), raw, None)
+        )
+        try:
+            while not first.is_set():
+                if task.done():
+                    await task
+                    pytest.fail("Parser ended before the first page")
+                await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        finally:
+            release.set()
+
+    monkeypatch.setattr(pdf_parser, "_page", pause)
+    asyncio.run(cancel())
+    assert visited == [1]

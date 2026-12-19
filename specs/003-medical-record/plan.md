@@ -19,7 +19,7 @@ Mở rộng Modular Monolith Foundation bằng ba ranh giới: ca bệnh quản 
 - **Target Platform** — Windows local theo Foundation, Ubuntu CI, Chromium. Demo truy cập qua loopback hoặc nội bộ với HTTPS cùng origin.
 - **Project Type** — Web và một ứng dụng Backend dạng Modular Monolith.
 - **Performance Goals** — Kiểm thử với đúng biên đã duyệt. Đọc upload theo chunk có giới hạn, chỉ fetch tối đa 10 MiB để render, chỉ chạy Mock đồng bộ và cục bộ. Dùng SC của feature làm cổng nghiệm thu.
-- **Constraints** — Một PDF bất biến mỗi ca, 1–2 trang, 10 MiB. Chỉ dữ liệu tổng hợp, Mock AI, quyền demo nội bộ, bảo toàn readiness và CI Foundation.
+- **Constraints** — Một PDF bất biến mỗi ca, ít nhất một trang, 10 MiB. Chỉ dữ liệu tổng hợp, Mock AI, quyền demo nội bộ, bảo toàn readiness và CI Foundation.
 - **Scale/Scope** — Demo nội bộ nhỏ, danh sách ca có phân trang, một instance server dùng storage cục bộ. Ba màn hình chính: danh sách/tạo ca, chi tiết và trình xem kèm panel kết quả trong chi tiết.
 
 ## Constitution Check

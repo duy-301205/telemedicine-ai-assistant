@@ -104,7 +104,7 @@ def test_private_upload_read_and_scoped_revoke(scenario, root):
     _, users, send, _ = scenario
     _, path = _create(send, "owner")
     _, other = _create(send, "owner")
-    content = pdf_bytes(2)
+    content = pdf_bytes(5)
     expect(_upload(send, path, content, actor=None), 401, "AUTHENTICATION_REQUIRED")
     expect(_upload(send, path, content, actor="admin"), 404, "NOT_FOUND")
     expect(
@@ -116,7 +116,7 @@ def test_private_upload_read_and_scoped_revoke(scenario, root):
     url = response.headers["Location"]
     assert url == f"{path}/documents/{metadata['id']}/content"
     assert metadata["original_filename"] == "demo hồ sơ.pdf"
-    assert metadata["size_bytes"] == len(content) and metadata["page_count"] == 2
+    assert metadata["size_bytes"] == len(content) and metadata["page_count"] == 5
     assert set(metadata) == {
         "id",
         "case_id",
@@ -159,7 +159,7 @@ def test_upload_validation_contract_and_empty_storage(scenario, root):
     for body, headers, status, error in (
         (b"not a PDF", {}, 422, "INVALID_PDF"),
         (b"%PDF-1.7\ntruncated", {}, 422, "INVALID_PDF"),
-        (pdf_bytes(3), {}, 422, "INVALID_PAGE_COUNT"),
+        (pdf_bytes(0), {}, 422, "INVALID_PAGE_COUNT"),
         (pdf_bytes(encrypted=True), {}, 422, "ENCRYPTED_PDF"),
         (good, {"X-Original-Filename": "..%2Fsynthetic.pdf"}, 400, "INVALID_FILENAME"),
         (good, {"Content-Type": "text/plain"}, 415, "UNSUPPORTED_MEDIA_TYPE"),

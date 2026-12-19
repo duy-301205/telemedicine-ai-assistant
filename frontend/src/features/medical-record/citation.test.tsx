@@ -26,7 +26,7 @@ vi.mock('pdfjs-dist', () => {
     GlobalWorkerOptions: { workerSrc: '' },
     getDocument: vi.fn(({ data }: { data: Uint8Array }) => {
       const isOnePage = data.length >= 5 && data[4] === 1;
-      const totalPages = isOnePage ? 1 : 2;
+      const totalPages = data[4] || 2;
       return {
         promise: Promise.resolve({
           numPages: totalPages,
@@ -75,6 +75,7 @@ const DOCTOR_USER: User = {
 
 function createAuthFetch(
   routes: (url: string, init?: RequestInit) => Response | Promise<Response>,
+  pageCount = 2,
 ) {
   const token: TokenResponse = {
     session_id: 'sess-v',
@@ -92,12 +93,16 @@ function createAuthFetch(
       return jsonResponse(DOCTOR_USER);
     }
     if (url === `/api/medical-record/cases/${FIXTURE_CASE_ID}`) {
-      return jsonResponse({ ...FIXTURE_CASE_DETAIL_WITH_DOC, can_manage_access: false });
+      return jsonResponse({
+        ...FIXTURE_CASE_DETAIL_WITH_DOC,
+        document: { ...FIXTURE_CASE_DETAIL_WITH_DOC.document, page_count: pageCount },
+        can_manage_access: false,
+      });
     }
     if (
       url === `/api/medical-record/cases/${FIXTURE_CASE_ID}/documents/${FIXTURE_DOC_ID}/content`
     ) {
-      return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), {
+      return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46, pageCount]), {
         status: 200,
         headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' },
       });
@@ -697,7 +702,11 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     expect(screen.queryByText('Ho khan kéo dài 5 ngày')).not.toBeInTheDocument();
   });
 
-  it('supports multi-region citations across same/different pages and distinguishes OCR from native sources', async () => {
+  it.each([
+    [2, 2],
+    [20, 10],
+    [20, 20],
+  ])('navigates a %i-page document from native page 1 to OCR page %i', async (count, target) => {
     const multiRegionExtraction = {
       document_id: FIXTURE_DOC_ID,
       source: 'gemini',
@@ -722,7 +731,7 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
             additional_citations: [
               {
                 document_id: FIXTURE_DOC_ID,
-                page: 2,
+                page: target,
                 rect: { left: 0.15, top: 0.3, right: 0.45, bottom: 0.34 },
                 source_text: 'Sốt nhẹ 38.0 C',
                 source_type: 'ocr',
@@ -742,7 +751,7 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
         return jsonResponse(multiRegionExtraction);
       }
       return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
-    });
+    }, count);
 
     render(
       <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
@@ -755,11 +764,13 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     );
 
     const source1Btn = await screen.findByRole('button', { name: 'Nguồn 1 · Trang 1' });
-    const source2Btn = await screen.findByRole('button', { name: 'Nguồn 2 · Trang 2 (OCR)' });
+    const source2Btn = await screen.findByRole('button', {
+      name: `Nguồn 2 · Trang ${target} (OCR)`,
+    });
 
     fireEvent.click(source1Btn);
     await waitFor(() => {
-      expect(screen.getByText('Trang 1 / 2')).toBeInTheDocument();
+      expect(screen.getByText(`Trang 1 / ${count}`)).toBeInTheDocument();
     });
     const nativeHighlight = await screen.findByTestId('pdf-citation-highlight');
     expect(nativeHighlight).toHaveAttribute('data-source-type', 'native');
@@ -767,7 +778,7 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
 
     fireEvent.click(source2Btn);
     await waitFor(() => {
-      expect(screen.getByText('Trang 2 / 2')).toBeInTheDocument();
+      expect(screen.getByText(`Trang ${target} / ${count}`)).toBeInTheDocument();
     });
     const ocrHighlight = await screen.findByTestId('pdf-citation-highlight');
     expect(ocrHighlight).toHaveAttribute('data-source-type', 'ocr');

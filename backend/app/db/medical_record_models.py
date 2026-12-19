@@ -8,7 +8,6 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
-    SmallInteger,
     Table,
     Text,
     UniqueConstraint,
@@ -95,7 +94,7 @@ class MedicalDocument(MedicalRecordBase):
         ),
         Column("original_filename", Text, nullable=False),
         Column("size_bytes", Integer, nullable=False),
-        Column("page_count", SmallInteger, nullable=False),
+        Column("page_count", Integer, nullable=False),
         Column("content_sha256", CHAR(64), nullable=False),
         Column("uploaded_at", DateTime(timezone=True), nullable=False),
         CheckConstraint(
@@ -105,9 +104,7 @@ class MedicalDocument(MedicalRecordBase):
         CheckConstraint(
             "size_bytes BETWEEN 1 AND 10485760", name="ck_medical_documents_size"
         ),
-        CheckConstraint(
-            "page_count BETWEEN 1 AND 2", name="ck_medical_documents_pages"
-        ),
+        CheckConstraint("page_count >= 1", name="ck_medical_documents_pages"),
         CheckConstraint(
             "content_sha256 ~ '^[0-9a-f]{64}$'", name="ck_medical_documents_sha256"
         ),

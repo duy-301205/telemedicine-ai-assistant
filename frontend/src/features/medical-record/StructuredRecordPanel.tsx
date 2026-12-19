@@ -82,7 +82,7 @@ function formatFailedCode(code: string, source: 'mock' | 'gemini' = 'mock'): str
     case 'EXTRACTION_STALE':
       return 'Dữ liệu hồ sơ hoặc cấu hình trích xuất đã thay đổi trong lúc xử lý. Vui lòng thử lại.';
     case 'UNSUPPORTED_DOCUMENT':
-      return 'Tài liệu PDF không đáp ứng điều kiện cấu trúc hoặc an toàn để phân tích.';
+      return 'Không thể phân tích đầy đủ PDF do bố cục, nội dung khó đọc hoặc giới hạn xử lý. Vui lòng xem lại tài liệu gốc.';
     case 'EXTRACTION_TIMEOUT':
       return 'Yêu cầu trích xuất AI quá thời gian chờ. Vui lòng thử lại.';
     case 'EXTRACTION_CONFIG':

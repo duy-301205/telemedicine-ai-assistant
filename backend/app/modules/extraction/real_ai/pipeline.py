@@ -187,9 +187,7 @@ class ExtractionPipeline:
 
         try:
             async with asyncio.timeout(max(0, deadline - monotonic())):
-                document = await asyncio.to_thread(
-                    self._provider._prepare, content, validated
-                )
+                document = await self._provider.prepare_document(content, validated)
                 retries = self._config.max_retries if replay is None else 0
                 for attempt_index in range(1 + retries):
                     repair = tuple(name for name in wanted if name not in accepted)

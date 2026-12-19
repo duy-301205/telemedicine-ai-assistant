@@ -78,7 +78,7 @@ def validate_pdf(content: bytes) -> ValidatedPdf:
             if reader.is_encrypted:
                 raise HTTPException(422, detail="ENCRYPTED_PDF")
             page_count = len(reader.pages)
-            if not 1 <= page_count <= 2:
+            if page_count < 1:
                 raise HTTPException(422, detail="INVALID_PAGE_COUNT")
             for page in reader.pages:
                 for box in (page.mediabox, page.cropbox):

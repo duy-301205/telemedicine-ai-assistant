@@ -91,7 +91,7 @@ class NormalizedBox(ReportModel):
 
 class Citation(ReportModel):
     documentId: UUID
-    page: Annotated[int, Field(ge=1, le=2, strict=True)]
+    page: Annotated[int, Field(ge=1, strict=True)]
     sourceText: NonEmpty
     sourceType: Literal["native", "ocr"] = Field(
         default="native", exclude_if=lambda v: v == "native"

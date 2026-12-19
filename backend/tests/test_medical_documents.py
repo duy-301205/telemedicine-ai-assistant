@@ -86,6 +86,9 @@ def test_boundary_valid_pdfs_and_image_only_readback(scenario, root):
     for content, expected_pages in (
         (one_page, 1),
         (two_page, 2),
+        (pdf_bytes(5), 5),
+        (pdf_bytes(10), 10),
+        (pdf_bytes(20), 20),
         (image_pdf, 1),
         (exact_max, 1),
     ):
@@ -109,7 +112,7 @@ def test_invalid_pdfs_and_headers_rejected_without_leaking_storage(scenario, roo
         (b"", {}, 422, "INVALID_PDF"),
         (b"plain text disguised as pdf", {}, 422, "INVALID_PDF"),
         (b"%PDF-1.7\ncorrupted-body", {}, 422, "INVALID_PDF"),
-        (pdf_bytes(3), {}, 422, "INVALID_PAGE_COUNT"),
+        (pdf_bytes(0), {}, 422, "INVALID_PAGE_COUNT"),
         (pdf_bytes(encrypted=True), {}, 422, "ENCRYPTED_PDF"),
         (b"x" * (MAX_PDF_BYTES + 1), {}, 413, "PDF_TOO_LARGE"),
         (
