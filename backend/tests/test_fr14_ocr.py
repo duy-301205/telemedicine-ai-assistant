@@ -136,6 +136,7 @@ def test_ocr_pixel_limit(monkeypatch):
 
 def test_partial_contract_fails_closed():
     from pydantic import ValidationError
+
     from app.modules.extraction.router import ExtractionAttempt, ExtractionGroups
 
     groups = {name: [] for name in ExtractionGroups.model_fields}
