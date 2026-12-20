@@ -1323,9 +1323,29 @@ textarea {
 /* Feature 003 — Medical Record Workspace */
 .tm-medical-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
   gap: var(--space-5);
   align-items: start;
+}
+
+@media (min-width: 1081px) {
+  .tm-medical-workspace {
+    align-items: stretch;
+  }
+
+  .tm-medical-workspace > :nth-child(2) {
+    height: 0;
+    min-height: max(100%, 28rem);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .tm-medical-workspace > :nth-child(2) > .tm-card__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
 }
 
 @media (max-width: 1080px) {
@@ -1352,8 +1372,8 @@ textarea {
 }
 
 .tm-pdf-stage {
-  overflow: auto;
-  max-height: 76vh;
+  overflow-x: auto;
+  overflow-y: visible;
   padding: var(--space-4);
   background-color: #f1f5f9;
   display: flex;

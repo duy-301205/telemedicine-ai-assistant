@@ -287,7 +287,7 @@ export function ZoomMeetingPanel({
   return (
     <Card>
       <CardHeader
-        title="Phòng họp Zoom nhúng (Component View)"
+        title="Phòng họp Zoom nhúng"
         subtitle="Trạng thái Zoom độc lập với trạng thái phiên hội chẩn."
         actions={
           <div className="tm-report-badges">

@@ -30,6 +30,8 @@ export function Drawer({
       return undefined;
     }
     previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const previousHtmlOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
     panelRef.current?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -40,6 +42,7 @@ export function Drawer({
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      document.documentElement.style.overflow = previousHtmlOverflow;
       previousFocusRef.current?.focus?.();
     };
   }, [open, onClose, disabled]);

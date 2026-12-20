@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import re
 import unicodedata
@@ -352,6 +353,16 @@ class GeminiRealExtractionProvider:
             if exc.code == "EXTRACTION_QUOTA":
                 raise ExtractionQuotaError(exc.code) from None
             if exc.code in {"EXTRACTION_UNAVAILABLE", "EXTRACTION_RATE_LIMIT"}:
+                # Keep upstream diagnostics server-side without the SDK payload.
+                logging.getLogger(__name__).warning(
+                    "gemini_extraction_failed code=%s upstream_http=%s "
+                    "exception_type=%s requests=%d elapsed_ms=%d",
+                    exc.code,
+                    exc.http_status,
+                    exc.exception_type,
+                    exc.request_count,
+                    exc.elapsed_ms,
+                )
                 raise ExtractionUnavailableError(exc.code) from None
             error = (
                 UnverifiedSourceError(exc.code)
