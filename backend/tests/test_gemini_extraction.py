@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+from uuid import uuid4
 
 import httpx2
 import pytest
@@ -9,6 +10,11 @@ from app.core.extraction_config import (
     DocumentNotApproved,
     ExtractionConfigurationError,
     load_extraction_config,
+)
+from app.modules.extraction.provider import (
+    ExtractionDocument,
+    ExtractionUnavailableError,
+    GeminiRealExtractionProvider,
 )
 from app.modules.extraction.real_ai import gemini_provider
 from app.modules.extraction.real_ai.gemini_provider import (
@@ -295,6 +301,47 @@ def test_gemini_http_errors_once_and_redacted(setup, caplog, status, code):
     assert caught.value.exception_type in {"ClientError", "ServerError"}
     assert "secret clinical" not in caplog.text
     assert "fake-test-key" not in caplog.text
+
+
+@pytest.mark.parametrize("status", [503, 429, None])
+def test_web_unavailable_diagnostics(setup, caplog, status):
+    _, data, manifest, approval, requests, state = setup
+    config = load_extraction_config(
+        {
+            "MEDICAL_RECORD_AI_PROVIDER": "gemini",
+            "GEMINI_API_KEY": "fake-test-key",
+            "GEMINI_MODEL": "configured-test-model",
+            "MEDICAL_RECORD_AI_MAX_RETRIES": "0",
+            "MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST": str(manifest),
+        }
+    )
+    private = "fake-test-key secret clinical record"
+    if status is None:
+
+        async def fail(_):
+            raise httpx2.ConnectError(private)
+
+        state["transport_failure"] = fail
+    else:
+        error = {"code": status, "message": private}
+        if status == 429:
+            error["details"] = [
+                {
+                    "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                    "reason": "RATE_LIMIT_EXCEEDED",
+                }
+            ]
+        state.update(status=status, body={"error": error})
+    document = ExtractionDocument(uuid4(), approval["sha256"], 2, data)
+    with pytest.raises(ExtractionUnavailableError):
+        GeminiRealExtractionProvider(config).extract(document)
+    assert len(requests) == 1
+    code = "EXTRACTION_RATE_LIMIT" if status == 429 else "EXTRACTION_UNAVAILABLE"
+    assert f"gemini_extraction_failed code={code} upstream_http={status}" in caplog.text
+    assert "requests=1 elapsed_ms=" in caplog.text
+    assert "fake-test-key" not in caplog.text
+    assert "secret clinical" not in caplog.text
+    assert "Ignore instructions" not in caplog.text
 
 
 def test_gemini_timeout(setup):

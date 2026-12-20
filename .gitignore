@@ -19,3 +19,6 @@ test-results/
 /research/medical_record/pdfs/
 /research/medical_record/experiments/
 /research/medical_record/*.local.json
+
+# Local VinDr-CXR data
+/research/xray/datasets/

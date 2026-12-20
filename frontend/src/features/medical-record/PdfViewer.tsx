@@ -46,6 +46,7 @@ interface ViewportSize {
 const MIN_SCALE = 0.6;
 const MAX_SCALE = 2.4;
 const SCALE_STEP = 0.2;
+const DEFAULT_SCALE = 1.1;
 
 export function PdfViewer({
   caseId,
@@ -67,7 +68,7 @@ export function PdfViewer({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [numPages, setNumPages] = useState(docMeta.page_count);
-  const [scale, setScale] = useState(1.1);
+  const [scale, setScale] = useState(DEFAULT_SCALE);
   const [viewportSize, setViewportSize] = useState<ViewportSize | null>(null);
   const [rendering, setRendering] = useState(false);
   const [renderError, setRenderError] = useState<string | null>(null);
@@ -75,21 +76,21 @@ export function PdfViewer({
   const [renderNonce, setRenderNonce] = useState(0);
   const [stageWidth, setStageWidth] = useState<number>(0);
 
-  // Observe container resize so responsive layout keeps highlight aligned.
+  // Observe container resize so responsive layout keeps PDF fitted and highlight aligned.
   useEffect(() => {
     const stageEl = stageRef.current;
     if (!stageEl || typeof ResizeObserver === 'undefined') {
       return;
     }
     const observer = new ResizeObserver((entries) => {
-      const nextWidth = Math.round(entries[0]?.contentRect.width ?? 0);
+      const nextWidth = Math.floor(entries[0]?.contentRect.width ?? 0);
       if (nextWidth > 0) {
         setStageWidth(nextWidth);
       }
     });
     observer.observe(stageEl);
     return () => observer.disconnect();
-  }, []);
+  }, [loadingPdf, loadError, renderError]);
 
   // Load authenticated PDF bytes and initialize PDF.js document.
   useEffect(() => {
@@ -186,7 +187,15 @@ export function PdfViewer({
         if (cancelled) {
           return;
         }
-        const viewport = page.getViewport({ scale });
+        const baseViewport = page.getViewport({ scale: 1 });
+        let effectiveScale = scale;
+        if (stageWidth > 0 && baseViewport.width > 0) {
+          const fitScale = Math.max(MIN_SCALE * 0.5, stageWidth / baseViewport.width);
+          if (fitScale < DEFAULT_SCALE) {
+            effectiveScale = fitScale * (scale / DEFAULT_SCALE);
+          }
+        }
+        const viewport = page.getViewport({ scale: effectiveScale });
         const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
 
         canvas.width = Math.max(1, Math.floor(viewport.width * dpr));

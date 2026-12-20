@@ -101,7 +101,7 @@ export function ConsultationWorkspace({
   const contextKey = `${caseId}:${sessionId ?? ''}`;
   const [quickRefState, setQuickRefState] = useState<{
     contextKey: string;
-    mode: 'record' | 'xray' | null;
+    mode: 'record' | 'xray' | 'report' | null;
     page: number;
   }>({ contextKey, mode: null, page: 1 });
   const quickReference = quickRefState.contextKey === contextKey ? quickRefState.mode : null;
@@ -496,25 +496,39 @@ export function ConsultationWorkspace({
             </div>
           </dl>
 
-          {caseDetail && (
+          {(caseDetail || pinnedReportDetail) && (
             <div className="tm-report-badges">
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={!caseDetail.document}
-                onClick={() => setQuickRefState({ contextKey, mode: 'record', page: 1 })}
-              >
-                Xem nhanh Hồ sơ PDF
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => setQuickRefState({ contextKey, mode: 'xray', page: 1 })}
-              >
-                Xem nhanh Ảnh X-quang
-              </Button>
+              {caseDetail && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={!caseDetail.document}
+                    onClick={() => setQuickRefState({ contextKey, mode: 'record', page: 1 })}
+                  >
+                    Xem nhanh Hồ sơ PDF
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setQuickRefState({ contextKey, mode: 'xray', page: 1 })}
+                  >
+                    Xem nhanh Ảnh X-quang
+                  </Button>
+                </>
+              )}
+              {pinnedReportDetail && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setQuickRefState({ contextKey, mode: 'report', page: 1 })}
+                >
+                  {`Xem nhanh Báo cáo đã ghim (v${pinnedReportDetail.summary.version})`}
+                </Button>
+              )}
             </div>
           )}
 
@@ -663,7 +677,7 @@ export function ConsultationWorkspace({
               <textarea
                 id={`outcome-notes-${caseId}`}
                 className="tm-textarea"
-                rows={2}
+                rows={6}
                 disabled={!doctorView.canManage || doctorView.summary.state !== 'IN_PROGRESS'}
                 value={outcomeNotes}
                 onChange={(event) => setOutcomeNotes(event.target.value)}
@@ -680,7 +694,7 @@ export function ConsultationWorkspace({
               <textarea
                 id={`outcome-result-${caseId}`}
                 className="tm-textarea"
-                rows={3}
+                rows={4}
                 disabled={!doctorView.canManage || doctorView.summary.state !== 'IN_PROGRESS'}
                 value={outcomeResult}
                 onChange={(event) => setOutcomeResult(event.target.value)}
@@ -874,10 +888,7 @@ export function ConsultationWorkspace({
                   />
                 )}
               </div>
-              <div className="tm-consultation-clinical-col">
-                {outcomeCard}
-                {pinnedReportCard}
-              </div>
+              <div className="tm-consultation-clinical-col">{outcomeCard}</div>
             </div>
           </>
         ) : (
@@ -943,7 +954,11 @@ export function ConsultationWorkspace({
         title={
           quickReference === 'record'
             ? 'Xem nhanh hồ sơ bệnh án'
-            : 'Xem nhanh ảnh X-quang & kết quả AI'
+            : quickReference === 'xray'
+              ? 'Xem nhanh ảnh X-quang & kết quả AI'
+              : pinnedReportDetail
+                ? `Báo cáo đã ghim cho phiên (v${pinnedReportDetail.summary.version})`
+                : 'Báo cáo đã ghim cho phiên'
         }
         subtitle="Đối chiếu trực tiếp mà không làm gián đoạn phiên họp Zoom."
         onClose={() => setQuickRefState((prev) => ({ ...prev, contextKey, mode: null }))}
@@ -973,6 +988,21 @@ export function ConsultationWorkspace({
         )}
         {quickReference === 'xray' && (
           <XrayWorkspace caseId={caseId} onCaseLostAccess={onCaseLostAccess} />
+        )}
+        {quickReference === 'report' && pinnedReportDetail && (
+          <ul className="tm-consultation-statement-list">
+            {pinnedReportDetail.statements.map((stmt) => (
+              <li key={stmt.statementId} className="tm-consultation-statement-item">
+                <div className="tm-consultation-statement-item__head">
+                  <span className="tm-mono">{stmt.statementId}</span>
+                  <Badge variant={stmt.origin === 'AI_GENERATED' ? 'info' : 'primary'}>
+                    {stmt.origin}
+                  </Badge>
+                </div>
+                <p>{stmt.text}</p>
+              </li>
+            ))}
+          </ul>
         )}
       </Drawer>
     </div>
