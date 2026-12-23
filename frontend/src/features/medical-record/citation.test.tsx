@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../authentication/AuthContext';
@@ -148,6 +148,7 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
     );
 
     expect(await screen.findByText('Mock AI')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Danh sách ca' })).not.toBeInTheDocument();
     expect(
       await screen.findByRole('heading', { level: 3, name: 'Triệu chứng' }),
     ).toBeInTheDocument();
@@ -435,8 +436,8 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText('Gemini AI · gemini-3.5-flash-lite')).toBeInTheDocument();
-    expect(screen.getByText(/Kết quả trích xuất này đã cũ/)).toBeInTheDocument();
+    expect(await screen.findByText(/Kết quả trích xuất này đã cũ/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Gemini AI/)).not.toBeInTheDocument();
     expect(
       screen.getByText(/Lần xử lý gần nhất thất bại \(EXTRACTION_TIMEOUT\)/),
     ).toBeInTheDocument();
@@ -763,6 +764,8 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
       </MemoryRouter>,
     );
 
+    const toggleBtn = await screen.findByRole('button', { name: 'Xem nguồn (2)' });
+    fireEvent.click(toggleBtn);
     const source1Btn = await screen.findByRole('button', { name: 'Nguồn 1 · Trang 1' });
     const source2Btn = await screen.findByRole('button', {
       name: `Nguồn 2 · Trang ${target} (OCR)`,
@@ -877,11 +880,12 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
       </MemoryRouter>,
     );
 
+    expect(await screen.findByText(/Kết quả phân tích chưa hoàn chỉnh/)).toBeInTheDocument();
+    expect(screen.queryByText(/Không công bố kết quả này/)).not.toBeInTheDocument();
     const partialSection = await screen.findByTestId('partial-extraction-section');
-    expect(partialSection).toHaveTextContent(/Kết quả phân tích một phần/);
     expect(partialSection).toHaveTextContent('Sốt 38.5 C');
-    expect(screen.getAllByText('Chưa xác minh được thông tin')).toHaveLength(2);
-    expect(screen.getAllByText('Chưa có dữ liệu')).toHaveLength(2);
+    expect(screen.getAllByText('Chưa xác định được').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Chưa có dữ liệu').length).toBeGreaterThanOrEqual(2);
   });
 
   it('preserves prior succeeded extraction separately from newer failed partial attempt', async () => {
@@ -948,6 +952,502 @@ describe('PDF Viewer, Structured Panel, and Click-to-Citation (T017 & T023)', ()
 
     const partialSection = await screen.findByTestId('partial-extraction-section');
     expect(partialSection).toHaveTextContent('Dữ kiện partial mới');
-    expect(partialSection).toHaveTextContent('Chưa xác minh được thông tin');
+    expect(partialSection).toHaveTextContent('Chưa xác định được');
   });
+});
+
+describe('Feature 007 FR17 v5.1 Regression Suite (T044)', () => {
+  beforeEach(() => {
+    destroySpy.mockClear();
+    cleanupSpy.mockClear();
+    cancelSpy.mockClear();
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => ({
+      setTransform: vi.fn(),
+    })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('renders full v5.1 metadata across all 5 groups without double negation or value duplication', async () => {
+    const v51Result = {
+      document_id: FIXTURE_DOC_ID,
+      source: 'gemini',
+      status: 'succeeded',
+      provenance: {
+        provider: 'gemini',
+        pipeline_key: 'mt1-v5.1',
+        model: 'gemini-3.5-flash-lite',
+        prompt_version: 'extraction_v5_1',
+      },
+      groups: {
+        symptoms: [
+          {
+            value: 'Ho khan kéo dài 5 ngày (từng cơn) (Bệnh nhân, 5 ngày nay)',
+            citation: {
+              document_id: FIXTURE_DOC_ID,
+              page: 1,
+              rect: { left: 0.1, top: 0.12, right: 0.45, bottom: 0.15 },
+              source_text: 'Ho khan keo dai 5 ngay',
+            },
+            metadata: {
+              assertion: 'present',
+              subject: 'Bệnh nhân',
+              time: '5 ngày nay',
+              warning_codes: [],
+            },
+          },
+          {
+            value: 'Không sốt',
+            citation: {
+              document_id: FIXTURE_DOC_ID,
+              page: 1,
+              rect: { left: 0.1, top: 0.16, right: 0.3, bottom: 0.19 },
+              source_text: 'Khong sot',
+            },
+            metadata: {
+              assertion: 'negated',
+              warning_codes: [],
+            },
+          },
+          {
+            value: 'Nghi ngờ khó thở khi gắng sức',
+            citation: {
+              document_id: FIXTURE_DOC_ID,
+              page: 1,
+              rect: { left: 0.1, top: 0.2, right: 0.5, bottom: 0.23 },
+              source_text: 'Nghi ngo kho tho khi gang suc',
+            },
+            metadata: {
+              assertion: 'uncertain',
+              warning_codes: ['CHECK_CONFLICT'],
+            },
+          },
+        ],
+        medical_history: [
+          {
+            value: 'Tăng huyết áp',
+            citation: {
+              document_id: FIXTURE_DOC_ID,
+              page: 1,
+              rect: { left: 0.1, top: 0.25, right: 0.4, bottom: 0.28 },
+              source_text: 'Me bi tang huyet ap',
+            },
+            metadata: {
+              assertion: 'present',
+              subject: 'Mẹ',
+              warning_codes: [],
+            },
+          },
+        ],
+        medications: [
+          {
+            value: 'Natri clorid 0,9%-500ml',
+            citation: {
+              document_id: FIXTURE_DOC_ID,
+              page: 2,
+              rect: { left: 0.1, top: 0.1, right: 0.5, bottom: 0.13 },
+              source_text: 'Dieu tri cu the',
+            },
+            additional_citations: [
+              {
+                document_id: FIXTURE_DOC_ID,
+                page: 2,
+                rect: { left: 0.1, top: 0.15, right: 0.7, bottom: 0.18 },
+                source_text: 'Natri clorid 0,9%-500ml, 1 chai/lan, 1 lan/ngay, truyen tinh mach',
+              },
+            ],
+            metadata: {
+              assertion: 'present',
+              status: 'ordered',
+              formulation: '0,9%-500ml',
+              dose: '1 chai/lần',
+              frequency: '1 lần/ngày',
+              route: 'truyền tĩnh mạch',
+              warning_codes: ['CHECK_ORDER_SOURCE'],
+            },
+          },
+        ],
+        allergies: [
+          {
+            value: 'Penicillin (người bệnh, liều đầu tiên, Nổi mề đay, Tháng 4/2018)',
+            citation: {
+              document_id: FIXTURE_DOC_ID,
+              page: 1,
+              rect: { left: 0.1, top: 0.3, right: 0.35, bottom: 0.33 },
+              source_text: 'Di ung Penicillin gay noi me day',
+            },
+            metadata: {
+              assertion: 'present',
+              subject: 'người bệnh',
+              dose: 'liều đầu tiên',
+              reaction: 'Nổi mề đay',
+              time: 'Tháng 4/2018',
+              warning_codes: [],
+            },
+          },
+        ],
+        test_times: [
+          {
+            value: '08:30 ngày 01/12/2026',
+            citation: {
+              document_id: FIXTURE_DOC_ID,
+              page: 2,
+              rect: { left: 0.1, top: 0.4, right: 0.5, bottom: 0.43 },
+              source_text: 'Lay mau cong thuc mau luc 08:30 ngay 01/12/2026',
+            },
+            metadata: {
+              assertion: 'present',
+              test_name: 'Công thức máu',
+              event: 'collection',
+              time: '08:30 ngày 01/12/2026',
+              warning_codes: [],
+            },
+          },
+        ],
+      },
+    };
+
+    const labs = v51Result.groups.test_times;
+    const sample = labs[0];
+    labs.push({
+      ...sample,
+      value: '08:00',
+      metadata: { ...sample.metadata, event: 'order', time: '08:00' },
+    });
+    for (const time of ['09:00', '10:00']) {
+      labs.push({
+        ...sample,
+        value: time,
+        metadata: { ...sample.metadata, test_name: 'Hóa sinh máu', time },
+      });
+    }
+    const fetchFn = createAuthFetch((url) => {
+      if (url.endsWith('/extraction')) {
+        return jsonResponse(v51Result);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Ho khan kéo dài 5 ngày (từng cơn)')).toBeInTheDocument();
+    expect(screen.queryByText(/^Gemini AI/)).not.toBeInTheDocument();
+    expect(screen.getByText('Chủ thể: Bệnh nhân')).toBeInTheDocument();
+    expect(screen.getByText('Thời gian: 5 ngày nay')).toBeInTheDocument();
+    // Negated symptom kept intact without double negation.
+    expect(screen.getByText('Không sốt')).toBeInTheDocument();
+    expect(screen.queryByText(/Không Không sốt/)).not.toBeInTheDocument();
+    expect(screen.getByText('Phủ định')).toBeInTheDocument();
+    expect(screen.getByText('Chưa chắc chắn')).toBeInTheDocument();
+
+    // Family history keeps subject distinct from patient.
+    expect(screen.getByText('Tiền sử gia đình · Mẹ')).toBeInTheDocument();
+
+    // Medication structured fields + route + Vietnamese warning.
+    expect(screen.getByText('Đã có y lệnh')).toBeInTheDocument();
+    expect(screen.getByText('0,9%-500ml')).toBeInTheDocument();
+    expect(screen.getByText('1 chai/lần')).toBeInTheDocument();
+    expect(screen.getByText('1 lần/ngày')).toBeInTheDocument();
+    expect(screen.getByText('truyền tĩnh mạch')).toBeInTheDocument();
+    expect(screen.getByText(/Cần kiểm tra nguồn y lệnh/)).toBeInTheDocument();
+
+    // Allergy reaction & test time event.
+    expect(screen.getByText('Penicillin')).toBeInTheDocument();
+    expect(screen.getByText('Liều: liều đầu tiên')).toBeInTheDocument();
+    expect(screen.getByText('Phản ứng: Nổi mề đay')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Thuốc' })).toBeInTheDocument();
+    const lab = screen.getByRole('table', { name: 'Thời điểm xét nghiệm' });
+    expect(within(lab).getByRole('rowheader', { name: 'Công thức máu' })).toBeInTheDocument();
+    expect(within(lab).getByRole('columnheader', { name: 'Lấy mẫu' })).toBeInTheDocument();
+    expect(
+      within(lab).getByRole('button', { name: '08:30 ngày 01/12/2026' }).closest('td')?.cellIndex,
+    ).toBe(2);
+
+    expect(within(lab).getAllByRole('rowheader', { name: 'Hóa sinh máu' })).toHaveLength(2);
+    expect(within(lab).getByRole('button', { name: '08:00' }).closest('tr')).toBe(
+      within(lab).getByRole('button', { name: '08:30 ngày 01/12/2026' }).closest('tr'),
+    );
+    const order = within(lab).getByRole('button', { name: '08:00' });
+    fireEvent.click(order);
+    expect(order).toHaveAttribute('aria-pressed', 'true');
+    expect(within(lab).getByRole('button', { name: '08:30 ngày 01/12/2026' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Natri clorid 0,9%-500ml' }));
+    expect(order).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => {
+      expect(screen.getByText('Trang 2 / 2')).toBeInTheDocument();
+    });
+    const hl1 = await screen.findByTestId('pdf-citation-highlight');
+    // Focus the medication row, keeping the heading as secondary evidence.
+    expect(Number.parseFloat(hl1.style.top)).toBeCloseTo(0.15 * 800 * 1.1, 1);
+
+    const hl2 = await screen.findByTestId('pdf-citation-related');
+    expect(Number.parseFloat(hl2.style.top)).toBeCloseTo(0.1 * 800 * 1.1, 1);
+  });
+
+  it('renders all 6 medication statuses with exact Vietnamese labels', async () => {
+    const statuses = [
+      ['home_current', 'Đang dùng'],
+      ['ordered', 'Đã có y lệnh'],
+      ['administered', 'Đã thực hiện'],
+      ['stopped', 'Đã ngừng'],
+      ['planned', 'Dự kiến sử dụng'],
+      ['unknown', 'Chưa rõ trạng thái'],
+    ] as const;
+
+    const formulations = ['viên', 'Viên nén', 'ống', 'viên nang', '5 mg', 'viên'];
+    const doses = ['1 viên', '1 viên nén', '1 ống/lần', '1 viên', '0,5 mg', '2 VIÊN'];
+    const medExtraction = {
+      document_id: FIXTURE_DOC_ID,
+      source: 'gemini',
+      status: 'succeeded',
+      groups: {
+        symptoms: [],
+        medical_history: [],
+        medications: statuses.map(([status], i) => ({
+          value: `Thuốc ${i + 1}`,
+          citation: {
+            document_id: FIXTURE_DOC_ID,
+            page: 1,
+            rect: { left: 0.1, top: 0.1 + i * 0.05, right: 0.5, bottom: 0.13 + i * 0.05 },
+            source_text: `Thuoc ${i + 1}`,
+          },
+          additional_citations:
+            i === 0
+              ? [
+                  {
+                    document_id: FIXTURE_DOC_ID,
+                    page: 2,
+                    source_type: 'ocr',
+                    rect: { left: 0.1, top: 0.8, right: 0.5, bottom: 0.85 },
+                    source_text: 'Thuốc 1 uống 1 viên',
+                  },
+                ]
+              : [],
+          metadata: {
+            assertion: 'present',
+            status,
+            formulation: formulations[i],
+            dose: doses[i],
+            warning_codes: [],
+          },
+        })),
+        allergies: [],
+        test_times: [],
+      },
+    };
+
+    const fetchFn = createAuthFetch((url) => {
+      if (url.endsWith('/extraction')) {
+        return jsonResponse(medExtraction);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+    });
+
+    render(
+      <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+        <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+          <Routes>
+            <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    for (const [, label] of statuses) {
+      expect(await screen.findByText(label)).toBeInTheDocument();
+    }
+    for (const [i, dose] of doses.entries()) {
+      const row = screen.getByRole('button', { name: `Thuốc ${i + 1}` }).closest('tr')!;
+      expect(within(row).getByText(dose)).toBeInTheDocument();
+      const header = within(row).getByRole('rowheader');
+      if (i === 3 || i === 4) {
+        expect(header).toHaveTextContent(formulations[i]);
+      } else {
+        expect(within(header).queryByText(formulations[i])).not.toBeInTheDocument();
+      }
+    }
+    const first = screen.getByRole('button', { name: 'Thuốc 1' });
+    fireEvent.click(first);
+    expect(await screen.findByText('Trang 2 / 2')).toBeInTheDocument();
+    expect(await screen.findByTestId('pdf-citation-highlight')).toHaveAttribute(
+      'data-source-type',
+      'ocr',
+    );
+    fireEvent.click(within(first.closest('tr')!).getByRole('button', { name: 'Trang 1' }));
+    expect(await screen.findByText('Trang 1 / 2')).toBeInTheDocument();
+  });
+
+  it.each([200, 500])(
+    'renders partial data and page navigation after POST %i',
+    async (httpStatus) => {
+      const partialResponse = {
+        document_id: FIXTURE_DOC_ID,
+        source: 'gemini',
+        status: httpStatus === 200 ? 'partial' : 'failed',
+        error: { code: 'INVALID_EXTRACTION', retryable: true },
+        last_attempt: {
+          source: 'gemini',
+          status: 'failed',
+          error_code: 'INVALID_EXTRACTION',
+          pipeline_key: 'a'.repeat(64),
+          model: 'synthetic-fixture',
+          prompt_version: 'extraction_v5_1',
+          attempted_at: '2026-12-23T00:00:00Z',
+          partial: {
+            groups: {
+              symptoms: [
+                {
+                  value: 'Ho khan kéo dài 5 ngày',
+                  citation: {
+                    page: 1,
+                    rect: { left: 0.0967, top: 0.1325, right: 0.6, bottom: 0.155 },
+                    source_text: 'Trieu chung: Ho khan keo dai 5 ngay',
+                    document_id: FIXTURE_DOC_ID,
+                  },
+                  metadata: { assertion: 'present', warning_codes: [] },
+                },
+              ],
+              medical_history: [],
+              medications: [],
+              allergies: [],
+              test_times: [],
+            },
+            group_status: {
+              symptoms: 'partial',
+              medical_history: 'not_mentioned',
+              medications: 'unverified',
+              allergies: 'unverified',
+              test_times: 'not_mentioned',
+            },
+            page_issues: [
+              { page: 2, quality: 'degraded', reason: 'MIXED' },
+              { page: 2, quality: 'unreadable', reason: 'OCR_FAILED' },
+            ],
+            missing_pages: true,
+          },
+        },
+      };
+
+      let postCount = 0;
+      const fetchFn = createAuthFetch((url, init) => {
+        if (url.endsWith('/extraction')) {
+          if (init?.method === 'POST') {
+            postCount += 1;
+            if (httpStatus === 200) return jsonResponse(partialResponse);
+            return jsonResponse({ code: 'INVALID_EXTRACTION', message: 'Partial' }, 500);
+          }
+          return jsonResponse(postCount === 0 ? FIXTURE_EXTRACTION_NOT_STARTED : partialResponse);
+        }
+        return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+      });
+
+      render(
+        <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+          <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+            <Routes>
+              <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText(/Kết quả phân tích chưa hoàn chỉnh\./)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Một số thông tin chưa xác minh được\. Vui lòng đối chiếu hồ sơ gốc\./),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Không công bố kết quả này/)).not.toBeInTheDocument();
+
+      const partialSection = await screen.findByTestId('partial-extraction-section');
+      expect(partialSection).toHaveTextContent('Ho khan kéo dài 5 ngày');
+      expect(partialSection).toHaveTextContent('Kết quả một phần');
+      expect(screen.getByText('Hồ sơ có dấu hiệu thiếu trang.')).toBeInTheDocument();
+      expect(screen.getByText(/Trang 2 có chất lượng đọc thấp/)).toBeInTheDocument();
+      expect(screen.getByText(/Trang 2 không đọc được/)).toBeInTheDocument();
+
+      const jumpButtons = screen.getAllByRole('button', { name: 'Xem trang 2' });
+      fireEvent.click(jumpButtons[0]);
+      await waitFor(() => {
+        expect(screen.getByText('Trang 2 / 2')).toBeInTheDocument();
+      });
+    },
+  );
+
+  it.each([1, 2, 5, 10, 20])(
+    'supports %i-page PDF and click-to-citation on the last page',
+    async (pageCount) => {
+      const lastPageExtraction = {
+        document_id: FIXTURE_DOC_ID,
+        source: 'gemini',
+        status: 'succeeded',
+        groups: {
+          symptoms: [
+            {
+              value: `Triệu chứng trang ${pageCount}`,
+              citation: {
+                document_id: FIXTURE_DOC_ID,
+                page: pageCount,
+                rect: { left: 0.12, top: 0.22, right: 0.48, bottom: 0.26 },
+                source_text: `Trieu chung trang ${pageCount}`,
+              },
+            },
+          ],
+          medical_history: [],
+          medications: [],
+          allergies: [],
+          test_times: [],
+        },
+      };
+
+      const fetchFn = createAuthFetch((url) => {
+        if (url.endsWith('/extraction')) {
+          return jsonResponse(lastPageExtraction);
+        }
+        return jsonResponse({ code: 'NOT_FOUND', message: 'Not found' }, 404);
+      }, pageCount);
+
+      render(
+        <MemoryRouter initialEntries={[`/medical-record/cases/${FIXTURE_CASE_ID}`]}>
+          <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+            <Routes>
+              <Route path="/medical-record/cases/:caseId" element={<CaseDetailPage />} />
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>,
+      );
+
+      const citBtn = await screen.findByRole('button', {
+        name: `Trang ${pageCount} — Xem nguồn`,
+      });
+      fireEvent.click(citBtn);
+      await waitFor(() => {
+        expect(screen.getByText(`Trang ${pageCount} / ${pageCount}`)).toBeInTheDocument();
+      });
+      const highlight = await screen.findByTestId('pdf-citation-highlight');
+      expect(highlight).toBeInTheDocument();
+      // Selecting a source keeps the full page in place.
+      const stage = highlight.closest('.tm-pdf-stage') as HTMLElement;
+      const center = vi.fn();
+      highlight.scrollIntoView = center;
+      expect(stage.scrollTop).toBe(0);
+      fireEvent.click(citBtn);
+      await waitFor(() =>
+        expect(center).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' }),
+      );
+      expect(stage.scrollTop).toBe(0);
+    },
+  );
 });

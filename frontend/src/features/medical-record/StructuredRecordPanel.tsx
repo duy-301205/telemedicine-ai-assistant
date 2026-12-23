@@ -1,3 +1,4 @@
+import type { ViewerCitation } from './PdfViewer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -8,6 +9,7 @@ import {
   CardHeader,
   ErrorState,
   LoadingState,
+  type BadgeVariant,
 } from '../../components/ui';
 import { ApiClientError } from '../authentication/apiClient';
 import { useAuth } from '../authentication/useAuth';
@@ -20,10 +22,15 @@ import {
   isValidCitation,
   processExtraction,
   type Citation,
+  type ExtractedItem,
   type ExtractionGroupKey,
   type ExtractionGroupStatus,
   type ExtractionGroups,
   type ExtractionState,
+  type ItemAssertion,
+  type MedicationStatus,
+  type PageIssue,
+  type TestTimeEvent,
 } from './apiClient';
 
 interface StructuredRecordPanelProps {
@@ -31,6 +38,7 @@ interface StructuredRecordPanelProps {
   documentId: string;
   activeCitation: Citation | null;
   onSelectCitation: (citation: Citation | null) => void;
+  onJumpToPage?: (page: number) => void;
   onCaseLostAccess?: () => void;
 }
 
@@ -50,6 +58,71 @@ const NON_RETRYABLE_ATTEMPT_ERRORS = new Set([
   'UNVERIFIED_SOURCE',
   'EXTRACTION_NOT_ALLOWED',
 ]);
+
+const GROUP_STATUS_META: Record<ExtractionGroupStatus, { label: string; variant: BadgeVariant }> = {
+  documented: { label: 'Đã ghi nhận', variant: 'success' },
+  partial: { label: 'Kết quả một phần', variant: 'warning' },
+  not_mentioned: { label: 'Chưa có dữ liệu', variant: 'neutral' },
+  unverified: { label: 'Chưa xác định được', variant: 'warning' },
+};
+
+const ASSERTION_META: Record<ItemAssertion, { label: string; variant: BadgeVariant }> = {
+  present: { label: 'Có ghi nhận', variant: 'success' },
+  negated: { label: 'Phủ định', variant: 'neutral' },
+  uncertain: { label: 'Chưa chắc chắn', variant: 'warning' },
+  conflicting: { label: 'Thông tin mâu thuẫn', variant: 'danger' },
+};
+
+const ASSERTION_GROUP_ORDER: readonly ItemAssertion[] = [
+  'present',
+  'negated',
+  'uncertain',
+  'conflicting',
+];
+
+const MEDICATION_STATUS_META: Record<MedicationStatus, { label: string; variant: BadgeVariant }> = {
+  home_current: { label: 'Đang dùng', variant: 'success' },
+  ordered: { label: 'Đã có y lệnh', variant: 'info' },
+  administered: { label: 'Đã thực hiện', variant: 'success' },
+  stopped: { label: 'Đã ngừng', variant: 'neutral' },
+  planned: { label: 'Dự kiến sử dụng', variant: 'info' },
+  unknown: { label: 'Chưa rõ trạng thái', variant: 'warning' },
+};
+
+const TEST_EVENT_LABELS: Record<TestTimeEvent, string> = {
+  order: 'Chỉ định',
+  collection: 'Lấy mẫu',
+  result: 'Trả kết quả',
+  unknown: 'Chưa rõ loại mốc',
+};
+
+const WARNING_CODE_LABELS: Record<string, string> = {
+  CHECK_ORDER_SOURCE: 'Cần kiểm tra nguồn y lệnh',
+  CHECK_TIME_LINK: 'Cần kiểm tra liên kết thời gian',
+  CHECK_DOSE_LINK: 'Cần kiểm tra liên kết liều dùng',
+  CHECK_ROW: 'Cần kiểm tra liên kết dòng/cột',
+  CHECK_CONFLICT: 'Thông tin có mâu thuẫn, cần đối chiếu',
+  ATTRIBUTE_UNSUPPORTED: 'Một số thuộc tính chưa đủ bằng chứng từ nguồn',
+};
+
+const PAGE_ISSUE_REASON_LABELS: Record<string, string> = {
+  RESOURCE_OR_VIEWPORT: 'Giới hạn tài nguyên hoặc khung trang',
+  PAGE_DECODE: 'Lỗi giải mã trang PDF',
+  OCR_DISABLED: 'OCR đang tắt cho trang ảnh',
+  OCR_BUDGET: 'Vượt ngân sách xử lý OCR',
+  OCR_FAILED: 'OCR không đọc được trang',
+  TEXT_BUDGET: 'Vượt giới hạn ký tự tài liệu',
+  MIXED: 'Trang hỗn hợp chữ và ảnh',
+  LAYOUT: 'Bố cục trang phức tạp hoặc khó đọc',
+};
+
+function formatWarningCode(code: string): string {
+  return WARNING_CODE_LABELS[code] ?? `Cần đối chiếu (${code})`;
+}
+
+function formatPageIssueReason(reason: string): string {
+  return PAGE_ISSUE_REASON_LABELS[reason] ?? reason;
+}
 
 function isSameCitation(a: Citation | null, b: Citation): boolean {
   if (!a) {
@@ -103,6 +176,545 @@ function getProviderLabel(source: 'mock' | 'gemini', model?: string | null): str
   return 'Mock AI';
 }
 
+interface CitationControlProps {
+  item: ExtractedItem;
+  itemKey: string;
+  documentId: string;
+  activeCitation: Citation | null;
+  onSelectCitation: (citation: Citation | null) => void;
+}
+
+function CitationControl({
+  item,
+  itemKey,
+  documentId,
+  activeCitation,
+  onSelectCitation,
+}: CitationControlProps) {
+  const [expanded, setExpanded] = useState(false);
+  const citations = getItemCitations(item);
+  const matchedIdx = citations.findIndex((cit) => isSameCitation(activeCitation, cit));
+  const matchedCitation = matchedIdx >= 0 ? citations[matchedIdx] : null;
+  const displayCitation = matchedCitation ?? citations[0];
+  const hasMultipleCitations = citations.length > 1;
+  const hasInvalidCitation = citations.some((cit) => !isValidCitation(cit, documentId));
+
+  return (
+    <div className="tm-citation-block">
+      <span className="tm-text-muted tm-citation-quote">
+        Nguồn: “{displayCitation.source_text}”
+        {getCitationSourceType(displayCitation) === 'ocr' && (
+          <span
+            className="tm-citation-source-tag"
+            title="Trích xuất qua OCR từ ảnh scan, cần đối chiếu trực tiếp trên tài liệu gốc"
+          >
+            {' '}
+            (OCR)
+          </span>
+        )}
+      </span>
+
+      <div className="tm-citation-actions">
+        {!hasMultipleCitations ? (
+          (() => {
+            const cit = citations[0];
+            const citActive = isSameCitation(activeCitation, cit);
+            const valid = isValidCitation(cit, documentId);
+            const isOcr = getCitationSourceType(cit) === 'ocr';
+            return (
+              <Button
+                type="button"
+                size="sm"
+                variant={citActive ? 'primary' : 'secondary'}
+                className="tm-citation-btn"
+                aria-pressed={citActive}
+                disabled={!valid}
+                title={
+                  !valid
+                    ? 'Tọa độ nguồn trích dẫn không hợp lệ'
+                    : isOcr
+                      ? 'Nguồn OCR — bấm để đối chiếu trên tài liệu gốc'
+                      : 'Nguồn văn bản PDF — bấm để xem vị trí trên tài liệu'
+                }
+                onClick={() => onSelectCitation(cit)}
+              >
+                {`Trang ${cit.page} — Xem nguồn${isOcr ? ' (OCR)' : ''}`}
+              </Button>
+            );
+          })()
+        ) : (
+          <div className="tm-citation-multi">
+            <Button
+              type="button"
+              size="sm"
+              variant={matchedCitation ? 'primary' : 'secondary'}
+              className="tm-citation-btn"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((prev) => !prev)}
+            >
+              {`Xem nguồn (${citations.length})`}
+            </Button>
+            {matchedCitation && (
+              <span className="tm-text-muted" style={{ fontSize: 'var(--text-xs)' }}>
+                Đang xem: Nguồn {matchedIdx + 1} · Trang {matchedCitation.page}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {hasMultipleCitations && expanded && (
+        <div
+          className="tm-citation-popover"
+          role="group"
+          aria-label="Danh sách vùng nguồn trích dẫn"
+          data-testid={`${itemKey}-citation-list`}
+        >
+          {citations.map((cit, citIdx) => {
+            const citActive = isSameCitation(activeCitation, cit);
+            const valid = isValidCitation(cit, documentId);
+            const isOcr = getCitationSourceType(cit) === 'ocr';
+            return (
+              <div key={`${itemKey}-cit-${citIdx}`} className="tm-citation-popover__row">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={citActive ? 'primary' : 'secondary'}
+                  className="tm-citation-btn"
+                  aria-pressed={citActive}
+                  disabled={!valid}
+                  title={
+                    !valid
+                      ? 'Tọa độ nguồn trích dẫn không hợp lệ'
+                      : isOcr
+                        ? 'Nguồn OCR — bấm để đối chiếu trên tài liệu gốc'
+                        : 'Nguồn văn bản PDF — bấm để xem vị trí trên tài liệu'
+                  }
+                  onClick={() => onSelectCitation(cit)}
+                >
+                  {`Nguồn ${citIdx + 1} · Trang ${cit.page}${isOcr ? ' (OCR)' : ''}`}
+                </Button>
+                <span className="tm-text-muted tm-citation-popover__quote">
+                  “{cit.source_text}”
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {hasInvalidCitation && (
+        <span className="tm-text-danger" style={{ fontSize: 'var(--text-xs)' }} role="status">
+          Có vùng nguồn trích dẫn không hợp lệ, không thể định vị trên PDF.
+        </span>
+      )}
+    </div>
+  );
+}
+
+interface ItemWarningsProps {
+  warningCodes?: string[];
+}
+
+function ItemWarnings({ warningCodes }: ItemWarningsProps) {
+  if (!warningCodes || warningCodes.length === 0) {
+    return null;
+  }
+  return (
+    <div className="tm-extraction-warnings" role="note">
+      <span className="tm-extraction-warnings__label">Lưu ý đối chiếu:</span>{' '}
+      {warningCodes.map(formatWarningCode).join(' · ')}
+    </div>
+  );
+}
+
+function isFamilySubject(subject: string): boolean {
+  const normalized = subject.trim().toLowerCase();
+  return normalized.length > 0 && normalized !== 'bệnh nhân' && normalized !== 'benh nhan';
+}
+
+interface ExtractionItemCardProps {
+  groupKey: ExtractionGroupKey;
+  item: ExtractedItem;
+  itemKey: string;
+  documentId: string;
+  activeCitation: Citation | null;
+  onSelectCitation: (citation: Citation | null) => void;
+  hideAssertionTag?: boolean;
+}
+
+function itemTitle({ value, metadata: meta }: ExtractedItem, group: ExtractionGroupKey) {
+  if (!meta || !value.endsWith(')')) return value;
+  const medication = group === 'medications';
+  const parts = [
+    meta.subject,
+    medication && meta.formulation,
+    meta.dose,
+    medication && meta.frequency,
+    medication && meta.route,
+    group === 'allergies' && meta.reaction,
+    group === 'test_times' && meta.test_name,
+    meta.time,
+    medication &&
+      meta.status &&
+      (meta.status === 'planned' ? 'Dự kiến' : MEDICATION_STATUS_META[meta.status]?.label),
+    group === 'test_times' && meta.event && TEST_EVENT_LABELS[meta.event],
+  ];
+  // The API omits metadata already present in the title. Match only complete suffixes.
+  let rest = value.slice(0, -1);
+  for (const part of parts.reverse()) {
+    if (!part) continue;
+    const start = ' (' + part.trim();
+    if (rest.endsWith(start) && rest.length > start.length) return rest.slice(0, -start.length);
+    const next = ', ' + part.trim();
+    if (rest.endsWith(next)) rest = rest.slice(0, -next.length);
+  }
+  return value;
+}
+
+function ExtractionItemCard({
+  groupKey,
+  item,
+  itemKey,
+  documentId,
+  activeCitation,
+  onSelectCitation,
+  hideAssertionTag = false,
+}: ExtractionItemCardProps) {
+  const citations = getItemCitations(item);
+  const active = citations.some((cit) => isSameCitation(activeCitation, cit));
+  const meta = item.metadata;
+  const assertionInfo = meta?.assertion ? ASSERTION_META[meta.assertion] : null;
+
+  return (
+    <li className={`tm-extraction-item ${active ? 'tm-extraction-item--active' : ''}`}>
+      <div className="tm-extraction-item__header">
+        <span className="tm-extraction-item__value">{itemTitle(item, groupKey)}</span>
+        {!hideAssertionTag && assertionInfo && (
+          <Badge variant={assertionInfo.variant}>{assertionInfo.label}</Badge>
+        )}
+      </div>
+
+      {meta && (
+        <div className="tm-extraction-meta">
+          {groupKey === 'medical_history' && meta.subject && (
+            <span className="tm-extraction-meta__chip">
+              {isFamilySubject(meta.subject)
+                ? `Tiền sử gia đình · ${meta.subject}`
+                : `Tiền sử bản thân (${meta.subject})`}
+            </span>
+          )}
+          {groupKey !== 'medical_history' && meta.subject && (
+            <span className="tm-extraction-meta__chip">Chủ thể: {meta.subject}</span>
+          )}
+          {meta.dose && <span className="tm-extraction-meta__chip">Liều: {meta.dose}</span>}
+          {groupKey === 'allergies' && meta.reaction && (
+            <span className="tm-extraction-meta__chip">Phản ứng: {meta.reaction}</span>
+          )}
+          {groupKey === 'test_times' && meta.test_name && (
+            <span className="tm-extraction-meta__chip">Xét nghiệm: {meta.test_name}</span>
+          )}
+          {groupKey === 'test_times' && meta.event && (
+            <span className="tm-extraction-meta__chip">
+              Mốc: {TEST_EVENT_LABELS[meta.event] ?? meta.event}
+            </span>
+          )}
+          {meta.time && <span className="tm-extraction-meta__chip">Thời gian: {meta.time}</span>}
+        </div>
+      )}
+
+      {meta && <ItemWarnings warningCodes={meta.warning_codes} />}
+
+      <CitationControl
+        item={item}
+        itemKey={itemKey}
+        documentId={documentId}
+        activeCitation={activeCitation}
+        onSelectCitation={onSelectCitation}
+      />
+    </li>
+  );
+}
+
+interface FactTableProps {
+  items: ExtractedItem[];
+  documentId: string;
+  activeCitation: Citation | null;
+  onSelectCitation: (citation: Citation | null) => void;
+  testIdPrefix: string;
+}
+
+function FactNotes({ item }: { item: ExtractedItem }) {
+  const meta = item.metadata;
+  const assertion =
+    meta?.assertion && meta.assertion !== 'present' ? ASSERTION_META[meta.assertion] : null;
+  return (
+    <>
+      {assertion && <Badge variant={assertion.variant}>{assertion.label}</Badge>}
+      {meta && <ItemWarnings warningCodes={meta.warning_codes} />}
+    </>
+  );
+}
+
+function subjectLabel(subject?: string | null) {
+  return subject && !['bn', 'bệnh nhân', 'người bệnh'].includes(subject.trim().toLowerCase()) ? (
+    <small>Chủ thể: {subject}</small>
+  ) : null;
+}
+
+function displayWords(text: string) {
+  return text.normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+function repeatsForm(form?: string, dose?: string) {
+  if (!form || !dose) return false;
+  // Keep decimal separators intact: "5 mg" must not match "0,5 mg".
+  const amount = displayWords(dose).split('/')[0].trim();
+  const unit = displayWords(form);
+  return amount === unit || amount.endsWith(' ' + unit);
+}
+
+function FactLink({
+  item,
+  itemKey,
+  documentId,
+  activeCitation,
+  onSelectCitation,
+  timeLabel,
+}: CitationControlProps & { activeCitation: ViewerCitation | null; timeLabel?: string }) {
+  const refs = getItemCitations(item);
+  const valid = refs.filter((c) => isValidCitation(c, documentId));
+  const pages = [...new Set(valid.map((c) => c.page))];
+  const active =
+    activeCitation?.selectedItem === itemKey &&
+    valid.some((c) => isSameCitation(c, activeCitation));
+  const label = timeLabel ?? itemTitle(item, 'medications');
+  // Only prioritize existing validated regions. The first may be a shared heading.
+  const clock = timeLabel?.match(/\b\d{1,2}:\d{2}\b/)?.[0];
+  const targetText = displayWords(clock ?? label);
+  const preferred = valid.find((c) => displayWords(c.source_text).includes(targetText));
+  const page = active ? activeCitation.page : (preferred?.page ?? pages[0]);
+  const date = timeLabel?.match(/^(.+?)\s+(\d{1,2}\/\d{1,2}\/\d{4})$/);
+  const ocr = refs.some((c) => getCitationSourceType(c) === 'ocr');
+  function select(target: number) {
+    const regions = valid.filter((c) => c.page === target);
+    const first = preferred?.page === target ? preferred : regions[0];
+    if (first) {
+      const relatedRegions = regions.filter((c) => c !== first);
+      const selected: ViewerCitation = { ...first, selectedItem: itemKey, relatedRegions };
+      onSelectCitation(selected);
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        className="tm-fact-link"
+        disabled={!valid.length}
+        aria-pressed={active}
+        title={ocr ? 'Xem nguồn OCR trên PDF' : 'Xem nguồn trên PDF'}
+        onClick={() => select(page)}
+      >
+        {date ? (
+          <>
+            {date[1]} <small>{date[2]}</small>
+          </>
+        ) : (
+          label
+        )}
+      </button>
+      {pages.length > 1 && (
+        <div>
+          {pages.map((n) => (
+            <button
+              type="button"
+              className="tm-fact-page"
+              key={n}
+              aria-pressed={active && page === n}
+              onClick={() => select(n)}
+            >
+              Trang {n}
+            </button>
+          ))}
+        </div>
+      )}
+      {ocr && <small>Nguồn OCR</small>}
+      {valid.length !== refs.length && <small>Nguồn không hợp lệ</small>}
+    </>
+  );
+}
+
+function MedicationList({ items, testIdPrefix, ...viewer }: FactTableProps) {
+  return (
+    <div className="tm-fact-scroll" data-testid={`${testIdPrefix}-medication-list`}>
+      <table className="tm-fact-table" aria-label="Thuốc">
+        <thead>
+          <tr>
+            <th>Thuốc</th>
+            <th>Liều mỗi lần</th>
+            <th>Cách dùng</th>
+            <th>Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item, idx) => {
+            const m = item.metadata;
+            const status = m?.status && MEDICATION_STATUS_META[m.status];
+            const id = `${testIdPrefix}-medications-${idx}`;
+            return (
+              <tr key={id}>
+                <th scope="row">
+                  <FactLink item={item} itemKey={id} {...viewer} />
+                  {m?.formulation && !repeatsForm(m.formulation, m.dose) && (
+                    <small>{m.formulation}</small>
+                  )}
+                  {subjectLabel(m?.subject)}
+                </th>
+                <td>{m?.dose || '—'}</td>
+                <td>
+                  {m?.route || '—'}
+                  <small>{m?.frequency || '—'}</small>
+                </td>
+                <td>
+                  {status ? <Badge variant={status.variant}>{status.label}</Badge> : '—'}
+                  {m?.time && <small>{m.time}</small>}
+                  <FactNotes item={item} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const milestones = ['order', 'collection', 'result'] as const;
+function TestTimes({ items, testIdPrefix, ...viewer }: FactTableProps) {
+  const buckets = new Map<string, number[]>();
+  const fallback: number[] = [];
+  items.forEach((item, i) => {
+    const m = item.metadata;
+    if (!m?.test_name || !m.time || !m.event || m.event === 'unknown') {
+      fallback.push(i);
+      return;
+    }
+    const key = JSON.stringify([m.test_name, m.subject, item.citation.page]);
+    const ids = buckets.get(key) ?? [];
+    ids.push(i);
+    buckets.set(key, ids);
+  });
+  // No episode ID in the API. Never pair repeated events by array position.
+  const rows = Array.from(buckets.values()).flatMap((ids) =>
+    new Set(ids.map((i) => items[i].metadata?.event)).size === ids.length
+      ? [ids]
+      : ids.map((i) => [i]),
+  );
+  return (
+    <>
+      {rows.length > 0 && (
+        <div className="tm-fact-scroll">
+          <table className="tm-fact-table" aria-label="Thời điểm xét nghiệm">
+            <thead>
+              <tr>
+                <th>Xét nghiệm</th>
+                {milestones.map((event) => (
+                  <th key={event}>{TEST_EVENT_LABELS[event]}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((ids) => {
+                const meta = items[ids[0]].metadata;
+                return (
+                  <tr key={ids[0]}>
+                    <th scope="row">
+                      {meta?.test_name}
+                      {subjectLabel(meta?.subject)}
+                    </th>
+                    {milestones.map((event) => {
+                      const idx = ids.find((i) => items[i].metadata?.event === event);
+                      if (idx === undefined) return <td key={event}>—</td>;
+                      const item = items[idx];
+                      return (
+                        <td key={event}>
+                          <FactLink
+                            item={item}
+                            itemKey={`${testIdPrefix}-test_times-${idx}`}
+                            timeLabel={item.metadata?.time ?? undefined}
+                            {...viewer}
+                          />
+                          <FactNotes item={item} />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {fallback.length > 0 && (
+        <ul className="tm-extraction-list">
+          {fallback.map((i) => (
+            <ExtractionItemCard
+              key={i}
+              groupKey="test_times"
+              item={items[i]}
+              itemKey={`${testIdPrefix}-test_times-${i}`}
+              {...viewer}
+            />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+interface PageIssuesBannerProps {
+  pageIssues?: PageIssue[];
+  missingPages?: boolean;
+  onJumpToPage?: (page: number) => void;
+}
+
+function PageIssuesBanner({ pageIssues, missingPages, onJumpToPage }: PageIssuesBannerProps) {
+  const hasIssues = Boolean(pageIssues && pageIssues.length > 0);
+  if (!hasIssues && !missingPages) {
+    return null;
+  }
+
+  return (
+    <Alert variant="warning">
+      <div className="tm-page-issues" data-testid="extraction-page-issues">
+        <strong>Cảnh báo chất lượng đọc tài liệu:</strong>
+        <ul className="tm-page-issues__list">
+          {missingPages && <li>Hồ sơ có dấu hiệu thiếu trang.</li>}
+          {pageIssues?.map((issue, idx) => (
+            <li key={`page-issue-${issue.page}-${idx}`} className="tm-page-issues__item">
+              <span>
+                Trang {issue.page}{' '}
+                {issue.quality === 'unreadable' ? 'không đọc được' : 'có chất lượng đọc thấp'} (
+                {formatPageIssueReason(issue.reason)}).
+              </span>
+              {onJumpToPage && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onJumpToPage(issue.page)}
+                >
+                  Xem trang {issue.page}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Alert>
+  );
+}
+
 interface ExtractionGroupListProps {
   groups: ExtractionGroups;
   groupStatus?: Record<ExtractionGroupKey, ExtractionGroupStatus>;
@@ -126,6 +738,10 @@ function ExtractionGroupList({
         const items = groups[key] ?? [];
         const status: ExtractionGroupStatus =
           groupStatus?.[key] ?? (items.length > 0 ? 'documented' : 'not_mentioned');
+        const statusMeta = groupStatus ? GROUP_STATUS_META[status] : null;
+
+        const hasSymptomMetadata =
+          key === 'symptoms' && items.some((item) => Boolean(item.metadata?.assertion));
 
         return (
           <section
@@ -134,90 +750,88 @@ function ExtractionGroupList({
             aria-label={label}
             data-testid={`${testIdPrefix}-group-${key}`}
           >
-            <h3 className="tm-extraction-group__title">{label}</h3>
+            <div className="tm-extraction-group__header">
+              <h3 className="tm-extraction-group__title">{label}</h3>
+              {statusMeta && <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>}
+            </div>
+
+            {status === 'partial' && (
+              <p className="tm-extraction-group__partial-note" role="note">
+                Nhóm {label.toLowerCase()} mới có kết quả một phần; một số thông tin chưa xác minh
+                được.
+              </p>
+            )}
+
             {status === 'unverified' ? (
               <p className="tm-text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
-                Chưa xác minh được thông tin
+                Chưa xác định được
               </p>
             ) : status === 'not_mentioned' || items.length === 0 ? (
-              <p className="tm-text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
-                Chưa có dữ liệu
-              </p>
-            ) : (
-              <ul className="tm-extraction-list">
-                {items.map((item, idx) => {
-                  const citations = getItemCitations(item);
-                  const matchedCitation = citations.find((cit) =>
-                    isSameCitation(activeCitation, cit),
-                  );
-                  const displayCitation = matchedCitation ?? citations[0];
-                  const active = Boolean(matchedCitation);
-                  const hasMultipleCitations = citations.length > 1;
-
+              status === 'partial' ? null : (
+                <p className="tm-text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
+                  Chưa có dữ liệu
+                </p>
+              )
+            ) : key === 'medications' ? (
+              <MedicationList
+                items={items}
+                documentId={documentId}
+                activeCitation={activeCitation}
+                onSelectCitation={onSelectCitation}
+                testIdPrefix={testIdPrefix}
+              />
+            ) : key === 'test_times' ? (
+              <TestTimes
+                items={items}
+                documentId={documentId}
+                activeCitation={activeCitation}
+                onSelectCitation={onSelectCitation}
+                testIdPrefix={testIdPrefix}
+              />
+            ) : hasSymptomMetadata ? (
+              <div className="tm-symptom-subgroups">
+                {ASSERTION_GROUP_ORDER.map((assertion) => {
+                  const groupItems = items
+                    .map((item, idx) => ({ item, idx }))
+                    .filter(({ item }) => (item.metadata?.assertion ?? 'present') === assertion);
+                  if (groupItems.length === 0) {
+                    return null;
+                  }
+                  const assertionInfo = ASSERTION_META[assertion];
                   return (
-                    <li
-                      key={`${key}-${idx}`}
-                      className={`tm-extraction-item ${active ? 'tm-extraction-item--active' : ''}`}
-                    >
-                      <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
-                        {item.value}
-                      </span>
-                      <span className="tm-text-muted" style={{ fontSize: 'var(--text-xs)' }}>
-                        Nguồn: “{displayCitation.source_text}”
-                        {getCitationSourceType(displayCitation) === 'ocr' && (
-                          <span
-                            className="tm-citation-source-tag"
-                            title="Trích xuất qua OCR từ ảnh scan, cần đối chiếu trực tiếp trên tài liệu gốc"
-                          >
-                            {' '}
-                            (OCR)
-                          </span>
-                        )}
-                      </span>
-                      <div className="tm-citation-actions">
-                        {citations.map((cit, citIdx) => {
-                          const citActive = isSameCitation(activeCitation, cit);
-                          const valid = isValidCitation(cit, documentId);
-                          const isOcr = getCitationSourceType(cit) === 'ocr';
-                          const btnLabel = hasMultipleCitations
-                            ? `Nguồn ${citIdx + 1} · Trang ${cit.page}${isOcr ? ' (OCR)' : ''}`
-                            : `Trang ${cit.page} — Xem nguồn${isOcr ? ' (OCR)' : ''}`;
-
-                          return (
-                            <Button
-                              key={`${key}-${idx}-cit-${citIdx}`}
-                              type="button"
-                              size="sm"
-                              variant={citActive ? 'primary' : 'secondary'}
-                              className="tm-citation-btn"
-                              aria-pressed={citActive}
-                              disabled={!valid}
-                              title={
-                                !valid
-                                  ? 'Tọa độ nguồn trích dẫn không hợp lệ'
-                                  : isOcr
-                                    ? 'Nguồn OCR — bấm để đối chiếu trên tài liệu gốc'
-                                    : 'Nguồn văn bản PDF — bấm để xem vị trí trên tài liệu'
-                              }
-                              onClick={() => onSelectCitation(cit)}
-                            >
-                              {btnLabel}
-                            </Button>
-                          );
-                        })}
-                      </div>
-                      {citations.some((cit) => !isValidCitation(cit, documentId)) && (
-                        <span
-                          className="tm-text-danger"
-                          style={{ fontSize: 'var(--text-xs)' }}
-                          role="status"
-                        >
-                          Có vùng nguồn trích dẫn không hợp lệ, không thể định vị trên PDF.
-                        </span>
-                      )}
-                    </li>
+                    <div key={`${key}-${assertion}`} className="tm-symptom-subgroup">
+                      <div className="tm-symptom-subgroup__title">{assertionInfo.label}</div>
+                      <ul className="tm-extraction-list">
+                        {groupItems.map(({ item, idx }) => (
+                          <ExtractionItemCard
+                            key={`${key}-${idx}`}
+                            groupKey={key}
+                            item={item}
+                            itemKey={`${testIdPrefix}-${key}-${idx}`}
+                            documentId={documentId}
+                            activeCitation={activeCitation}
+                            onSelectCitation={onSelectCitation}
+                            hideAssertionTag
+                          />
+                        ))}
+                      </ul>
+                    </div>
                   );
                 })}
+              </div>
+            ) : (
+              <ul className="tm-extraction-list">
+                {items.map((item, idx) => (
+                  <ExtractionItemCard
+                    key={`${key}-${idx}`}
+                    groupKey={key}
+                    item={item}
+                    itemKey={`${testIdPrefix}-${key}-${idx}`}
+                    documentId={documentId}
+                    activeCitation={activeCitation}
+                    onSelectCitation={onSelectCitation}
+                  />
+                ))}
               </ul>
             )}
           </section>
@@ -232,6 +846,7 @@ export function StructuredRecordPanel({
   documentId,
   activeCitation,
   onSelectCitation,
+  onJumpToPage,
   onCaseLostAccess,
 }: StructuredRecordPanelProps) {
   const { authorizedRequest } = useAuth();
@@ -406,11 +1021,7 @@ export function StructuredRecordPanel({
         : null;
 
   const activeSource = state?.source ?? 'mock';
-  const providerBadge = state ? (
-    <Badge variant={activeSource === 'gemini' ? 'info' : 'neutral'}>
-      {getProviderLabel(activeSource, state.provenance?.model)}
-    </Badge>
-  ) : null;
+  const providerBadge = state?.source === 'mock' ? <Badge variant="neutral">Mock AI</Badge> : null;
 
   const hasPreservedLastAttemptError =
     state !== null &&
@@ -435,17 +1046,24 @@ export function StructuredRecordPanel({
           />
         ) : requestError && !state ? (
           <ErrorState message={requestError} onRetry={() => void loadInitial()} />
-        ) : state?.status === 'failed' ? (
+        ) : state?.status === 'failed' || state?.status === 'partial' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             {requestError && <Alert variant="danger">{requestError}</Alert>}
-            <Alert variant={state.error.code === 'UNSUPPORTED_DOCUMENT' ? 'warning' : 'danger'}>
-              <strong>
-                {state.error.code === 'UNSUPPORTED_DOCUMENT'
-                  ? 'Tài liệu chưa được hỗ trợ hoặc không đọc được:'
-                  : `Lỗi xử lý ${state.source === 'gemini' ? 'Gemini AI' : 'Mock AI'} (${state.error.code}):`}
-              </strong>{' '}
-              {formatFailedCode(state.error.code, state.source)}
-            </Alert>
+            {state.last_attempt?.partial ? (
+              <Alert variant="warning">
+                <strong>Kết quả phân tích chưa hoàn chỉnh.</strong> Một số thông tin chưa xác minh
+                được. Vui lòng đối chiếu hồ sơ gốc.
+              </Alert>
+            ) : (
+              <Alert variant={state.error.code === 'UNSUPPORTED_DOCUMENT' ? 'warning' : 'danger'}>
+                <strong>
+                  {state.error.code === 'UNSUPPORTED_DOCUMENT'
+                    ? 'Tài liệu chưa được hỗ trợ hoặc không đọc được:'
+                    : `Lỗi xử lý ${state.source === 'gemini' ? 'Gemini AI' : 'Mock AI'} (${state.error.code}):`}
+                </strong>{' '}
+                {formatFailedCode(state.error.code, state.source)}
+              </Alert>
+            )}
             {state.error.retryable && (
               <div>
                 <Button type="button" disabled={processing} onClick={() => void runProcess(true)}>
@@ -459,11 +1077,15 @@ export function StructuredRecordPanel({
                 data-testid="partial-extraction-section"
                 style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
               >
-                <Alert variant="warning">
-                  <strong>Kết quả phân tích một phần (chưa hoàn chỉnh):</strong> Chỉ hiển thị các
-                  nhóm đã xác minh được để bác sĩ tham khảo, không được dùng để tạo báo cáo hội
-                  chẩn.
-                </Alert>
+                <PageIssuesBanner
+                  pageIssues={state.last_attempt.partial.page_issues}
+                  missingPages={state.last_attempt.partial.missing_pages}
+                  onJumpToPage={onJumpToPage}
+                />
+                <p className="tm-text-muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>
+                  Chỉ dữ kiện có nguồn và không bị cảnh báo mới được dùng cho bản nháp. Bác sĩ cần
+                  đối chiếu phần thiếu trước khi xác nhận.
+                </p>
                 <ExtractionGroupList
                   groups={state.last_attempt.partial.groups}
                   groupStatus={state.last_attempt.partial.group_status}
@@ -530,10 +1152,12 @@ export function StructuredRecordPanel({
                 <strong>
                   Lần xử lý gần nhất thất bại ({state.last_attempt.error_code ?? 'UNKNOWN'}):
                 </strong>{' '}
-                {formatFailedCode(
-                  state.last_attempt.error_code ?? 'EXTRACTION_UNAVAILABLE',
-                  state.last_attempt.source,
-                )}{' '}
+                {state.last_attempt.partial
+                  ? 'Kết quả phân tích mới chưa hoàn chỉnh. Một số thông tin chưa xác minh được.'
+                  : formatFailedCode(
+                      state.last_attempt.error_code ?? 'EXTRACTION_UNAVAILABLE',
+                      state.last_attempt.source,
+                    )}{' '}
                 Kết quả hợp lệ trước đó vẫn được giữ nguyên.{' '}
                 {(!state.last_attempt.error_code ||
                   !NON_RETRYABLE_ATTEMPT_ERRORS.has(state.last_attempt.error_code)) && (
@@ -581,6 +1205,11 @@ export function StructuredRecordPanel({
                   Tách biệt với kết quả thành công trước đó và không được dùng để tạo báo cáo hội
                   chẩn.
                 </Alert>
+                <PageIssuesBanner
+                  pageIssues={state.last_attempt.partial.page_issues}
+                  missingPages={state.last_attempt.partial.missing_pages}
+                  onJumpToPage={onJumpToPage}
+                />
                 <ExtractionGroupList
                   groups={state.last_attempt.partial.groups}
                   groupStatus={state.last_attempt.partial.group_status}

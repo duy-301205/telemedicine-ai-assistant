@@ -99,22 +99,73 @@ export interface Citation {
   source_type?: CitationSourceType;
 }
 
+export type ItemAssertion = 'present' | 'negated' | 'uncertain' | 'conflicting';
+
+export type ExtractionWarningCode =
+  | 'CHECK_ORDER_SOURCE'
+  | 'CHECK_TIME_LINK'
+  | 'CHECK_DOSE_LINK'
+  | 'CHECK_ROW'
+  | 'CHECK_CONFLICT'
+  | 'ATTRIBUTE_UNSUPPORTED';
+
+export type MedicationStatus =
+  'home_current' | 'ordered' | 'administered' | 'stopped' | 'planned' | 'unknown';
+
+export type TestTimeEvent = 'order' | 'collection' | 'result' | 'unknown';
+
+export interface ItemMetadata {
+  assertion: ItemAssertion;
+  subject?: string;
+  time?: string;
+  warning_codes: (ExtractionWarningCode | string)[];
+  status?: MedicationStatus;
+  formulation?: string;
+  dose?: string;
+  frequency?: string;
+  route?: string;
+  event?: TestTimeEvent;
+  test_name?: string;
+  reaction?: string;
+}
+
 export interface ExtractedItem {
   value: string;
   citation: Citation;
+  metadata?: ItemMetadata;
   additional_citations?: Citation[];
 }
 
 export type ExtractionGroupKey =
   'symptoms' | 'medical_history' | 'medications' | 'allergies' | 'test_times';
 
-export type ExtractionGroupStatus = 'documented' | 'not_mentioned' | 'unverified';
+export type ExtractionGroupStatus = 'documented' | 'not_mentioned' | 'partial' | 'unverified';
 
 export type ExtractionGroups = Record<ExtractionGroupKey, ExtractedItem[]>;
+
+export type PageIssueQuality = 'degraded' | 'unreadable';
+
+export type PageIssueReason =
+  | 'RESOURCE_OR_VIEWPORT'
+  | 'PAGE_DECODE'
+  | 'OCR_DISABLED'
+  | 'OCR_BUDGET'
+  | 'OCR_FAILED'
+  | 'TEXT_BUDGET'
+  | 'MIXED'
+  | 'LAYOUT';
+
+export interface PageIssue {
+  page: number;
+  quality: PageIssueQuality;
+  reason: PageIssueReason | string;
+}
 
 export interface ExtractionPartial {
   groups: ExtractionGroups;
   group_status: Record<ExtractionGroupKey, ExtractionGroupStatus>;
+  page_issues?: PageIssue[];
+  missing_pages?: boolean;
 }
 
 export type ExtractionSource = 'mock' | 'gemini';
@@ -133,7 +184,7 @@ export type ExtractionErrorCode =
   | 'UNVERIFIED_SOURCE';
 
 export interface ExtractionProvenance {
-  provider: ExtractionSource;
+  provider: ExtractionSource | null;
   pipeline_key: string | null;
   model: string | null;
   prompt_version: string | null;
@@ -230,7 +281,7 @@ export type ExtractionNoFixture = ExtractionMetadataFields & {
 export type ExtractionFailed = ExtractionMetadataFields & {
   document_id: string;
   source: ExtractionSource;
-  status: 'failed';
+  status: 'failed' | 'partial';
   error: {
     code: ExtractionErrorCode | string;
     retryable: boolean;
@@ -240,7 +291,8 @@ export type ExtractionFailed = ExtractionMetadataFields & {
 export type ExtractionState =
   ExtractionNotStarted | ExtractionSuccess | ExtractionNoFixture | ExtractionFailed;
 
-export type ProcessExtractionResponse = ExtractionSuccess | ExtractionNoFixture;
+export type ProcessExtractionResponse =
+  ExtractionSuccess | ExtractionNoFixture | (ExtractionFailed & { status: 'partial' });
 
 export const MAX_PDF_BYTES = 10 * 1024 * 1024;
 export const EXTRACTION_GROUP_ORDER: readonly { key: ExtractionGroupKey; label: string }[] = [

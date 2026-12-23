@@ -5,11 +5,11 @@ import {
   Button,
   Card,
   CardBody,
+  ConfirmationDialog,
   Drawer,
   EmptyState,
   ErrorState,
   IconActivity,
-  IconCheckCircle,
   IconClipboard,
   IconUsers,
   LoadingState,
@@ -32,27 +32,21 @@ import { PdfViewer } from './PdfViewer';
 import { StructuredRecordPanel } from './StructuredRecordPanel';
 import {
   getReportVersion,
-  getReportWorkspace,
   type Evidence,
-  type ReportDetail,
 } from '../reports/api';
 import { resolveCitationNavigation, resolveXrayNavigation } from '../reports/evidence';
 import { ReportWorkspace, type ReportNavigationContext } from '../reports/ReportWorkspace';
 import { ConsultationWorkspace } from '../consultations/ConsultationWorkspace';
-import { DoctorReportEditor } from '../consultations/DoctorReportEditor';
 import { getCurrentXrayImage, getXrayAnalysis, type XrayLabel } from '../xray/api';
 import { XrayWorkspace } from '../xray/XrayWorkspace';
 
-type CaseWorkspaceTab = 'record' | 'xray' | 'report' | 'doctor-report' | 'consultation';
+type CaseWorkspaceTab = 'record' | 'xray' | 'report' | 'consultation';
 
 function parseWorkspaceTab(raw: string | null): CaseWorkspaceTab | null {
-  if (
-    raw === 'record' ||
-    raw === 'xray' ||
-    raw === 'report' ||
-    raw === 'doctor-report' ||
-    raw === 'consultation'
-  ) {
+  if (raw === 'doctor-report') {
+    return 'report';
+  }
+  if (raw === 'record' || raw === 'xray' || raw === 'report' || raw === 'consultation') {
     return raw;
   }
   return null;
@@ -98,6 +92,8 @@ export function CaseDetailPage() {
     caseId: undefined,
     tab: 'record',
   });
+  const [reportDirty, setReportDirty] = useState(false);
+  const [pendingTab, setPendingTab] = useState<CaseWorkspaceTab | null>(null);
   const mountedRef = useRef(true);
   const activeCaseIdRef = useRef<string | undefined>(caseId);
   const activeSessionIdRef = useRef<string | null>(sessionId);
@@ -137,7 +133,6 @@ export function CaseDetailPage() {
       { id: 'record', label: 'Hồ sơ bệnh án', icon: <IconClipboard /> },
       { id: 'xray', label: 'Ảnh X-quang', icon: <IconActivity /> },
       { id: 'report', label: 'Báo cáo hội chẩn', icon: <IconClipboard /> },
-      { id: 'doctor-report', label: 'Duyệt & Xác nhận', icon: <IconCheckCircle /> },
       { id: 'consultation', label: 'Hội chẩn trực tuyến', icon: <IconUsers /> },
     ],
     [],
@@ -156,10 +151,11 @@ export function CaseDetailPage() {
     }
   }, [activeTab]);
 
-  const handleTabChange = useCallback(
+  const applyTabChange = useCallback(
     (nextTab: CaseWorkspaceTab) => {
       if (nextTab !== 'report') {
         navEpochRef.current += 1;
+        setReportDirty(false);
       }
       setTabState({ caseId, tab: nextTab });
       setSearchParams(
@@ -172,6 +168,17 @@ export function CaseDetailPage() {
       );
     },
     [caseId, setSearchParams],
+  );
+
+  const handleTabChange = useCallback(
+    (nextTab: CaseWorkspaceTab) => {
+      if (activeTab === 'report' && nextTab !== 'report' && reportDirty) {
+        setPendingTab(nextTab);
+        return;
+      }
+      applyTabChange(nextTab);
+    },
+    [activeTab, applyTabChange, reportDirty],
   );
 
   const clearClinicalState = useCallback(
@@ -204,7 +211,7 @@ export function CaseDetailPage() {
 
   const handleSelectCitation = useCallback(
     (citation: Citation | null) => {
-      setActiveCitation(citation);
+      setActiveCitation(citation ? { ...citation } : null);
       if (citation) {
         setPageState({ caseId, page: citation.page });
       }
@@ -444,23 +451,16 @@ export function CaseDetailPage() {
           </>
         }
         actions={
-          <div className="tm-report-badges">
-            {visibleCase.can_manage_access && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setMembersDrawerState({ caseId, sessionId, open: true })}
-              >
-                Thành viên & Quyền
-              </Button>
-            )}
-            <Link to="/medical-record/cases">
-              <Button variant="secondary" size="sm">
-                Danh sách ca
-              </Button>
-            </Link>
-          </div>
+          visibleCase.can_manage_access && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setMembersDrawerState({ caseId, sessionId, open: true })}
+            >
+              Thành viên & Quyền
+            </Button>
+          )
         }
       />
 
@@ -505,6 +505,7 @@ export function CaseDetailPage() {
                 documentId={visibleCase.document.id}
                 activeCitation={visibleCitation}
                 onSelectCitation={handleSelectCitation}
+                onJumpToPage={handlePageChange}
                 onCaseLostAccess={handleCaseLostAccess}
               />
             </div>
@@ -532,18 +533,25 @@ export function CaseDetailPage() {
             onReportContextChange={invalidateReportNavigation}
             onNavigateCitation={handleNavigateCitationFromReport}
             onNavigateXray={handleNavigateXrayFromReport}
+            onDirtyChange={setReportDirty}
           />
         </div>
       )}
 
-      {activeTab === 'doctor-report' && (
-        <div role="tabpanel" id="tabpanel-doctor-report" aria-labelledby="tab-doctor-report">
-          <DoctorReportTabPanel
-            key={`doctor-report-${visibleCase.id}`}
-            caseId={visibleCase.id}
-            onCaseLostAccess={handleCaseLostAccess}
-          />
-        </div>
+      {pendingTab !== null && (
+        <ConfirmationDialog
+          title="Rời khỏi chế độ chỉnh sửa?"
+          message="Bạn có thay đổi báo cáo chưa được lưu. Nếu chuyển sang tab khác, các chỉnh sửa chưa lưu sẽ bị mất."
+          confirmLabel="Rời khỏi & bỏ thay đổi"
+          cancelLabel="Tiếp tục chỉnh sửa"
+          destructive
+          onConfirm={() => {
+            const target = pendingTab;
+            setPendingTab(null);
+            applyTabChange(target);
+          }}
+          onCancel={() => setPendingTab(null)}
+        />
       )}
 
       {activeTab === 'consultation' && (
@@ -572,90 +580,5 @@ export function CaseDetailPage() {
         </Drawer>
       )}
     </div>
-  );
-}
-
-interface DoctorReportTabPanelProps {
-  caseId: string;
-  onCaseLostAccess: () => void;
-}
-
-function DoctorReportTabPanel({ caseId, onCaseLostAccess }: DoctorReportTabPanelProps) {
-  const { status: authStatus, authorizedRequest } = useAuth();
-  const [aiReport, setAiReport] = useState<ReportDetail | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (authStatus !== 'authenticated') {
-      return undefined;
-    }
-    const controller = new AbortController();
-    void (async () => {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          setLoadError(null);
-          const ws = await authorizedRequest((token) =>
-            getReportWorkspace(token, caseId, { signal: controller.signal, userActivity: true }),
-          );
-          if (!mountedRef.current || controller.signal.aborted) {
-            return;
-          }
-          if (!ws.current) {
-            setAiReport(null);
-            return;
-          }
-          const detail = await authorizedRequest((token) =>
-            getReportVersion(token, caseId, ws.current!.id, {
-              signal: controller.signal,
-              userActivity: true,
-            }),
-          );
-          if (!mountedRef.current || controller.signal.aborted) {
-            return;
-          }
-          setAiReport(detail);
-          return;
-        } catch (err: unknown) {
-          if (!mountedRef.current || controller.signal.aborted) {
-            return;
-          }
-          if (err instanceof ApiClientError && err.status === 404) {
-            onCaseLostAccess();
-            return;
-          }
-          if (err instanceof ApiClientError && err.status === 503 && attempt === 0) {
-            await new Promise((resolve) => setTimeout(resolve, 350));
-            if (!mountedRef.current || controller.signal.aborted) {
-              return;
-            }
-            continue;
-          }
-          setLoadError('Không thể tải báo cáo AI sơ bộ để duyệt. Vui lòng thử lại.');
-          return;
-        }
-      }
-    })();
-    return () => controller.abort();
-  }, [authStatus, authorizedRequest, caseId, onCaseLostAccess, reloadToken]);
-
-  if (loadError) {
-    return <ErrorState message={loadError} onRetry={() => setReloadToken((prev) => prev + 1)} />;
-  }
-
-  return (
-    <DoctorReportEditor
-      caseId={caseId}
-      selectedAiReport={aiReport}
-      onCaseLostAccess={onCaseLostAccess}
-    />
   );
 }

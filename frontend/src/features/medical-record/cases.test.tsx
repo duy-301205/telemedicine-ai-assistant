@@ -197,10 +197,10 @@ describe('Medical Record Case Management (T010)', () => {
     );
 
     expect(await screen.findByRole('tab', { name: 'Hồ sơ bệnh án' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
     expect(screen.getByRole('tab', { name: 'Ảnh X-quang' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Báo cáo hội chẩn' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Duyệt & Xác nhận' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Duyệt & Xác nhận' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Hội chẩn trực tuyến' })).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Thành viên & Quyền' }));

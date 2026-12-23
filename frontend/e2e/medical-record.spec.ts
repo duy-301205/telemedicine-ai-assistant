@@ -142,7 +142,8 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     const case1Id = case1Url.split('/').pop()!;
 
     // Reload and confirm case persistence in list and detail.
-    await page.getByRole('link', { name: 'Danh sách ca' }).click();
+    await expect(page.getByRole('link', { name: 'Danh sách ca' })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Quản lý ca bệnh' }).click();
     await expect(page).toHaveURL(/\/medical-record\/cases$/);
     await page.reload();
     const case1Link = page.locator(`a[href="/medical-record/cases/${case1Id}"]`).first();
@@ -279,7 +280,7 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     expect(rotBox!.x + rotBox!.width).toBeLessThanOrEqual(rotCanvas!.x + rotCanvas!.width + 2);
 
     // Switch to new Case 3 -> no stale highlight or canvas, upload non-fixture PDF -> no_fixture.
-    await page.getByRole('link', { name: 'Danh sách ca' }).click();
+    await page.getByRole('link', { name: 'Quản lý ca bệnh' }).click();
     await expect(page).toHaveURL(/\/medical-record\/cases$/);
     await page.getByRole('button', { name: 'Tạo ca bệnh' }).click();
     const staffCreateDialog3 = page.getByRole('dialog', { name: 'Tạo ca bệnh mới' });
@@ -400,10 +401,10 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     );
 
     await page.reload();
-    await expect(page.getByText('Gemini AI · gemini-3.5-flash-lite')).toBeVisible({
+    await expect(page.getByText(/Kết quả trích xuất này đã cũ/)).toBeVisible({
       timeout: 15_000,
     });
-    await expect(page.getByText(/Kết quả trích xuất này đã cũ/)).toBeVisible();
+    await expect(page.getByText(/^Gemini AI/)).toHaveCount(0);
     await expect(
       page.getByText(/Lần xử lý gần nhất thất bại \(EXTRACTION_TIMEOUT\)/),
     ).toBeVisible();

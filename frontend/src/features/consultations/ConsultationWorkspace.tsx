@@ -17,7 +17,9 @@ import { useAuth } from '../authentication/useAuth';
 import type { CaseDetail } from '../medical-record/apiClient';
 import { PdfViewer } from '../medical-record/PdfViewer';
 import { StructuredRecordPanel } from '../medical-record/StructuredRecordPanel';
+import { getReportVersion, type ReportDetail } from '../reports/api';
 import { XrayWorkspace } from '../xray/XrayWorkspace';
+import { ConfirmedReportViewer } from './ConfirmedReportViewer';
 import {
   beginConsultationZoomAuthorization,
   completeConsultation,
@@ -81,6 +83,7 @@ export function ConsultationWorkspace({
   const [selectedConsultation, setSelectedConsultation] = useState<ConsultationRead | null>(null);
   const [confirmedOptions, setConfirmedOptions] = useState<ConfirmedSummary[]>([]);
   const [pinnedReportDetail, setPinnedReportDetail] = useState<ConfirmedDetail | null>(null);
+  const [pinnedAiReport, setPinnedAiReport] = useState<ReportDetail | null>(null);
 
   const [meetingKeyInput, setMeetingKeyInput] = useState('');
   const [selectedConfirmedId, setSelectedConfirmedId] = useState('');
@@ -146,14 +149,25 @@ export function ConsultationWorkspace({
           );
           if (mountedRef.current && activeContextRef.current === contextKey) {
             setPinnedReportDetail(detail);
+            const aiVer = await authorizedRequest((token) =>
+              getReportVersion(token, caseId, detail.summary.aiReportId, {
+                signal,
+                userActivity: false,
+              }),
+            ).catch(() => null);
+            if (mountedRef.current && activeContextRef.current === contextKey) {
+              setPinnedAiReport(aiVer);
+            }
           }
         } catch {
           if (mountedRef.current && activeContextRef.current === contextKey) {
             setPinnedReportDetail(null);
+            setPinnedAiReport(null);
           }
         }
       } else {
         setPinnedReportDetail(null);
+        setPinnedAiReport(null);
       }
     },
     [authorizedRequest, caseId, contextKey],
@@ -623,27 +637,15 @@ export function ConsultationWorkspace({
   );
 
   const pinnedReportCard = pinnedReportDetail && (
-    <Card>
-      <CardHeader
-        title={`Báo cáo đã ghim cho phiên (v${pinnedReportDetail.summary.version})`}
-        subtitle="Dữ liệu đối chiếu trong phiên hội chẩn (bất biến sau khi bắt đầu)."
-      />
-      <CardBody>
-        <ul className="tm-consultation-statement-list tm-consultation-statement-list--scroll">
-          {pinnedReportDetail.statements.map((stmt) => (
-            <li key={stmt.statementId} className="tm-consultation-statement-item">
-              <div className="tm-consultation-statement-item__head">
-                <span className="tm-mono">{stmt.statementId}</span>
-                <Badge variant={stmt.origin === 'AI_GENERATED' ? 'info' : 'primary'}>
-                  {stmt.origin}
-                </Badge>
-              </div>
-              <p>{stmt.text}</p>
-            </li>
-          ))}
-        </ul>
-      </CardBody>
-    </Card>
+    <ConfirmedReportViewer
+      caseId={caseId}
+      detail={pinnedReportDetail}
+      canExport={false}
+      aiReport={pinnedAiReport}
+      title={`Báo cáo đã ghim cho phiên · v${pinnedReportDetail.summary.version}`}
+      subtitle="Dữ liệu đối chiếu trong phiên hội chẩn (bất biến sau khi bắt đầu)."
+      onCaseLostAccess={onCaseLostAccess}
+    />
   );
 
   const outcomeCard = doctorView && (
@@ -990,19 +992,15 @@ export function ConsultationWorkspace({
           <XrayWorkspace caseId={caseId} onCaseLostAccess={onCaseLostAccess} />
         )}
         {quickReference === 'report' && pinnedReportDetail && (
-          <ul className="tm-consultation-statement-list">
-            {pinnedReportDetail.statements.map((stmt) => (
-              <li key={stmt.statementId} className="tm-consultation-statement-item">
-                <div className="tm-consultation-statement-item__head">
-                  <span className="tm-mono">{stmt.statementId}</span>
-                  <Badge variant={stmt.origin === 'AI_GENERATED' ? 'info' : 'primary'}>
-                    {stmt.origin}
-                  </Badge>
-                </div>
-                <p>{stmt.text}</p>
-              </li>
-            ))}
-          </ul>
+          <ConfirmedReportViewer
+            caseId={caseId}
+            detail={pinnedReportDetail}
+            canExport={false}
+            aiReport={pinnedAiReport}
+            title={`Báo cáo đã ghim cho phiên · v${pinnedReportDetail.summary.version}`}
+            subtitle="Dữ liệu đối chiếu trong phiên hội chẩn (bất biến sau khi bắt đầu)."
+            onCaseLostAccess={onCaseLostAccess}
+          />
         )}
       </Drawer>
     </div>

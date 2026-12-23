@@ -1,20 +1,55 @@
-import { useEffect, useRef, useState } from 'react';
+import { ClinicalStatements } from '../reports/ClinicalStatements';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Badge, Button, Card, CardBody, CardHeader } from '../../components/ui';
 import { ApiClientError } from '../authentication/apiClient';
 import { useAuth } from '../authentication/useAuth';
+import type { ReportDetail, ReportGroup } from '../reports/api';
 import {
   exportConfirmedDoctorReport,
   formatConsultationError,
   type ConfirmedDetail,
+  type EffectiveStatement,
   type ExportFormat,
 } from './api';
+
+const GROUP_LABELS: { key: ReportGroup; label: string }[] = [
+  { key: 'symptoms', label: '1. Triệu chứng' },
+  { key: 'medical_history', label: '2. Tiền sử' },
+  { key: 'medications', label: '3. Thuốc' },
+  { key: 'allergies', label: '4. Dị ứng' },
+  { key: 'lab_test_times', label: '5. Thời điểm xét nghiệm' },
+  { key: 'xray', label: '6. Kết quả X-quang' },
+];
 
 export interface ConfirmedReportViewerProps {
   caseId: string;
   detail: ConfirmedDetail;
   canExport: boolean;
+  aiReport?: ReportDetail | null;
+  title?: string;
+  subtitle?: string;
+  headerActions?: ReactNode;
   onCaseLostAccess?: () => void;
   onReloadRequested?: () => void;
+}
+
+function inferStatementGroup(stmt: EffectiveStatement): ReportGroup | null {
+  const id = stmt.statementId.toLowerCase();
+  if (id.includes('symptoms')) return 'symptoms';
+  if (id.includes('medical_history')) return 'medical_history';
+  if (id.includes('medications')) return 'medications';
+  if (id.includes('allergies')) return 'allergies';
+  if (id.includes('lab_test_times')) return 'lab_test_times';
+  if (id.includes('xray')) return 'xray';
+
+  const text = stmt.text.trim();
+  if (text.startsWith('Triệu chứng:')) return 'symptoms';
+  if (text.startsWith('Tiền sử:')) return 'medical_history';
+  if (text.startsWith('Thuốc:')) return 'medications';
+  if (text.startsWith('Dị ứng:')) return 'allergies';
+  if (text.startsWith('Thời điểm xét nghiệm:')) return 'lab_test_times';
+  if (text.startsWith('Mock AI X-quang') || text.startsWith('X-quang')) return 'xray';
+  return null;
 }
 
 interface ExportFeedbackState {
@@ -29,6 +64,10 @@ export function ConfirmedReportViewer({
   caseId,
   detail,
   canExport,
+  aiReport = null,
+  title,
+  subtitle,
+  headerActions,
   onCaseLostAccess,
   onReloadRequested,
 }: ConfirmedReportViewerProps) {
@@ -73,6 +112,37 @@ export function ConfirmedReportViewer({
 
   const { summary } = detail;
   const removedEdits = detail.content.edits.filter((edit) => edit.replacement === null);
+
+  const sourceReport = aiReport?.report.id === summary.aiReportId ? aiReport : null;
+  const aiStatementMap = useMemo(() => {
+    const map = new Map<string, { group: ReportGroup; text: string }>();
+    for (const stmt of sourceReport?.report.statements ?? []) {
+      map.set(stmt.id, { group: stmt.group, text: stmt.text });
+    }
+    return map;
+  }, [sourceReport]);
+
+  const groupedStatements = useMemo(() => {
+    const map = new Map<ReportGroup, EffectiveStatement[]>();
+    for (const { key } of GROUP_LABELS) {
+      map.set(key, []);
+    }
+    const ungrouped: EffectiveStatement[] = [];
+    let hasAnyGrouped = false;
+    for (const stmt of detail.statements) {
+      const group = aiStatementMap.get(stmt.statementId)?.group ?? inferStatementGroup(stmt);
+      if (group && map.has(group)) {
+        map.get(group)!.push(stmt);
+        hasAnyGrouped = true;
+      } else {
+        ungrouped.push(stmt);
+      }
+    }
+    if (!hasAnyGrouped) {
+      return null;
+    }
+    return { byGroup: map, ungrouped };
+  }, [aiStatementMap, detail.statements]);
 
   async function handleExport(format: ExportFormat) {
     if (!canExport || activeFeedback.exportingFormat !== null) {
@@ -143,16 +213,21 @@ export function ConfirmedReportViewer({
   }
 
   return (
-    <Card>
+    <Card data-testid="confirmed-report-card">
       <CardHeader
-        title={`Bản bác sĩ xác nhận v${summary.version}`}
-        subtitle={`Xác nhận lúc ${new Date(summary.confirmedAt).toLocaleString('vi-VN')}`}
+        title={
+          title ??
+          (headerActions
+            ? `BÁO CÁO HỘI CHẨN · v${summary.version}`
+            : `Bản bác sĩ xác nhận v${summary.version}`)
+        }
+        subtitle={
+          subtitle ??
+          `Bác sĩ xác nhận: ${detail.doctorName || 'Chưa có tên hiển thị'} · Thời gian: ${new Date(summary.confirmedAt).toLocaleString('vi-VN')}`
+        }
         actions={
-          <div className="tm-report-badges">
-            <Badge variant={summary.isCurrent ? 'success' : 'neutral'}>
-              {summary.isCurrent ? 'Bản xác nhận hiện hành' : 'Bản xác nhận lịch sử'}
-            </Badge>
-            {summary.source.stale && <Badge variant="warning">Nguồn đã thay đổi (stale)</Badge>}
+          <div className="tm-report-toolbar-actions">
+            {headerActions}
             {canExport && (
               <>
                 <Button
@@ -161,6 +236,7 @@ export function ConfirmedReportViewer({
                   variant="secondary"
                   disabled={activeFeedback.exportingFormat !== null}
                   onClick={() => void handleExport('pdf')}
+                  data-testid="confirmed-export-pdf-btn"
                 >
                   {activeFeedback.exportingFormat === 'pdf' ? 'Đang xuất PDF...' : 'Xuất PDF'}
                 </Button>
@@ -170,6 +246,7 @@ export function ConfirmedReportViewer({
                   variant="secondary"
                   disabled={activeFeedback.exportingFormat !== null}
                   onClick={() => void handleExport('json')}
+                  data-testid="confirmed-export-json-btn"
                 >
                   {activeFeedback.exportingFormat === 'json' ? 'Đang xuất JSON...' : 'Xuất JSON'}
                 </Button>
@@ -180,6 +257,14 @@ export function ConfirmedReportViewer({
       />
       <CardBody>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <div className="tm-report-badges">
+            <Badge variant="success">Đã xác nhận ✓</Badge>
+            <Badge variant={summary.isCurrent ? 'primary' : 'neutral'}>
+              {summary.isCurrent ? 'Bản hiện hành' : 'Phiên bản lịch sử'}
+            </Badge>
+            {summary.source.stale && <Badge variant="warning">Nguồn đã thay đổi</Badge>}
+          </div>
+
           <Alert variant="info">
             <strong>Bản bác sĩ xác nhận (bất biến):</strong> Tài liệu hỗ trợ chuẩn bị hội chẩn —
             Không thay thế chẩn đoán xác định hoặc chỉ định điều trị.
@@ -218,66 +303,87 @@ export function ConfirmedReportViewer({
 
           {activeFeedback.success && <Alert variant="success">{activeFeedback.success}</Alert>}
 
-          <dl className="tm-dl">
-            <dt>Bác sĩ xác nhận</dt>
-            <dd className="tm-mono" title={summary.confirmedBy}>
-              {summary.confirmedBy.length <= 14
-                ? summary.confirmedBy
-                : `${summary.confirmedBy.slice(0, 8)}…${summary.confirmedBy.slice(-4)}`}
-            </dd>
-            <dt>Bản AI tham chiếu</dt>
-            <dd className="tm-mono" title={summary.aiReportId}>
-              {summary.aiReportId.length <= 14
-                ? summary.aiReportId
-                : `${summary.aiReportId.slice(0, 8)}…${summary.aiReportId.slice(-4)}`}
-            </dd>
-          </dl>
-
-          <div className="tm-report-section">
-            <h3>Nhận định hiệu lực đã xác nhận</h3>
+          <div className="tm-report-section tm-confirmed-section">
+            <h3>Nội dung báo cáo đã xác nhận</h3>
             {detail.statements.length === 0 ? (
               <p className="tm-muted">Không còn nhận định hiệu lực nào trong bản xác nhận.</p>
-            ) : (
-              <ul className="tm-consultation-statement-list">
-                {detail.statements.map((stmt) => (
-                  <li key={stmt.statementId} className="tm-consultation-statement-item">
-                    <div className="tm-consultation-statement-item__head">
-                      <span className="tm-mono">{stmt.statementId}</span>
-                      <Badge variant={stmt.origin === 'AI_GENERATED' ? 'info' : 'primary'}>
-                        {stmt.origin === 'AI_GENERATED'
-                          ? 'AI_GENERATED · AI sơ bộ'
-                          : 'DOCTOR_AUTHORED · Bác sĩ biên soạn'}
-                      </Badge>
+            ) : groupedStatements ? (
+              <div className="tm-report-groups">
+                {GROUP_LABELS.map(({ key, label }) => {
+                  const prefix = label.replace(/^\d+\.\s*/, '') + ':';
+                  const stmts = groupedStatements.byGroup.get(key) ?? [];
+                  return (
+                    <div key={key} className="tm-report-group-block">
+                      <h4>{label}</h4>
+                      {stmts.length > 0 ? (
+                        <ClinicalStatements
+                          title={label}
+                          prefix={prefix}
+                          rows={sourceReport?.clinicalRows}
+                          statements={stmts.map((stmt) => ({
+                            id: stmt.statementId,
+                            text: stmt.text,
+                            edited: stmt.origin !== 'AI_GENERATED',
+                          }))}
+                        />
+                      ) : (
+                        <p className="tm-text-muted tm-report-small">
+                          Không có nhận định hiệu lực.
+                        </p>
+                      )}
                     </div>
-                    <p>{stmt.text}</p>
-                    <p className="tm-muted tm-report-small">
-                      {stmt.origin === 'AI_GENERATED'
-                        ? `Bằng chứng AI: ${stmt.evidenceIds.join(', ') || 'Chưa có dữ liệu'}`
-                        : 'Không gắn citation AI cho nội dung bác sĩ chỉnh sửa.'}
-                    </p>
-                  </li>
-                ))}
-              </ul>
+                  );
+                })}
+                {groupedStatements.ungrouped.length > 0 && (
+                  <div className="tm-report-group-block">
+                    <h4>Nhận định khác</h4>
+                    <ul className="tm-report-list">
+                      {groupedStatements.ungrouped.map((stmt) => (
+                        <li key={stmt.statementId}>
+                          <span>{stmt.text}</span>{' '}
+                          {stmt.origin !== 'AI_GENERATED' && (
+                            <Badge variant="primary">Bác sĩ chỉnh sửa</Badge>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <ClinicalStatements
+                title="Nhận định"
+                prefix=""
+                statements={detail.statements.map((stmt) => ({
+                  id: stmt.statementId,
+                  text: stmt.text,
+                  edited: stmt.origin !== 'AI_GENERATED',
+                }))}
+              />
             )}
           </div>
 
           {removedEdits.length > 0 && (
-            <div className="tm-report-section">
-              <h3>Nhận định AI đã được bác sĩ loại bỏ</h3>
+            <div className="tm-report-section tm-confirmed-section">
+              <h3>Nhận định AI đã được bác sĩ loại bỏ ({removedEdits.length})</h3>
               <ul className="tm-report-list">
-                {removedEdits.map((edit) => (
-                  <li key={edit.statementId} className="tm-muted">
-                    <span className="tm-mono">{edit.statementId}</span> — Đã loại bỏ khỏi bản xác
-                    nhận.
-                  </li>
-                ))}
+                {removedEdits.map((edit, idx) => {
+                  const orig = aiStatementMap.get(edit.statementId);
+                  return (
+                    <li key={edit.statementId} className="tm-muted">
+                      {orig
+                        ? `Đã loại bỏ: “${orig.text}”`
+                        : `Nhận định #${idx + 1} đã được bác sĩ loại bỏ khỏi bản xác nhận.`}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
 
-          <div className="tm-report-section">
+          <div className="tm-report-section tm-confirmed-section">
             <h3>Ghi chú bổ sung của bác sĩ</h3>
-            <p>{detail.content.notes ?? 'Chưa có dữ liệu'}</p>
+            <p>{detail.content.notes ?? 'Chưa có ghi chú bổ sung.'}</p>
           </div>
         </div>
       </CardBody>
