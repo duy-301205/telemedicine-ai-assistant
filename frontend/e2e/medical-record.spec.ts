@@ -283,7 +283,10 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     expect(rotBox!.x + rotBox!.width).toBeLessThanOrEqual(rotCanvas!.x + rotCanvas!.width + 2);
 
     // Switch to new Case 3 -> no stale highlight or canvas, upload non-fixture PDF -> no_fixture.
-    await page.getByRole('link', { name: 'Quản lý ca bệnh' }).click();
+    await page
+      .getByRole('navigation', { name: 'Điều hướng chính' })
+      .getByRole('link', { name: 'Quản lý ca bệnh' })
+      .click();
     await expect(page).toHaveURL(/\/medical-record\/cases$/);
     await page.getByRole('button', { name: 'Tạo ca bệnh' }).click();
     const staffCreateDialog3 = page.getByRole('dialog', { name: 'Tạo ca bệnh mới' });
@@ -568,6 +571,6 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     const partialSection = page.getByTestId('partial-extraction-section');
     await expect(partialSection).toBeVisible();
     await expect(partialSection).toContainText('Sốt 38.2 C (partial mới)');
-    await expect(partialSection).toContainText('Chưa xác minh được thông tin');
+    await expect(partialSection).toContainText('Chưa xác định được');
   });
 });
