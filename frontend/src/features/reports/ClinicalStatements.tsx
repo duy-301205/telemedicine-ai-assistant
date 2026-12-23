@@ -54,9 +54,14 @@ export function ClinicalStatements({ title, prefix, statements, rows = [] }: Pro
             <tbody>
               {visible.map((row) => (
                 <tr key={row.statementIds[0]}>
-                  {columns.map((key) => (
-                    <td key={key}>{row.cells[key] || '—'}</td>
-                  ))}
+                  {columns.map((key) => {
+                    const raw = row.cells[key];
+                    const display =
+                      key === 'Xét nghiệm' && raw
+                        ? raw.replace(/^xét nghiệm\s+/i, '').trim() || raw
+                        : raw || '—';
+                    return <td key={key}>{display}</td>;
+                  })}
                 </tr>
               ))}
             </tbody>

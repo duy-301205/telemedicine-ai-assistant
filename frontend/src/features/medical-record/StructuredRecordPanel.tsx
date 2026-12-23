@@ -629,7 +629,9 @@ function TestTimes({ items, testIdPrefix, ...viewer }: FactTableProps) {
                 return (
                   <tr key={ids[0]}>
                     <th scope="row">
-                      {meta?.test_name}
+                      {meta?.test_name
+                        ? meta.test_name.replace(/^xét nghiệm\s+/i, '').trim() || meta.test_name
+                        : meta?.test_name}
                       {subjectLabel(meta?.subject)}
                     </th>
                     {milestones.map((event) => {
