@@ -119,6 +119,7 @@ def _error_codes(operation: str, method: str, status: str) -> tuple[str, ...]:
             return ("SERVICE_UNAVAILABLE",)
         if status == "409":
             return (
+                "PARTIAL_REVIEW_REQUIRED",
                 "DOCTOR_DRAFT_CHANGED",
                 "CONSULTATION_CHANGED",
                 "CONSULTATION_STATE_CONFLICT",

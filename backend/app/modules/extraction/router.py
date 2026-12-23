@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.modules.authentication.router import RequestAuth, _errors
 from app.modules.cases.router import _require_empty_body
 from app.modules.extraction import service
+from app.modules.extraction.details import ItemMetadata, PageIssue
 
 router = APIRouter(prefix="/api/medical-record/cases")
 
@@ -46,6 +47,7 @@ class Citation(_StrictModel):
 
 
 class ExtractedItem(_StrictModel):
+    metadata: ItemMetadata | None = Field(default=None, exclude_if=lambda v: v is None)
     value: Annotated[str, Field(min_length=1)]
     citation: Citation
     additional_citations: list[Citation] = Field(
@@ -81,7 +83,7 @@ class ExtractionProvenance(_StrictModel):
     prompt_version: str | None
 
 
-PartialStatus = Literal["documented", "not_mentioned", "unverified"]
+PartialStatus = Literal["documented", "not_mentioned", "unverified", "partial"]
 
 
 class PartialGroupStatus(_StrictModel):
@@ -93,18 +95,34 @@ class PartialGroupStatus(_StrictModel):
 
 
 class PartialExtraction(_StrictModel):
+    page_issues: list[PageIssue] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    missing_pages: bool = Field(default=False, exclude_if=lambda v: not v)
     groups: ExtractionGroups
     group_status: PartialGroupStatus
 
     @model_validator(mode="after")
     def check_groups(self):
         states = self.group_status.model_dump()
-        if not {"documented", "unverified"} <= set(states.values()):
+        if (self.page_issues or self.missing_pages) and set(states.values()) - {
+            "partial",
+            "unverified",
+        }:
+            raise ValueError("Incomplete coverage requires conservative group states")
+        if "partial" not in states.values() and not {"documented", "unverified"} <= set(
+            states.values()
+        ):
             raise ValueError(
                 "Partial result requires both verified and unresolved groups"
             )
         for key, status in states.items():
-            if bool(getattr(self.groups, key)) != (status == "documented"):
+            if status == "documented" and any(
+                i.metadata and i.metadata.warning_codes
+                for i in getattr(self.groups, key)
+            ):
+                raise ValueError("Unresolved warnings require partial status")
+            if bool(getattr(self.groups, key)) != (status in {"documented", "partial"}):
                 raise ValueError("Partial status does not match group items")
         return self
 
@@ -174,10 +192,25 @@ class ExtractionFailed(_StrictModel):
     last_attempt: ExtractionAttempt | None = None
 
 
+class ExtractionPartial(ExtractionFailed):
+    status: Literal["partial"]
+    last_attempt: ExtractionAttempt
+
+    @model_validator(mode="after")
+    def require_partial(self):
+        if self.last_attempt.partial is None:
+            raise ValueError("Missing partial result")
+        return self
+
+
 ExtractionResponse = (
-    ExtractionNotStarted | ExtractionSuccess | ExtractionNoFixture | ExtractionFailed
+    ExtractionNotStarted
+    | ExtractionSuccess
+    | ExtractionNoFixture
+    | ExtractionFailed
+    | ExtractionPartial
 )
-ProcessExtractionResponse = ExtractionSuccess | ExtractionNoFixture
+ProcessExtractionResponse = ExtractionSuccess | ExtractionNoFixture | ExtractionPartial
 
 
 @router.get(

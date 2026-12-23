@@ -101,6 +101,10 @@ _ERRORS = {
         409,
         "Confirmed report export context changed. Reload the report.",
     ),
+    "PARTIAL_REVIEW_REQUIRED": (
+        409,
+        "Review the incomplete record and save a note before confirmation.",
+    ),
     "DOCTOR_DRAFT_CHANGED": (409, "The doctor draft changed. Reload the workspace."),
     "CONFIRMED_CURRENT_CHANGED": (
         409,

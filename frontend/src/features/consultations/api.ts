@@ -54,6 +54,7 @@ export interface DraftWrite {
 export interface ConfirmWrite {
   expectedDraftRevision: number;
   expectedCurrentConfirmedReportId: string | null;
+  partialReviewed?: boolean;
 }
 
 export interface ConfirmedSummary {
@@ -67,6 +68,7 @@ export interface ConfirmedSummary {
 }
 
 export interface ConfirmedDetail {
+  doctorName?: string | null;
   summary: ConfirmedSummary;
   draftId: string;
   draftRevision: number;
@@ -708,6 +710,8 @@ export function completeConsultationZoomAuthorizationUrl(params: {
 }
 
 const CONSULTATION_ERROR_MESSAGES: Record<string, string> = {
+  PARTIAL_REVIEW_REQUIRED:
+    'Vui lòng đối chiếu hồ sơ gốc, lưu ghi chú và xác nhận đã xử lý phần thiếu.',
   DOCTOR_DRAFT_CHANGED:
     'Bản nháp đã thay đổi trên máy chủ từ phiên làm việc khác. Vui lòng tải lại dữ liệu mới nhất rồi đối chiếu trước khi lưu.',
   DOCTOR_CONFIRMED_CHANGED:

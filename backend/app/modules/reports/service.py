@@ -19,7 +19,12 @@ from app.modules.reports.authorization import (
     authorized_report_mutation,
     require_report_case,
 )
-from app.modules.reports.export import DEFAULT_REPORT_RENDERER, ReportExportError
+from app.modules.reports.export import (
+    DEFAULT_REPORT_RENDERER,
+    PrintableReport,
+    ReportExportError,
+    clinical_rows,
+)
 from app.modules.reports.generator import DEFAULT_REPORT_GENERATOR, NoValidSourceError
 from app.modules.reports.schemas import (
     Evidence,
@@ -155,6 +160,7 @@ def _detail(
     )
     summary = _summary(row, current_id, source_fingerprint(snapshot), generator)
     return ReportDetail(
+        clinicalRows=clinical_rows(content.statements, previous_medical.facts),
         isCurrent=summary.isCurrent,
         stale=summary.stale,
         generatorChanged=summary.generatorChanged,
@@ -387,7 +393,10 @@ def _export_projection(
 ) -> ReportDocument:
     row = _version(connection, case_id, report_id)
     snapshot = project_sources(connection, case_id)
-    return _detail(row, None, snapshot, DEFAULT_REPORT_GENERATOR.identity).report
+    report = _detail(row, None, snapshot, DEFAULT_REPORT_GENERATOR.identity).report
+    return PrintableReport(
+        **report.model_dump(), facts=row["source_snapshot"]["medicalRecord"]["facts"]
+    )
 
 
 def export_version(

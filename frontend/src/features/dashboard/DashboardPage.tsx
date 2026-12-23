@@ -18,7 +18,6 @@ import {
 } from '../../components/ui';
 import { listAuditLogs, listUsers, type AuditRecord, type User } from '../authentication/apiClient';
 import { useAuth } from '../authentication/useAuth';
-import { CreateCaseDialog } from '../medical-record/CreateCaseDialog';
 import {
   formatMedicalRecordError,
   getCaseSummary,
@@ -272,7 +271,6 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
   const [summary, setSummary] = useState<CaseDashboardSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
 
   const isDoctor = role === 'DOCTOR';
 
@@ -330,20 +328,6 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
             : `Xin chào ${user?.display_name ?? ''}. Tiếp nhận ca bệnh mới, gán bác sĩ phụ trách và tải lên hồ sơ.`
         }
         badges={<Badge variant="primary">{role}</Badge>}
-        actions={
-          <>
-            <Link to="/medical-record/cases">
-              <Button variant="secondary">
-                <IconClipboard />
-                <span>Xem tất cả ca bệnh</span>
-              </Button>
-            </Link>
-            <Button type="button" variant="primary" onClick={() => setCreateOpen(true)}>
-              <IconPlus />
-              <span>Tạo ca bệnh</span>
-            </Button>
-          </>
-        }
       />
 
       {isDoctor ? (
@@ -448,8 +432,8 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
             <EmptyState
               message={
                 isDoctor
-                  ? 'Chưa có ca bệnh nào trong phạm vi truy cập của bạn. Nhấn "Tạo ca bệnh" để bắt đầu.'
-                  : 'Chưa có ca bệnh nào được cấp quyền. Nhấn "Tạo ca bệnh" để tiếp nhận và gán bác sĩ phụ trách.'
+                  ? 'Chưa có ca bệnh nào trong phạm vi truy cập của bạn.'
+                  : 'Chưa có ca bệnh nào được cấp quyền.'
               }
             />
           ) : (
@@ -478,8 +462,6 @@ function ClinicalDashboard({ role }: { role: 'DOCTOR' | 'STAFF' }) {
           )}
         </CardBody>
       </Card>
-
-      <CreateCaseDialog open={createOpen} onClose={() => setCreateOpen(false)} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { ClinicalStatements } from './ClinicalStatements';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -6,6 +7,7 @@ import {
   Card,
   CardBody,
   CardHeader,
+  Drawer,
   EmptyState,
   ErrorState,
   LoadingState,
@@ -13,6 +15,15 @@ import {
 } from '../../components/ui';
 import { ApiClientError } from '../authentication/apiClient';
 import { useAuth } from '../authentication/useAuth';
+import {
+  getConfirmedDoctorReport,
+  getDoctorReportWorkspace,
+  listConfirmedDoctorReports,
+  type ConfirmedDetail,
+  type ConfirmedSummary,
+} from '../consultations/api';
+import { ConfirmedReportViewer } from '../consultations/ConfirmedReportViewer';
+import { DoctorReportEditor } from '../consultations/DoctorReportEditor';
 import {
   exportReportVersion,
   formatReportError,
@@ -36,11 +47,14 @@ export interface ReportNavigationContext {
   version: number;
 }
 
+export type ReportViewMode = 'ai' | 'confirmed' | 'edit';
+
 export interface ReportWorkspaceProps {
   caseId: string;
   onCaseLostAccess?: () => void;
   onReportContextChange?: () => void;
   onSelectedReportChange?: (detail: ReportDetail | null) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onNavigateCitation?: (
     evidence: Evidence,
     context?: ReportNavigationContext,
@@ -57,6 +71,7 @@ const SOURCE_STATE_LABELS: Record<SourceState, { label: string; variant: BadgeVa
   in_progress: { label: 'Đang xử lý', variant: 'info' },
   no_fixture: { label: 'Chưa hỗ trợ Mock AI', variant: 'warning' },
   failed: { label: 'Xử lý lỗi', variant: 'danger' },
+  partial: { label: 'Một phần · cần đối chiếu', variant: 'warning' },
   valid: { label: 'Hợp lệ', variant: 'success' },
 };
 
@@ -76,14 +91,24 @@ const GROUP_LABELS: { key: ReportGroup; label: string }[] = [
   { key: 'medications', label: '3. Thuốc' },
   { key: 'allergies', label: '4. Dị ứng' },
   { key: 'lab_test_times', label: '5. Thời điểm xét nghiệm' },
-  { key: 'xray', label: '6. X-quang ngực thẳng' },
+  { key: 'xray', label: '6. Kết quả X-quang' },
 ];
+
+const GROUP_DISPLAY_NAMES: Record<ReportGroup, string> = {
+  symptoms: 'Triệu chứng',
+  medical_history: 'Tiền sử',
+  medications: 'Thuốc',
+  allergies: 'Dị ứng',
+  lab_test_times: 'Thời điểm xét nghiệm',
+  xray: 'Kết quả X-quang',
+};
 
 export function ReportWorkspace({
   caseId,
   onCaseLostAccess,
   onReportContextChange,
   onSelectedReportChange,
+  onDirtyChange,
   onNavigateCitation,
   onNavigateXray,
 }: ReportWorkspaceProps) {
@@ -95,9 +120,16 @@ export function ReportWorkspace({
   const [historyItems, setHistoryItems] = useState<ReportSummary[]>([]);
   const [nextBeforeVersion, setNextBeforeVersion] = useState<number | null>(null);
 
+  const [confirmedDetail, setConfirmedDetail] = useState<ConfirmedDetail | null>(null);
+  const [confirmedHistory, setConfirmedHistory] = useState<ConfirmedSummary[]>([]);
+  const [confirmedNextBeforeVersion, setConfirmedNextBeforeVersion] = useState<number | null>(null);
+  const [viewMode, setViewMode] = useState<ReportViewMode>('ai');
+  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
+  const [loadingMoreConfirmed, setLoadingMoreConfirmed] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(null);
 
@@ -114,9 +146,15 @@ export function ReportWorkspace({
     setDetail(null);
     setHistoryItems([]);
     setNextBeforeVersion(null);
+    setConfirmedDetail(null);
+    setConfirmedHistory([]);
+    setConfirmedNextBeforeVersion(null);
+    setViewMode('ai');
+    setHistoryDrawerOpen(false);
     setLoading(true);
     setLoadingDetail(false);
     setLoadingMoreHistory(false);
+    setLoadingMoreConfirmed(false);
     setGenerating(false);
     setExportingFormat(null);
     setLoadError(null);
@@ -177,7 +215,7 @@ export function ReportWorkspace({
   );
 
   const loadWorkspaceAndReport = useCallback(
-    async (preferredReportId?: string | null) => {
+    async (preferredReportId?: string | null, preferredConfirmedId?: string | null) => {
       const epoch = ++epochRef.current;
       const expectedContext = contextKey;
       onReportContextChange?.();
@@ -189,13 +227,19 @@ export function ReportWorkspace({
       setLoadError(null);
 
       try {
-        const [ws, hist] = await Promise.all([
+        const [ws, hist, docWs, docHist] = await Promise.all([
           authorizedRequest((token) =>
             getReportWorkspace(token, caseId, { signal: controller.signal }),
           ),
           authorizedRequest((token) =>
             listReportHistory(token, caseId, { signal: controller.signal, limit: 10 }),
           ),
+          authorizedRequest((token) =>
+            getDoctorReportWorkspace(token, caseId, { signal: controller.signal }),
+          ).catch(() => null),
+          authorizedRequest((token) =>
+            listConfirmedDoctorReports(token, caseId, { signal: controller.signal, limit: 10 }),
+          ).catch(() => null),
         ]);
         if (controller.signal.aborted || isStaleContext(expectedContext, epoch)) {
           return;
@@ -207,9 +251,34 @@ export function ReportWorkspace({
         setHistoryItems(hist.items);
         setNextBeforeVersion(hist.nextBeforeVersion);
 
-        const targetId = preferredReportId ?? ws.current?.id ?? null;
+        if (docHist) {
+          setConfirmedHistory(docHist.items);
+          setConfirmedNextBeforeVersion(docHist.nextBeforeVersion);
+        }
+
+        const targetConfirmedId =
+          preferredConfirmedId ?? docWs?.currentConfirmed?.id ?? docHist?.items[0]?.id ?? null;
+
+        let loadedConfirmed: ConfirmedDetail | null = null;
+        if (targetConfirmedId && !preferredReportId) {
+          loadedConfirmed = await authorizedRequest((token) =>
+            getConfirmedDoctorReport(token, caseId, targetConfirmedId, {
+              signal: controller.signal,
+            }),
+          ).catch(() => null);
+          if (controller.signal.aborted || isStaleContext(expectedContext, epoch)) {
+            return;
+          }
+          setConfirmedDetail(loadedConfirmed);
+        } else if (!targetConfirmedId) {
+          setConfirmedDetail(null);
+        }
+
+        const targetId =
+          preferredReportId ?? loadedConfirmed?.summary.aiReportId ?? ws.current?.id ?? null;
         if (!targetId) {
           setDetail(null);
+          setViewMode(loadedConfirmed ? 'confirmed' : 'ai');
           setLoading(false);
           return;
         }
@@ -222,6 +291,11 @@ export function ReportWorkspace({
           return;
         }
         setDetail(repDetail);
+        if (!preferredReportId && loadedConfirmed) {
+          setViewMode('confirmed');
+        } else {
+          setViewMode('ai');
+        }
       } catch (err: unknown) {
         if (
           controller.signal.aborted ||
@@ -283,6 +357,8 @@ export function ReportWorkspace({
           return;
         }
         setDetail(repDetail);
+        setViewMode('ai');
+        setHistoryDrawerOpen(false);
       } catch (err: unknown) {
         if (isStaleContext(expectedContext, epoch)) {
           return;
@@ -304,6 +380,103 @@ export function ReportWorkspace({
       onReportContextChange,
     ],
   );
+
+  const handleSelectConfirmed = useCallback(
+    async (confirmedId: string) => {
+      const epoch = ++epochRef.current;
+      const expectedContext = contextKey;
+      setActionError(null);
+      setActionNotice(null);
+      setLoadingDetail(true);
+      try {
+        const conf = await authorizedRequest((token) =>
+          getConfirmedDoctorReport(token, caseId, confirmedId, { userActivity: true }),
+        );
+        if (isStaleContext(expectedContext, epoch)) {
+          return;
+        }
+        setConfirmedDetail(conf);
+        if (conf.summary.aiReportId && detail?.report.id !== conf.summary.aiReportId) {
+          const aiVer = await authorizedRequest((token) =>
+            getReportVersion(token, caseId, conf.summary.aiReportId),
+          ).catch(() => null);
+          if (!isStaleContext(expectedContext, epoch) && aiVer) {
+            setDetail(aiVer);
+          }
+        }
+        if (!isStaleContext(expectedContext, epoch)) {
+          setViewMode('confirmed');
+          setHistoryDrawerOpen(false);
+        }
+      } catch (err: unknown) {
+        if (isStaleContext(expectedContext, epoch)) {
+          return;
+        }
+        handleAccessFailure(err);
+        setActionError(formatReportError(err));
+      } finally {
+        if (!isStaleContext(expectedContext, epoch)) {
+          setLoadingDetail(false);
+        }
+      }
+    },
+    [authorizedRequest, caseId, contextKey, detail, handleAccessFailure, isStaleContext],
+  );
+
+  const handleLoadMoreConfirmed = useCallback(async () => {
+    if (confirmedNextBeforeVersion === null || loadingMoreConfirmed) {
+      return;
+    }
+    const expectedContext = contextKey;
+    setLoadingMoreConfirmed(true);
+    try {
+      const page = await authorizedRequest((token) =>
+        listConfirmedDoctorReports(token, caseId, {
+          beforeVersion: confirmedNextBeforeVersion,
+          limit: 10,
+          userActivity: true,
+        }),
+      );
+      if (isStaleContext(expectedContext)) {
+        return;
+      }
+      setConfirmedHistory((prev) => {
+        const existing = new Set(prev.map((item) => item.id));
+        return [...prev, ...page.items.filter((item) => !existing.has(item.id))];
+      });
+      setConfirmedNextBeforeVersion(page.nextBeforeVersion);
+    } catch (err: unknown) {
+      if (!isStaleContext(expectedContext)) {
+        setActionError(formatReportError(err));
+      }
+    } finally {
+      if (!isStaleContext(expectedContext)) {
+        setLoadingMoreConfirmed(false);
+      }
+    }
+  }, [
+    authorizedRequest,
+    caseId,
+    confirmedNextBeforeVersion,
+    contextKey,
+    isStaleContext,
+    loadingMoreConfirmed,
+  ]);
+
+  const handleStartEdit = async () => {
+    setActionError(null);
+    setActionNotice(null);
+    const latestAiId = workspace?.current?.id;
+    if (latestAiId && detail?.report.id !== latestAiId) {
+      const repDetail = await authorizedRequest((token) =>
+        getReportVersion(token, caseId, latestAiId),
+      ).catch(() => null);
+      if (repDetail) {
+        setDetail(repDetail);
+      }
+    }
+    setViewMode('edit');
+  };
 
   const handleLoadMoreHistory = useCallback(async () => {
     if (nextBeforeVersion === null || loadMoreInFlightRef.current) {
@@ -380,6 +553,7 @@ export function ReportWorkspace({
       setLoadingMoreHistory(false);
       setHistoryItems(hist.items);
       setNextBeforeVersion(hist.nextBeforeVersion);
+      setViewMode('ai');
       setActionNotice(`Đã cập nhật báo cáo sơ bộ phiên bản v${generated.report.version}.`);
     } catch (err: unknown) {
       if (isStaleContext(expectedContext, epoch)) {
@@ -590,358 +764,517 @@ export function ReportWorkspace({
 
   return (
     <div className="tm-stack" data-testid="report-workspace">
-      <Card>
-        <CardHeader
-          title="Sẵn sàng nguồn dữ liệu & Tạo báo cáo sơ bộ"
-          subtitle={`Bộ tạo: ${workspace.readiness.generator.id} v${workspace.readiness.generator.version}`}
-          actions={
-            <div className="tm-report-toolbar-actions">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void loadWorkspaceAndReport(detail?.report.id ?? null)}
-                disabled={loading || generating}
-                data-testid="report-refresh-btn"
-              >
-                Tải lại trạng thái
-              </Button>
-              {isDoctor ? (
+      {viewMode !== 'edit' && (
+        <Card>
+          <CardHeader
+            title="Sẵn sàng nguồn dữ liệu & Tạo báo cáo sơ bộ"
+            subtitle={`Nguồn dữ liệu đầu vào cho báo cáo AI`}
+            actions={
+              <div className="tm-report-toolbar-actions">
                 <Button
-                  variant="primary"
+                  variant="secondary"
                   size="sm"
-                  onClick={() => void handleGenerate()}
-                  disabled={!canGenerate}
-                  data-testid="report-generate-btn"
+                  onClick={() =>
+                    void loadWorkspaceAndReport(
+                      viewMode === 'ai' ? (detail?.report.id ?? null) : null,
+                    )
+                  }
+                  disabled={loading || generating}
+                  data-testid="report-refresh-btn"
                 >
-                  {generating
-                    ? 'Đang tạo báo cáo...'
-                    : workspace.current
-                      ? 'Tạo lại báo cáo'
-                      : 'Tạo báo cáo sơ bộ'}
+                  Tải lại trạng thái
                 </Button>
-              ) : null}
-            </div>
-          }
-        />
-        <CardBody>
-          <div className="tm-report-readiness-grid">
-            <div className="tm-report-readiness-card" data-testid="readiness-medical-card">
-              <div className="tm-report-readiness-card__head">
-                <strong>Hồ sơ bệnh án (PDF)</strong>
-                <Badge variant={medMeta.variant}>{medMeta.label}</Badge>
+                {isDoctor ? (
+                  <Button
+                    variant={workspace.current ? 'secondary' : 'primary'}
+                    size="sm"
+                    onClick={() => void handleGenerate()}
+                    disabled={!canGenerate}
+                    data-testid="report-generate-btn"
+                  >
+                    {generating
+                      ? 'Đang tạo báo cáo...'
+                      : workspace.current
+                        ? 'Tạo lại báo cáo AI'
+                        : 'Tạo báo cáo sơ bộ'}
+                  </Button>
+                ) : null}
               </div>
-              <p className="tm-text-muted tm-report-small">
-                Trạng thái nguồn: <code>{workspace.readiness.medicalRecord}</code>
-              </p>
-            </div>
-            <div className="tm-report-readiness-card" data-testid="readiness-xray-card">
-              <div className="tm-report-readiness-card__head">
-                <strong>Ảnh X-quang ngực thẳng</strong>
-                <Badge variant={xrayMeta.variant}>{xrayMeta.label}</Badge>
+            }
+          />
+          <CardBody>
+            <div className="tm-report-readiness-grid">
+              <div className="tm-report-readiness-card" data-testid="readiness-medical-card">
+                <div className="tm-report-readiness-card__head">
+                  <strong>Hồ sơ bệnh án (PDF)</strong>
+                  <Badge variant={medMeta.variant}>{medMeta.label}</Badge>
+                </div>
               </div>
-              <p className="tm-text-muted tm-report-small">
-                Trạng thái nguồn: <code>{workspace.readiness.xray}</code>
-              </p>
+              <div className="tm-report-readiness-card" data-testid="readiness-xray-card">
+                <div className="tm-report-readiness-card__head">
+                  <strong>Ảnh X-quang ngực thẳng</strong>
+                  <Badge variant={xrayMeta.variant}>{xrayMeta.label}</Badge>
+                </div>
+              </div>
             </div>
-          </div>
 
-          {!workspace.readiness.canGenerate ? (
-            <div style={{ marginTop: '0.75rem' }}>
-              <Alert variant="warning">
-                Cần ít nhất một nguồn hợp lệ (hồ sơ PDF đã trích xuất hoặc ảnh X-quang đã phân tích)
-                mới có thể tạo báo cáo sơ bộ.
-              </Alert>
-            </div>
-          ) : null}
+            {!workspace.readiness.canGenerate ? (
+              <div style={{ marginTop: '0.75rem' }}>
+                <Alert variant="warning">
+                  Cần ít nhất một nguồn hợp lệ (hồ sơ PDF đã trích xuất hoặc ảnh X-quang đã phân
+                  tích) mới có thể tạo báo cáo sơ bộ.
+                </Alert>
+              </div>
+            ) : null}
 
-          {!isDoctor ? (
-            <div style={{ marginTop: '0.75rem' }}>
-              <Alert variant="info">
-                Tài khoản nhân viên hỗ trợ (STAFF) chỉ có quyền xem báo cáo, lịch sử phiên bản và
-                bằng chứng trong ca; thao tác tạo và xuất tệp chỉ dành cho bác sĩ.
-              </Alert>
-            </div>
-          ) : null}
-        </CardBody>
-      </Card>
+            {!isDoctor ? (
+              <div style={{ marginTop: '0.75rem' }}>
+                <Alert variant="info">
+                  Tài khoản nhân viên hỗ trợ (STAFF) chỉ có quyền xem báo cáo, lịch sử phiên bản và
+                  bằng chứng trong ca; thao tác tạo, chỉnh sửa và xuất tệp chỉ dành cho bác sĩ.
+                </Alert>
+              </div>
+            ) : null}
+          </CardBody>
+        </Card>
+      )}
 
       {loadError ? <Alert variant="danger">{loadError}</Alert> : null}
       {actionError ? <Alert variant="danger">{actionError}</Alert> : null}
       {actionNotice ? <Alert variant="info">{actionNotice}</Alert> : null}
       {navError ? <Alert variant="warning">{navError}</Alert> : null}
 
-      <div className="tm-report-layout">
-        <div className="tm-report-main">
-          {loadingDetail ? (
-            <Card>
-              <CardBody>
-                <LoadingState message="Đang tải nội dung phiên bản báo cáo..." />
-              </CardBody>
-            </Card>
-          ) : !detail ? (
-            <Card>
-              <CardBody>
-                <EmptyState message="Chưa có báo cáo sơ bộ nào cho ca bệnh này. Nhấn nút Tạo báo cáo sơ bộ khi ít nhất một nguồn đã sẵn sàng." />
-              </CardBody>
-            </Card>
-          ) : (
-            <Card data-testid="report-document-card">
-              <CardHeader
-                title={`Báo cáo sơ bộ v${detail.report.version}`}
-                subtitle={`Tạo lúc ${new Date(detail.report.createdAt).toLocaleString('vi-VN')} · ${detail.report.generator.id} v${detail.report.generator.version}`}
-                actions={
-                  isDoctor ? (
+      {viewMode === 'edit' ? (
+        <DoctorReportEditor
+          caseId={caseId}
+          selectedAiReport={detail}
+          hideConfirmedSection
+          onDirtyChange={onDirtyChange}
+          onCaseLostAccess={onCaseLostAccess}
+          onCancelEdit={() => {
+            onDirtyChange?.(false);
+            setViewMode(confirmedDetail ? 'confirmed' : 'ai');
+          }}
+          onConfirmedDetail={(confirmed) => {
+            onDirtyChange?.(false);
+            setConfirmedDetail(confirmed);
+            setConfirmedHistory((prev) => [
+              confirmed.summary,
+              ...prev
+                .filter((item) => item.id !== confirmed.summary.id)
+                .map((item) => ({ ...item, isCurrent: false })),
+            ]);
+            setViewMode('confirmed');
+            setActionNotice(`Đã xác nhận báo cáo v${confirmed.summary.version}.`);
+          }}
+        />
+      ) : viewMode === 'confirmed' && confirmedDetail ? (
+        <ConfirmedReportViewer
+          caseId={caseId}
+          detail={confirmedDetail}
+          canExport={isDoctor}
+          aiReport={detail}
+          onCaseLostAccess={onCaseLostAccess}
+          onReloadRequested={() => void loadWorkspaceAndReport(null, confirmedDetail.summary.id)}
+          headerActions={
+            <>
+              {isDoctor && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleStartEdit()}
+                  data-testid="report-edit-btn"
+                >
+                  Chỉnh sửa báo cáo
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => setHistoryDrawerOpen(true)}
+                data-testid="report-open-history-btn"
+              >
+                Lịch sử phiên bản
+              </Button>
+            </>
+          }
+        />
+      ) : (
+        <div className="tm-report-layout">
+          <div className="tm-report-main">
+            {loadingDetail ? (
+              <Card>
+                <CardBody>
+                  <LoadingState message="Đang tải nội dung phiên bản báo cáo..." />
+                </CardBody>
+              </Card>
+            ) : !detail ? (
+              <Card>
+                <CardBody>
+                  <EmptyState message="Chưa có báo cáo sơ bộ nào cho ca bệnh này. Nhấn nút Tạo báo cáo sơ bộ khi ít nhất một nguồn đã sẵn sàng." />
+                </CardBody>
+              </Card>
+            ) : (
+              <Card data-testid="report-document-card">
+                <CardHeader
+                  title={`BÁO CÁO HỘI CHẨN · v${detail.report.version}`}
+                  subtitle={`Tạo lúc ${new Date(detail.report.createdAt).toLocaleString('vi-VN')}`}
+                  actions={
                     <div className="tm-report-toolbar-actions">
+                      {isDoctor && (
+                        <>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => void handleStartEdit()}
+                            data-testid="report-edit-btn"
+                          >
+                            Chỉnh sửa báo cáo
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void handleExport('pdf')}
+                            disabled={exportingFormat !== null}
+                            data-testid="report-export-pdf-btn"
+                          >
+                            {exportingFormat === 'pdf' ? 'Đang xuất PDF...' : 'Xuất PDF'}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void handleExport('json')}
+                            disabled={exportingFormat !== null}
+                            data-testid="report-export-json-btn"
+                          >
+                            {exportingFormat === 'json' ? 'Đang xuất JSON...' : 'Xuất JSON'}
+                          </Button>
+                        </>
+                      )}
                       <Button
                         variant="secondary"
                         size="sm"
-                        onClick={() => void handleExport('pdf')}
-                        disabled={exportingFormat !== null}
-                        data-testid="report-export-pdf-btn"
+                        onClick={() => setHistoryDrawerOpen(true)}
+                        data-testid="report-open-history-btn"
                       >
-                        {exportingFormat === 'pdf' ? 'Đang xuất PDF...' : 'Xuất PDF'}
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => void handleExport('json')}
-                        disabled={exportingFormat !== null}
-                        data-testid="report-export-json-btn"
-                      >
-                        {exportingFormat === 'json' ? 'Đang xuất JSON...' : 'Xuất JSON'}
+                        Lịch sử phiên bản
                       </Button>
                     </div>
-                  ) : null
-                }
-              />
-              <CardBody>
-                <div className="tm-report-badges">
-                  <Badge variant="warning">Sơ bộ · {detail.report.status}</Badge>
-                  <Badge variant={detail.isCurrent ? 'primary' : 'neutral'}>
-                    {detail.isCurrent ? 'Bản hiện hành' : 'Phiên bản lịch sử'}
-                  </Badge>
-                  {detail.stale ? (
-                    <Badge variant="warning" data-testid="report-stale-warning">
-                      Nguồn đã thay đổi (Stale)
+                  }
+                />
+                <CardBody>
+                  <div className="tm-report-badges">
+                    <Badge variant="warning">Bản AI sơ bộ</Badge>
+                    <Badge variant={detail.isCurrent ? 'primary' : 'neutral'}>
+                      {detail.isCurrent ? 'Bản hiện hành' : 'Phiên bản lịch sử'}
                     </Badge>
-                  ) : null}
-                  {detail.generatorChanged ? (
-                    <Badge variant="info">Bộ tạo báo cáo đã nâng cấp</Badge>
-                  ) : null}
-                </div>
+                    {detail.stale ? (
+                      <Badge variant="warning" data-testid="report-stale-warning">
+                        Nguồn đã thay đổi
+                      </Badge>
+                    ) : null}
+                    {detail.generatorChanged ? (
+                      <Badge variant="info">Bộ tạo báo cáo đã nâng cấp</Badge>
+                    ) : null}
+                  </div>
 
-                <div style={{ marginTop: '0.75rem' }}>
-                  <Alert variant="warning">{detail.report.warning}</Alert>
-                </div>
-
-                {detail.stale ? (
                   <div style={{ marginTop: '0.75rem' }}>
-                    <Alert variant="warning">
-                      Nguồn dữ liệu hiện tại của ca bệnh đã thay đổi so với phiên bản báo cáo này.
-                      Nội dung lịch sử vẫn được giữ nguyên; bác sĩ có thể chủ động tạo lại bản mới
-                      nếu cần.
-                    </Alert>
+                    <Alert variant="warning">{detail.report.warning}</Alert>
                   </div>
-                ) : null}
 
-                <section className="tm-report-section">
-                  <h3>Nội dung tổng hợp theo nhóm</h3>
-                  <div className="tm-report-groups">
-                    {GROUP_LABELS.map(({ key, label }) => {
-                      const stmts = groupedStatements.get(key) ?? [];
-                      const gapReason = gapByGroup.get(key);
-                      return (
-                        <div key={key} className="tm-report-group-block">
-                          <h4>{label}</h4>
-                          {stmts.length > 0 ? (
-                            <ul className="tm-report-list">
-                              {stmts.map((stmt) => (
-                                <li key={stmt.id}>
-                                  <span>{stmt.text}</span>{' '}
-                                  <span className="tm-text-muted tm-report-small">
-                                    (Bằng chứng: {stmt.evidenceIds.join(', ')})
-                                  </span>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : gapReason ? (
-                            <p className="tm-text-muted tm-report-small">
-                              Chưa có nhận định: {GAP_REASON_LABELS[gapReason]} (
-                              <code>{gapReason}</code>)
-                            </p>
-                          ) : (
-                            <p className="tm-text-muted tm-report-small">Không có dữ kiện.</p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
+                  {detail.stale ? (
+                    <div style={{ marginTop: '0.75rem' }}>
+                      <Alert variant="warning">
+                        Nguồn dữ liệu hiện tại của ca bệnh đã thay đổi so với phiên bản báo cáo này.
+                        Nội dung lịch sử vẫn được giữ nguyên; bác sĩ có thể chủ động tạo lại bản mới
+                        nếu cần.
+                      </Alert>
+                    </div>
+                  ) : null}
 
-                <section className="tm-report-section">
-                  <h3>Mục thiếu dữ liệu ({detail.report.gaps.length})</h3>
-                  {detail.report.gaps.length === 0 ? (
-                    <p className="tm-text-muted tm-report-small">Không có mục thiếu dữ liệu.</p>
-                  ) : (
-                    <ul className="tm-report-list">
-                      {detail.report.gaps.map((gap, index) => (
-                        <li key={`${gap.group}-${index}`}>
-                          <code>{gap.group}</code>: {GAP_REASON_LABELS[gap.reason]} (
-                          <code>{gap.reason}</code>)
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-
-                <section className="tm-report-section">
-                  <h3>Tham chiếu bằng chứng ({detail.report.evidence.length})</h3>
-                  {detail.report.evidence.length === 0 ? (
-                    <p className="tm-text-muted tm-report-small">Không có tham chiếu bằng chứng.</p>
-                  ) : (
-                    <ul className="tm-report-evidence-list">
-                      {detail.report.evidence.map((ev) => {
-                        const navigable = canNavigateEvidence(ev);
+                  <section className="tm-report-section">
+                    <h3>Nội dung tổng hợp theo nhóm</h3>
+                    <div className="tm-report-groups">
+                      {GROUP_LABELS.map(({ key, label }) => {
+                        const prefix = label.replace(/^\d+\.\s*/, '') + ':';
+                        const stmts = groupedStatements.get(key) ?? [];
+                        const gapReason = gapByGroup.get(key);
                         return (
-                          <li key={ev.id} className="tm-report-evidence-item">
-                            <div className="tm-report-evidence-item__head">
-                              <div>
-                                <strong>{ev.id}</strong>{' '}
+                          <div key={key} className="tm-report-group-block">
+                            <h4>{label}</h4>
+                            {stmts.length > 0 ? (
+                              <ClinicalStatements
+                                title={label}
+                                prefix={prefix}
+                                statements={stmts}
+                                rows={detail.clinicalRows}
+                              />
+                            ) : gapReason ? (
+                              <p className="tm-text-muted tm-report-small">
+                                Chưa có nhận định: {GAP_REASON_LABELS[gapReason]}
+                              </p>
+                            ) : (
+                              <p className="tm-text-muted tm-report-small">Không có dữ kiện.</p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <section className="tm-report-section">
+                    <h3>7. Những vấn đề cần kiểm tra</h3>
+                    {detail.report.gaps.length === 0 && detail.report.checklist.length === 0 ? (
+                      <p className="tm-text-muted tm-report-small">
+                        Không có vấn đề cần kiểm tra thêm.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        {detail.report.gaps.length > 0 && (
+                          <ul className="tm-report-list">
+                            {detail.report.gaps.map((gap, index) => (
+                              <li key={`${gap.group}-${index}`}>
+                                <strong>{GROUP_DISPLAY_NAMES[gap.group]}:</strong>{' '}
+                                {GAP_REASON_LABELS[gap.reason]}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {detail.report.checklist.length > 0 && (
+                          <ul className="tm-report-checklist" data-testid="report-checklist">
+                            {detail.report.checklist.map((item) => (
+                              <li key={item.id} className="tm-report-checklist-item">
                                 <Badge
-                                  variant={ev.availability === 'available' ? 'success' : 'neutral'}
+                                  variant={item.reason === 'unverified' ? 'warning' : 'neutral'}
                                 >
-                                  {ev.availability === 'available' ? 'Khả dụng' : 'Không khả dụng'}
+                                  {GAP_REASON_LABELS[item.reason]}
                                 </Badge>
+                                <span>{item.text}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                </CardBody>
+              </Card>
+            )}
+          </div>
+
+          <aside className="tm-report-aside">
+            <Card>
+              <CardHeader title="Lịch sử phiên bản" />
+              <CardBody>
+                {historyItems.length === 0 ? (
+                  <p className="tm-text-muted tm-report-small">Chưa có phiên bản đã lưu.</p>
+                ) : (
+                  <div className="tm-stack">
+                    <ul className="tm-report-history-list" data-testid="report-history-list">
+                      {historyItems.map((item) => {
+                        const isSelected = detail?.report.id === item.id;
+                        return (
+                          <li key={item.id}>
+                            <button
+                              type="button"
+                              className={`tm-report-history-btn ${
+                                isSelected ? 'tm-report-history-btn--active' : ''
+                              }`}
+                              onClick={() => void handleSelectVersion(item.id)}
+                              data-testid={`report-history-item-${item.id}`}
+                            >
+                              <div className="tm-report-history-btn__top">
+                                <strong>Bản AI v{item.version}</strong>
+                                <div className="tm-report-badges">
+                                  {item.isCurrent ? (
+                                    <Badge variant="primary">Hiện hành</Badge>
+                                  ) : null}
+                                  {item.stale ? (
+                                    <Badge variant="warning">Nguồn thay đổi</Badge>
+                                  ) : null}
+                                </div>
                               </div>
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                disabled={!navigable}
-                                onClick={() => void handleEvidenceClick(ev)}
-                                data-testid={`report-nav-${ev.id}`}
-                              >
-                                {ev.kind === 'citation'
-                                  ? 'Mở trích dẫn PDF'
-                                  : 'Mở ảnh X-quang / ROI'}
-                              </Button>
-                            </div>
-                            {ev.kind === 'citation' && ev.citation ? (
-                              <p className="tm-text-muted tm-report-small">
-                                Trang {ev.citation.page}
-                                {ev.citation.sourceType === 'ocr' ? ' · Nguồn OCR' : ''} · “
-                                {ev.citation.sourceText}”
-                              </p>
-                            ) : null}
-                            {ev.kind === 'xray' && ev.xray ? (
-                              <p className="tm-text-muted tm-report-small">
-                                Nhãn {ev.xray.label} · Điểm Mock: {ev.xray.score} ·{' '}
-                                {ev.xray.rois.length > 0
-                                  ? `${ev.xray.rois.length} vùng quan tâm (ROI)`
-                                  : 'Không có ROI'}
-                              </p>
-                            ) : null}
+                              <span className="tm-text-muted tm-report-small">
+                                {new Date(item.createdAt).toLocaleString('vi-VN')}
+                              </span>
+                            </button>
                           </li>
                         );
                       })}
                     </ul>
-                  )}
-                </section>
-
-                <section className="tm-report-section">
-                  <h3>Provenance nguồn</h3>
-                  <ul className="tm-report-list">
-                    {detail.report.provenance.map((prov) => (
-                      <li key={prov.kind}>
-                        <strong>{prov.kind}</strong>: <code>{prov.state}</code>
-                        {prov.resourceId ? ` · resource ${prov.resourceId}` : ''}
-                        {prov.attemptId ? ` · attempt ${prov.attemptId}` : ''}
-                        {prov.providerId ? ` · ${prov.providerId}` : ''}
-                        {prov.providerVersion ? ` v${prov.providerVersion}` : ''}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+                    {nextBeforeVersion !== null ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void handleLoadMoreHistory()}
+                        disabled={loadingMoreHistory}
+                        data-testid="report-history-more-btn"
+                      >
+                        {loadingMoreHistory ? 'Đang tải...' : 'Tải thêm lịch sử'}
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
               </CardBody>
             </Card>
-          )}
-        </div>
-
-        <aside className="tm-report-aside">
-          <Card>
-            <CardHeader
-              title="Checklist chuẩn bị hội chẩn"
-              subtitle="Chỉ hỗ trợ chuẩn bị hội chẩn, chưa xác nhận lâm sàng"
-            />
-            <CardBody>
-              {!detail || detail.report.checklist.length === 0 ? (
-                <p className="tm-text-muted tm-report-small">Chưa có mục checklist.</p>
-              ) : (
-                <ul className="tm-report-checklist" data-testid="report-checklist">
-                  {detail.report.checklist.map((item) => (
-                    <li key={item.id} className="tm-report-checklist-item">
-                      <Badge variant={item.reason === 'unverified' ? 'warning' : 'neutral'}>
-                        {item.reason}
-                      </Badge>
-                      <span>{item.text}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardBody>
-          </Card>
-
-          <Card>
-            <CardHeader title="Lịch sử phiên bản" />
-            <CardBody>
-              {historyItems.length === 0 ? (
-                <p className="tm-text-muted tm-report-small">Chưa có phiên bản đã lưu.</p>
-              ) : (
-                <div className="tm-stack">
-                  <ul className="tm-report-history-list" data-testid="report-history-list">
-                    {historyItems.map((item) => {
-                      const isSelected = detail?.report.id === item.id;
-                      return (
-                        <li key={item.id}>
-                          <button
-                            type="button"
-                            className={`tm-report-history-btn ${
-                              isSelected ? 'tm-report-history-btn--active' : ''
-                            }`}
-                            onClick={() => void handleSelectVersion(item.id)}
-                            data-testid={`report-history-item-${item.id}`}
+            {detail && detail.report.evidence.length > 0 && (
+              <details key={detail.report.id} className="tm-report-sources">
+                <summary style={{ cursor: 'pointer' }}>Đối chiếu nguồn của phiên bản này</summary>
+                <ul className="tm-report-evidence-list">
+                  {detail.report.evidence.map((ev) => {
+                    const navigable = canNavigateEvidence(ev);
+                    return (
+                      <li key={ev.id} className="tm-report-evidence-item">
+                        <div className="tm-report-evidence-item__head">
+                          <div>
+                            <Badge
+                              variant={ev.availability === 'available' ? 'success' : 'neutral'}
+                            >
+                              {ev.availability === 'available' ? 'Khả dụng' : 'Không khả dụng'}
+                            </Badge>
+                          </div>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={!navigable}
+                            onClick={() => void handleEvidenceClick(ev)}
+                            data-testid={`report-nav-${ev.id}`}
                           >
-                            <div className="tm-report-history-btn__top">
-                              <strong>v{item.version}</strong>
-                              <div className="tm-report-badges">
-                                {item.isCurrent ? <Badge variant="primary">Hiện hành</Badge> : null}
-                                {item.stale ? <Badge variant="warning">Stale</Badge> : null}
-                              </div>
+                            {ev.kind === 'citation' ? 'Mở trích dẫn PDF' : 'Mở ảnh X-quang / ROI'}
+                          </Button>
+                        </div>
+                        {ev.kind === 'citation' && ev.citation ? (
+                          <p className="tm-text-muted tm-report-small">
+                            Trang {ev.citation.page}
+                            {ev.citation.sourceType === 'ocr' ? ' · Nguồn OCR' : ''} · “
+                            {ev.citation.sourceText}”
+                          </p>
+                        ) : null}
+                        {ev.kind === 'xray' && ev.xray ? (
+                          <p className="tm-text-muted tm-report-small">
+                            Nhãn {ev.xray.label} · Điểm Mock: {ev.xray.score} ·{' '}
+                            {ev.xray.rois.length > 0
+                              ? `${ev.xray.rois.length} vùng quan tâm (ROI)`
+                              : 'Không có ROI'}
+                          </p>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            )}
+          </aside>
+        </div>
+      )}
+
+      <Drawer
+        open={historyDrawerOpen}
+        title="Lịch sử phiên bản báo cáo"
+        subtitle="Chọn bản bác sĩ đã xác nhận hoặc bản AI sơ bộ để xem lại."
+        onClose={() => setHistoryDrawerOpen(false)}
+      >
+        <div className="tm-stack">
+          <div>
+            <h4 style={{ marginBottom: '0.5rem' }}>Bản bác sĩ đã xác nhận</h4>
+            {confirmedHistory.length === 0 ? (
+              <p className="tm-text-muted tm-report-small">Chưa có phiên bản xác nhận nào.</p>
+            ) : (
+              <div className="tm-stack">
+                <ul className="tm-report-history-list">
+                  {confirmedHistory.map((item) => {
+                    const active =
+                      viewMode === 'confirmed' && confirmedDetail?.summary.id === item.id;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className={`tm-report-history-btn ${
+                            active ? 'tm-report-history-btn--active' : ''
+                          }`}
+                          onClick={() => void handleSelectConfirmed(item.id)}
+                        >
+                          <div className="tm-report-history-btn__top">
+                            <strong>Bản xác nhận v{item.version}</strong>
+                            <div className="tm-report-badges">
+                              {item.isCurrent ? <Badge variant="success">Hiện hành</Badge> : null}
+                              {item.source.stale ? (
+                                <Badge variant="warning">Nguồn thay đổi</Badge>
+                              ) : null}
                             </div>
-                            <span className="tm-text-muted tm-report-small">
-                              {new Date(item.createdAt).toLocaleString('vi-VN')}
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {nextBeforeVersion !== null ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void handleLoadMoreHistory()}
-                      disabled={loadingMoreHistory}
-                      data-testid="report-history-more-btn"
-                    >
-                      {loadingMoreHistory ? 'Đang tải...' : 'Tải thêm lịch sử'}
-                    </Button>
-                  ) : null}
-                </div>
-              )}
-            </CardBody>
-          </Card>
-        </aside>
-      </div>
+                          </div>
+                          <span className="tm-text-muted tm-report-small">
+                            {new Date(item.confirmedAt).toLocaleString('vi-VN')}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {confirmedNextBeforeVersion !== null ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleLoadMoreConfirmed()}
+                    disabled={loadingMoreConfirmed}
+                  >
+                    {loadingMoreConfirmed ? 'Đang tải...' : 'Tải thêm bản xác nhận'}
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <h4 style={{ marginBottom: '0.5rem' }}>Bản AI sơ bộ</h4>
+            {historyItems.length === 0 ? (
+              <p className="tm-text-muted tm-report-small">Chưa có bản AI sơ bộ nào.</p>
+            ) : (
+              <div className="tm-stack">
+                <ul className="tm-report-history-list">
+                  {historyItems.map((item) => {
+                    const active = viewMode === 'ai' && detail?.report.id === item.id;
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className={`tm-report-history-btn ${
+                            active ? 'tm-report-history-btn--active' : ''
+                          }`}
+                          onClick={() => void handleSelectVersion(item.id)}
+                        >
+                          <div className="tm-report-history-btn__top">
+                            <strong>Bản AI v{item.version}</strong>
+                            <div className="tm-report-badges">
+                              {item.isCurrent ? <Badge variant="primary">Hiện hành</Badge> : null}
+                              {item.stale ? <Badge variant="warning">Nguồn thay đổi</Badge> : null}
+                            </div>
+                          </div>
+                          <span className="tm-text-muted tm-report-small">
+                            {new Date(item.createdAt).toLocaleString('vi-VN')}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {nextBeforeVersion !== null ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleLoadMoreHistory()}
+                    disabled={loadingMoreHistory}
+                  >
+                    {loadingMoreHistory ? 'Đang tải...' : 'Tải thêm bản AI'}
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </div>
+        </div>
+      </Drawer>
     </div>
   );
 }

@@ -27,6 +27,11 @@ import {
   type DocumentMetadata,
 } from './apiClient';
 
+export interface ViewerCitation extends Citation {
+  selectedItem?: string;
+  relatedRegions?: Citation[];
+}
+
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 interface PdfViewerProps {
@@ -34,7 +39,7 @@ interface PdfViewerProps {
   document: DocumentMetadata;
   currentPage: number;
   onPageChange: (page: number) => void;
-  activeCitation: Citation | null;
+  activeCitation: ViewerCitation | null;
   onCaseLostAccess?: () => void;
 }
 
@@ -258,7 +263,7 @@ export function PdfViewer({
       !isValidSourceRect(activeCitationForDoc.rect)),
   );
 
-  const highlightBox = useMemo(() => {
+  const highlights = useMemo(() => {
     if (
       !activeCitationForDoc ||
       activeCitationForDoc.page !== currentPage ||
@@ -266,24 +271,34 @@ export function PdfViewer({
       renderError ||
       !isValidSourceRect(activeCitationForDoc.rect)
     ) {
-      return null;
+      return [];
     }
-    const { left, top, right, bottom } = activeCitationForDoc.rect;
-    return {
-      left: left * viewportSize.width,
-      top: top * viewportSize.height,
-      width: (right - left) * viewportSize.width,
-      height: (bottom - top) * viewportSize.height,
-      sourceType: getCitationSourceType(activeCitationForDoc),
-    };
+    return [activeCitationForDoc, ...(activeCitationForDoc.relatedRegions ?? [])]
+      .filter(
+        (c) =>
+          c.document_id === activeCitationForDoc.document_id &&
+          c.page === currentPage &&
+          isValidSourceRect(c.rect),
+      )
+      .map((c) => {
+        const { left, top, right, bottom } = c.rect;
+        return {
+          left: left * viewportSize.width,
+          top: top * viewportSize.height,
+          width: (right - left) * viewportSize.width,
+          height: (bottom - top) * viewportSize.height,
+          sourceType: getCitationSourceType(c),
+        };
+      });
   }, [activeCitationForDoc, currentPage, renderError, viewportSize]);
 
-  // Scroll highlighted region into view after target page finishes rendering.
   useEffect(() => {
-    if (highlightBox && !rendering && highlightRef.current) {
-      highlightRef.current.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    }
-  }, [highlightBox, rendering]);
+    if (rendering || !highlights.length) return;
+    const frame = requestAnimationFrame(() => {
+      highlightRef.current?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [highlights, rendering]);
 
   const handleZoom = useCallback((delta: number) => {
     setScale((prev) => {
@@ -388,7 +403,7 @@ export function PdfViewer({
         ) : renderError ? (
           <ErrorState message={renderError} onRetry={() => setRenderNonce((n) => n + 1)} />
         ) : (
-          <div ref={stageRef} className="tm-pdf-stage">
+          <div ref={stageRef} className="tm-pdf-stage" aria-busy={rendering}>
             <div
               className="tm-pdf-page-frame"
               style={
@@ -402,13 +417,14 @@ export function PdfViewer({
                 className="tm-pdf-canvas"
                 aria-label={`Trang ${currentPage} PDF`}
               />
-              {highlightBox && (
+              {highlights.map((highlightBox, index) => (
                 <div
-                  ref={highlightRef}
+                  key={index}
+                  ref={index === 0 ? highlightRef : undefined}
                   className={`tm-citation-highlight ${
                     highlightBox.sourceType === 'ocr' ? 'tm-citation-highlight--ocr' : ''
                   }`}
-                  data-testid="pdf-citation-highlight"
+                  data-testid={index === 0 ? 'pdf-citation-highlight' : 'pdf-citation-related'}
                   data-source-type={highlightBox.sourceType}
                   aria-label={
                     highlightBox.sourceType === 'ocr'
@@ -427,7 +443,7 @@ export function PdfViewer({
                     height: `${highlightBox.height}px`,
                   }}
                 />
-              )}
+              ))}
             </div>
           </div>
         )}

@@ -353,6 +353,7 @@
                 "schema": {
                   "oneOf": [
                     {"$ref": "#/components/schemas/ExtractionSuccess"},
+                    {"$ref": "#/components/schemas/ExtractionPartial"},
                     {"$ref": "#/components/schemas/ExtractionNoFixture"}
                   ]
                 }
@@ -736,6 +737,7 @@
         "oneOf": [
           {"$ref": "#/components/schemas/ExtractionNotStarted"},
           {"$ref": "#/components/schemas/ExtractionSuccess"},
+          {"$ref": "#/components/schemas/ExtractionPartial"},
           {"$ref": "#/components/schemas/ExtractionNoFixture"},
           {"$ref": "#/components/schemas/ExtractionFailed"}
         ]
@@ -813,6 +815,8 @@
                   }
                 }
               },
+              "page_issues": {"type":"array","items":{"$ref":"#/components/schemas/PageIssue"}},
+              "missing_pages": {"type":"boolean"},
               "group_status": {
                 "type": "object",
                 "additionalProperties": false,
@@ -829,6 +833,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   },
@@ -837,6 +842,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   },
@@ -845,6 +851,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   },
@@ -853,6 +860,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   },
@@ -861,6 +869,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   }
@@ -963,6 +972,7 @@
           "groups": {"symptoms": [],"medical_history": [],"medications": [],"allergies": [],"test_times": []}
         }
       },
+      "ExtractionPartial": {"type":"object","additionalProperties":false,"required":["document_id","source","status","error","last_attempt"],"properties":{"document_id":{"type":"string","format":"uuid"},"source":{"type":"string","enum":["gemini"]},"status":{"type":"string","enum":["partial"]},"error":{"type":"object","additionalProperties":false,"required":["code","retryable"],"properties":{"code":{"type":"string","enum":["EXTRACTION_UNAVAILABLE","INVALID_EXTRACTION","STORAGE_UNAVAILABLE","EXTRACTION_TIMEOUT","EXTRACTION_CONFIG","EXTRACTION_QUOTA","UNSUPPORTED_DOCUMENT","UNVERIFIED_SOURCE"]},"retryable":{"type":"boolean","description":"false cho l\u1ed7i c\u1ea5u h\u00ecnh/quota/t\u00e0i li\u1ec7u kh\u00f4ng h\u1ed7 tr\u1ee3/validation kh\u00f4ng t\u1ef1 kh\u1eafc ph\u1ee5c; true cho l\u1ed7i provider, timeout ho\u1eb7c storage t\u1ea1m th\u1eddi."}}},"configured_source":{"type":"string","enum":["mock","gemini"]},"configuration_changed":{"type":"boolean"},"stale":{"type":"boolean"},"provenance":{"$ref":"#/components/schemas/ExtractionProvenance"},"last_attempt":{"$ref":"#/components/schemas/ExtractionAttempt"}},"description":"Verified subset in last_attempt.partial. The error explains incomplete coverage."},
       "ExtractionFailed": {
         "type": "object",
         "additionalProperties": false,
@@ -1002,6 +1012,8 @@
           "last_attempt": {"$ref": "#/components/schemas/ExtractionAttempt"}
         }
       },
+      "ItemMetadata": {"additionalProperties":false,"properties":{"assertion":{"enum":["present","negated","uncertain","conflicting"],"type":"string"},"subject":{"type":"string"},"time":{"type":"string"},"warning_codes":{"items":{"enum":["CHECK_ORDER_SOURCE","CHECK_TIME_LINK","CHECK_DOSE_LINK","CHECK_ROW","CHECK_CONFLICT","ATTRIBUTE_UNSUPPORTED"],"type":"string"},"type":"array"},"status":{"enum":["home_current","ordered","administered","stopped","planned","unknown"],"type":"string"},"formulation":{"type":"string"},"dose":{"type":"string"},"frequency":{"type":"string"},"route":{"type":"string"},"event":{"enum":["order","collection","result","unknown"],"type":"string"},"test_name":{"type":"string"},"reaction":{"type":"string"}},"required":["assertion","warning_codes"],"type":"object"},
+      "PageIssue": {"additionalProperties":false,"properties":{"page":{"minimum":1,"type":"integer"},"quality":{"enum":["degraded","unreadable"],"type":"string"},"reason":{"enum":["RESOURCE_OR_VIEWPORT","PAGE_DECODE","OCR_DISABLED","OCR_BUDGET","OCR_FAILED","TEXT_BUDGET","MIXED","LAYOUT"],"type":"string"}},"required":["page","quality","reason"],"type":"object"},
       "ExtractedItem": {
         "type": "object",
         "additionalProperties": false,
@@ -1009,6 +1021,7 @@
         "properties": {
           "value": {"type": "string","description": "Giá trị trung thực với hồ sơ.","minLength": 1},
           "citation": {"$ref": "#/components/schemas/Citation"},
+          "metadata": {"$ref":"#/components/schemas/ItemMetadata"},
           "additional_citations": {"type":"array","items":{"$ref":"#/components/schemas/Citation"}}
         }
       },

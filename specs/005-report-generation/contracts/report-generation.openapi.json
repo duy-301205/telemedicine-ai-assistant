@@ -694,6 +694,7 @@
           "in_progress",
           "no_fixture",
           "failed",
+          "partial",
           "valid"
         ]
       },
@@ -1285,6 +1286,15 @@
           }
         }
       },
+      "ClinicalRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["statementIds", "cells"],
+        "properties": {
+          "statementIds": {"type":"array","items":{"type":"string"}},
+          "cells": {"type":"object","additionalProperties":{"type":"string"}}
+        }
+      },
       "ReportDetail": {
         "type": "object",
         "additionalProperties": false,
@@ -1295,6 +1305,7 @@
           "generatorChanged"
         ],
         "properties": {
+          "clinicalRows": {"type":"array","items":{"$ref":"#/components/schemas/ClinicalRow"}},
           "report": {
             "$ref": "#/components/schemas/ReportDocument"
           },

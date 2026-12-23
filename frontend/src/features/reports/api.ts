@@ -7,7 +7,7 @@ import {
 } from '../authentication/apiClient';
 
 export type SourceState =
-  'missing' | 'not_processed' | 'in_progress' | 'no_fixture' | 'failed' | 'valid';
+  'missing' | 'not_processed' | 'in_progress' | 'no_fixture' | 'failed' | 'valid' | 'partial';
 
 export type MedicalGroup =
   'symptoms' | 'medical_history' | 'medications' | 'allergies' | 'lab_test_times';
@@ -151,7 +151,13 @@ export interface ReportDocument {
   evidence: Evidence[];
 }
 
+export interface ClinicalRow {
+  statementIds: string[];
+  cells: Record<string, string>;
+}
+
 export interface ReportDetail {
+  clinicalRows?: ClinicalRow[];
   report: ReportDocument;
   isCurrent: boolean;
   stale: boolean;

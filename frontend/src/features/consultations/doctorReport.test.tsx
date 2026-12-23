@@ -92,75 +92,92 @@ describe('DoctorReportEditor & ConfirmedReportViewer (T014)', () => {
     });
   });
 
-  it('edits AI statement, saves draft, confirms report, and displays immutable snapshot', async () => {
-    vi.spyOn(api, 'getDoctorReportWorkspace').mockResolvedValue({
-      selectedSource: {
+  it.each([false, true])(
+    'edits, saves and confirms an immutable report (partial %s)',
+    async (partial) => {
+      const selected = makeAiReport();
+      if (partial)
+        selected.report.checklist.push({
+          id: 'chk-mt1-partial',
+          reason: 'unverified',
+          text: 'Cần đối chiếu triệu chứng.',
+        });
+      vi.spyOn(api, 'getDoctorReportWorkspace').mockResolvedValue({
+        selectedSource: {
+          aiReportId: AI_ID,
+          stale: false,
+          isCurrent: true,
+          generatorChanged: false,
+          canConfirm: true,
+        },
+        currentConfirmed: null,
+        ownDraft: null,
+        canEdit: true,
+      });
+      vi.spyOn(api, 'listConfirmedDoctorReports').mockResolvedValue({
+        items: [],
+        nextBeforeVersion: null,
+      });
+      const saveMock = vi.spyOn(api, 'saveDoctorReportDraft').mockResolvedValue({
+        id: 'draft-1',
         aiReportId: AI_ID,
-        stale: false,
-        isCurrent: true,
-        generatorChanged: false,
-        canConfirm: true,
-      },
-      currentConfirmed: null,
-      ownDraft: null,
-      canEdit: true,
-    });
-    vi.spyOn(api, 'listConfirmedDoctorReports').mockResolvedValue({
-      items: [],
-      nextBeforeVersion: null,
-    });
-    const saveMock = vi.spyOn(api, 'saveDoctorReportDraft').mockResolvedValue({
-      id: 'draft-1',
-      aiReportId: AI_ID,
-      ownerId: 'doc-1',
-      revision: 1,
-      content: {
-        edits: [{ statementId: 'stmt-1', replacement: 'Nhận định bác sĩ đã xác nhận.' }],
-        notes: 'Theo dõi thêm.',
-      },
-      savedAt: '2026-12-08T00:05:00Z',
-    });
-    const confirmedDetail = makeConfirmedDetail(1, true);
-    const confirmMock = vi.spyOn(api, 'confirmDoctorReport').mockResolvedValue(confirmedDetail);
-    vi.spyOn(api, 'getConfirmedDoctorReport').mockResolvedValue(confirmedDetail);
+        ownerId: 'doc-1',
+        revision: 1,
+        content: {
+          edits: [{ statementId: 'stmt-1', replacement: 'Nhận định bác sĩ đã xác nhận.' }],
+          notes: 'Theo dõi thêm.',
+        },
+        savedAt: '2026-12-08T00:05:00Z',
+      });
+      const confirmedDetail = makeConfirmedDetail(1, true);
+      const confirmMock = vi.spyOn(api, 'confirmDoctorReport').mockResolvedValue(confirmedDetail);
+      vi.spyOn(api, 'getConfirmedDoctorReport').mockResolvedValue(confirmedDetail);
 
-    const onConfirmedChange = vi.fn();
-    render(
-      <DoctorReportEditor
-        caseId={CASE_ID}
-        selectedAiReport={makeAiReport()}
-        onConfirmedChange={onConfirmedChange}
-      />,
-    );
+      const onConfirmedChange = vi.fn();
+      render(
+        <DoctorReportEditor
+          caseId={CASE_ID}
+          selectedAiReport={selected}
+          onConfirmedChange={onConfirmedChange}
+        />,
+      );
 
-    await waitFor(() => {
-      expect(screen.getByText(/Bản AI gốc \(bất biến\)/i)).toBeInTheDocument();
-    });
+      await waitFor(() => {
+        expect(screen.getByText(/Bản AI gốc \(bất biến\)/i)).toBeInTheDocument();
+      });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Bác sĩ chỉnh sửa' }));
-    fireEvent.change(screen.getByLabelText(/Nội dung bác sĩ biên soạn/i), {
-      target: { value: 'Nhận định bác sĩ đã xác nhận.' },
-    });
-    fireEvent.change(screen.getByLabelText(/Ghi chú bổ sung của bác sĩ/i), {
-      target: { value: 'Theo dõi thêm.' },
-    });
+      fireEvent.click(screen.getByRole('button', { name: 'Bác sĩ chỉnh sửa' }));
+      expect(screen.queryByText(/Evidence:|ev-1|stmt-1/)).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(/Nội dung bác sĩ biên soạn/i), {
+        target: { value: 'Nhận định bác sĩ đã xác nhận.' },
+      });
+      fireEvent.change(screen.getByLabelText(/Ghi chú bổ sung của bác sĩ/i), {
+        target: { value: 'Theo dõi thêm.' },
+      });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp bác sĩ' }));
-    await waitFor(() => {
-      expect(saveMock).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/Đã lưu nháp bác sĩ \(revision 1\)/i)).toBeInTheDocument();
-    });
+      fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp bác sĩ' }));
+      await waitFor(() => {
+        expect(saveMock).toHaveBeenCalledTimes(1);
+        expect(screen.getByText(/Đã lưu nháp bác sĩ \(revision 1\)/i)).toBeInTheDocument();
+      });
 
-    fireEvent.click(screen.getByRole('button', { name: /Xác nhận báo cáo/i }));
-    await waitFor(() => {
-      expect(confirmMock).toHaveBeenCalledTimes(1);
-      expect(screen.getByText('Bản bác sĩ xác nhận v1')).toBeInTheDocument();
-      expect(
-        screen.getByText(/Không gắn citation AI cho nội dung bác sĩ chỉnh sửa/i),
-      ).toBeInTheDocument();
-    });
-    expect(onConfirmedChange).toHaveBeenCalledWith(confirmedDetail.summary);
-  });
+      if (partial) {
+        expect(screen.getByRole('button', { name: /Xác nhận báo cáo/i })).toBeDisabled();
+        fireEvent.click(screen.getByRole('checkbox', { name: /Tôi đã đối chiếu/ }));
+      }
+      fireEvent.click(screen.getByRole('button', { name: /Xác nhận báo cáo/i }));
+      await waitFor(() => {
+        expect(confirmMock).toHaveBeenCalledTimes(1);
+        if (partial) expect(confirmMock.mock.calls[0][3].partialReviewed).toBe(true);
+        expect(screen.getByText('Bản bác sĩ xác nhận v1')).toBeInTheDocument();
+        expect(
+          screen.queryByText(/Không gắn citation AI cho nội dung bác sĩ chỉnh sửa/i),
+        ).not.toBeInTheDocument();
+        expect(screen.getAllByText('Bác sĩ chỉnh sửa').length).toBeGreaterThan(0);
+      });
+      expect(onConfirmedChange).toHaveBeenCalledWith(confirmedDetail.summary);
+    },
+  );
 
   it('preserves unsaved edits on 409 DOCTOR_DRAFT_CHANGED and disables confirm when stale', async () => {
     vi.spyOn(api, 'getDoctorReportWorkspace').mockResolvedValue({

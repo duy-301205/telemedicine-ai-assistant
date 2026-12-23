@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../authentication/AuthContext';
@@ -149,14 +149,8 @@ describe('Role-based Dashboard & System Health', () => {
     expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText('1')).toBeInTheDocument();
     expect(await screen.findByText(/Chưa có ca bệnh nào/)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo ca bệnh' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Tạo ca bệnh mới' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Tạo ca bệnh' }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Case Detail Route')).toBeInTheDocument();
-    });
+    expect(screen.queryByRole('button', { name: 'Xem tất cả ca bệnh' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tạo ca bệnh' })).not.toBeInTheDocument();
   });
 
   it('renders STAFF dashboard with intake summary, case status badges, and SystemHealthPage for ADMIN', async () => {

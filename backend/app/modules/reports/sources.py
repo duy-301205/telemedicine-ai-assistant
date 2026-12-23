@@ -49,6 +49,7 @@ _SOURCE_ROWS = select(
     _EXTRACTION.c.pipeline_key.label("extraction_pipeline_key"),
     _EXTRACTION.c.updated_at.label("extraction_updated"),
     _EXTRACTION.c.groups,
+    _EXTRACTION.c.last_attempt,
     _IMAGE.c.id.label("image_id"),
     _IMAGE.c.stored_sha256.label("image_digest"),
     _ANALYSIS.c.status.label("analysis_status"),
@@ -76,8 +77,41 @@ def _medical(row: RowMapping) -> MedicalSourceSnapshot:
     ident = row["document_id"]
     state = _source_state(ident, row["extraction_status"])
     facts = []
-    if state == "valid":
-        groups = row["groups"]
+    groups = row["groups"]
+    incomplete = []
+    pages = []
+    missing = False
+    attempt = row.get("last_attempt") or {}
+    if (
+        state == "failed"
+        and row["extraction_provider"] == "gemini"
+        and attempt.get("partial")
+    ):
+        from app.modules.extraction.router import ExtractionAttempt
+
+        partial = ExtractionAttempt.model_validate(attempt).partial
+        if partial and attempt["pipeline_key"] == row["extraction_pipeline_key"]:
+            groups = partial.groups.model_dump(mode="json", exclude_none=True)
+            incomplete = [
+                target
+                for key, target in _GROUPS
+                if getattr(partial.group_status, key) in ("partial", "unverified")
+            ]
+            pages = [issue.page for issue in partial.page_issues]
+            if any(page > row["page_count"] for page in pages):
+                raise ValueError("Invalid partial page")
+            missing = partial.missing_pages
+            for key in groups:
+                groups[key] = [
+                    item
+                    for item in groups[key]
+                    if not (item.get("metadata") or {}).get("warning_codes")
+                ]
+            if any(groups.values()):
+                state = "partial"
+            else:
+                incomplete, pages, missing = [], [], False
+    if state in ("valid", "partial"):
         if set(groups) != {source for source, _ in _GROUPS}:
             raise ValueError("Invalid persisted extraction groups.")
         for source, target in _GROUPS:
@@ -101,6 +135,7 @@ def _medical(row: RowMapping) -> MedicalSourceSnapshot:
                     citations.append(citation)
                 facts.append(
                     MedicalFact(
+                        metadata=item.get("metadata"),
                         group=target,
                         value=item["value"],
                         citation=citations[0],
@@ -123,6 +158,9 @@ def _medical(row: RowMapping) -> MedicalSourceSnapshot:
         ),
         documentDigest=row["document_digest"],
         facts=facts,
+        incompleteGroups=incomplete,
+        affectedPages=pages,
+        missingPages=missing,
     )
 
 
@@ -244,7 +282,7 @@ def source_readiness(snapshot: SourceSnapshot, generator: Generator) -> SourceRe
     return SourceReadiness(
         medicalRecord=medical,
         xray=xray,
-        canGenerate="valid" in (medical, xray),
+        canGenerate=medical in ("valid", "partial") or xray == "valid",
         sourceToken=_digest(
             {
                 "sourceFingerprint": source_fingerprint(snapshot),

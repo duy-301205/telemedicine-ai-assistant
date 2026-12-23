@@ -163,6 +163,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
   await saveScreenshot(page, '04-report-full-v2.png');
 
   // 6. Evidence navigation: PDF citation + X-ray ROI
+  await page.getByText('Đối chiếu nguồn của phiên bản này').click();
   const pdfNavBtn = page.locator('[data-testid^="report-nav-ev-med-"]').first();
   await expect(pdfNavBtn).toBeEnabled();
   await pdfNavBtn.click();
@@ -171,6 +172,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
   await saveScreenshot(page, '05-evidence-pdf-citation.png');
 
   await page.getByRole('tab', { name: 'Báo cáo hội chẩn' }).click();
+  await page.getByText('Đối chiếu nguồn của phiên bản này').click();
   const xrayNavBtn = page.locator('[data-testid^="report-nav-ev-xray-"]').first();
   await expect(xrayNavBtn).toBeEnabled();
   await xrayNavBtn.click();

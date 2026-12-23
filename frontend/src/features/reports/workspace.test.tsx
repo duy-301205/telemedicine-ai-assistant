@@ -116,7 +116,7 @@ function makeDetail(
         {
           id: 'stmt-med-1',
           group: 'symptoms',
-          text: `Triệu chứng v${version}: Ho khan 5 ngày`,
+          text: `Triệu chứng: Triệu chứng v${version}: Ho khan 5 ngày`,
           evidenceIds: ['ev-med-1'],
         },
         {
@@ -253,7 +253,16 @@ describe('ReportWorkspace', () => {
     expect(postCount).toBe(0);
 
     fireEvent.click(screen.getByTestId('report-generate-btn'));
-    await screen.findByText(/Triệu chứng v1: Ho khan 5 ngày/);
+    await screen.findByText('Triệu chứng v1: Ho khan 5 ngày');
+    expect(screen.getByText('1. Triệu chứng')).toBeInTheDocument();
+    const summary = screen.getByTestId('report-document-card');
+    expect(summary).not.toHaveTextContent(
+      /ev-med-|ev-xray-|Tham chiếu bằng chứng|Provenance nguồn/,
+    );
+    const sources = screen.getByText('Đối chiếu nguồn của phiên bản này');
+    expect(sources.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(sources);
+    expect(screen.getByTestId('report-nav-ev-med-1')).toBeVisible();
     expect(postCount).toBe(1);
 
     fireEvent.click(screen.getByTestId('report-export-pdf-btn'));
@@ -954,4 +963,183 @@ describe('ReportWorkspace', () => {
     unmount();
     unmountGate.resolve(jsonResponse({ code: 'NOT_FOUND', message: 'unmounted' }, 404));
   });
+
+  it('supports merged report flow: AI preliminary -> edit with unsaved warning -> confirm -> toggle views -> reload defaults to confirmed', async () => {
+    let savedDraftRevision = 0;
+    let confirmedOnce = false;
+    const confirmedDetailPayload = {
+      summary: {
+        id: 'conf-1',
+        version: 1,
+        aiReportId: 'rep-merge-1',
+        confirmedBy: DOCTOR_USER.id,
+        confirmedAt: '2026-12-23T11:30:00Z',
+        isCurrent: true,
+        source: {
+          aiReportId: 'rep-merge-1',
+          stale: false,
+          isCurrent: true,
+          generatorChanged: false,
+          canConfirm: true,
+        },
+      },
+      draftId: 'draft-1',
+      draftRevision: 1,
+      content: {
+        edits: [{ statementId: 'stmt-1', replacement: 'Ho khan 5 ngày, đã đối chiếu hồ sơ gốc.' }],
+        notes: 'Đã kiểm tra lâm sàng.',
+      },
+      statements: [
+        {
+          statementId: 'stmt-1',
+          text: 'Ho khan 5 ngày, đã đối chiếu hồ sơ gốc.',
+          origin: 'DOCTOR_AUTHORED',
+          evidenceIds: [],
+        },
+      ],
+      schemaVersion: 1,
+    };
+
+    const fetchFn = setupAuthFetch(DOCTOR_USER, async (url, init) => {
+      if (url === '/api/medical-record/cases/case-merge/reports') {
+        return jsonResponse({
+          readiness: {
+            medicalRecord: 'valid',
+            xray: 'valid',
+            canGenerate: true,
+            sourceToken: 'e'.repeat(64),
+            generator: { id: 'mock', version: '1' },
+          },
+          current: makeSummary('rep-merge-1', 1, true),
+        });
+      }
+      if (url.startsWith('/api/medical-record/cases/case-merge/reports/history')) {
+        return jsonResponse({
+          items: [makeSummary('rep-merge-1', 1, true)],
+          nextBeforeVersion: null,
+        });
+      }
+      if (url === '/api/medical-record/cases/case-merge/reports/rep-merge-1') {
+        return jsonResponse(makeDetail('case-merge', 'rep-merge-1', 1, { isCurrent: true }));
+      }
+      if (
+        url.startsWith('/api/medical-record/cases/case-merge/doctor-reports?') ||
+        url === '/api/medical-record/cases/case-merge/doctor-reports'
+      ) {
+        return jsonResponse({
+          selectedSource: {
+            aiReportId: 'rep-merge-1',
+            stale: false,
+            isCurrent: true,
+            generatorChanged: false,
+            canConfirm: true,
+          },
+          currentConfirmed: confirmedOnce ? confirmedDetailPayload.summary : null,
+          ownDraft:
+            savedDraftRevision > 0
+              ? {
+                  id: 'draft-1',
+                  aiReportId: 'rep-merge-1',
+                  ownerId: DOCTOR_USER.id,
+                  revision: savedDraftRevision,
+                  content: confirmedDetailPayload.content,
+                  savedAt: '2026-12-23T11:25:00Z',
+                }
+              : null,
+          canEdit: true,
+        });
+      }
+      if (url.startsWith('/api/medical-record/cases/case-merge/doctor-reports/confirmed?')) {
+        return jsonResponse({
+          items: confirmedOnce ? [confirmedDetailPayload.summary] : [],
+          nextBeforeVersion: null,
+        });
+      }
+      if (url === '/api/medical-record/cases/case-merge/doctor-reports/confirmed/conf-1') {
+        return jsonResponse(confirmedDetailPayload);
+      }
+      if (
+        url === '/api/medical-record/cases/case-merge/doctor-reports/ai/rep-merge-1/draft' &&
+        init?.method === 'PUT'
+      ) {
+        savedDraftRevision = 1;
+        return jsonResponse({
+          id: 'draft-1',
+          aiReportId: 'rep-merge-1',
+          ownerId: DOCTOR_USER.id,
+          revision: 1,
+          content: confirmedDetailPayload.content,
+          savedAt: '2026-12-23T11:25:00Z',
+        });
+      }
+      if (
+        url ===
+          '/api/medical-record/cases/case-merge/doctor-reports/ai/rep-merge-1/draft/confirm' &&
+        init?.method === 'POST'
+      ) {
+        confirmedOnce = true;
+        return jsonResponse(confirmedDetailPayload, 201);
+      }
+      return jsonResponse({ code: 'NOT_FOUND', message: 'not found' }, 404);
+    });
+
+    const firstRender = render(
+      <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+        <ReportWorkspace caseId="case-merge" />
+      </AuthProvider>,
+    );
+
+    // 1. Default view when unconfirmed: AI preliminary report
+    expect(await screen.findByText('Bản AI sơ bộ')).toBeInTheDocument();
+    expect(screen.getByTestId('report-edit-btn')).toBeInTheDocument();
+
+    // 2. Click "Chỉnh sửa báo cáo" -> inline edit mode
+    fireEvent.click(screen.getByTestId('report-edit-btn'));
+    await screen.findByText('Duyệt & chỉnh sửa báo cáo của bác sĩ');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Lưu nháp' })).toBeEnabled();
+    });
+
+    // Make unsaved change and click Cancel -> shows unsaved warning dialog
+    const notesInput = screen.getByLabelText('Ghi chú bổ sung của bác sĩ');
+    fireEvent.change(notesInput, { target: { value: 'Đã kiểm tra lâm sàng.' } });
+    fireEvent.click(screen.getByTestId('doctor-edit-cancel-btn'));
+    expect(
+      await screen.findByRole('dialog', { name: 'Hủy chỉnh sửa báo cáo?' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục chỉnh sửa' }));
+
+    // 3. Save draft and confirm -> automatically switches to confirmed view
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await screen.findByText(/Đã lưu nháp bác sĩ/i);
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận báo cáo/i }));
+
+    expect(await screen.findByTestId('confirmed-report-card')).toBeInTheDocument();
+    expect(screen.getByText('Đã xác nhận ✓')).toBeInTheDocument();
+
+    // 4. Switch between Confirmed and AI Original via Version History drawer
+    fireEvent.click(screen.getByTestId('report-open-history-btn'));
+    const historyDialog = await screen.findByRole('dialog', { name: 'Lịch sử phiên bản báo cáo' });
+    fireEvent.click(
+      historyDialog.querySelector('button:has(strong)')
+        ? screen.getAllByRole('button', { name: /Bản AI v1/i })[0]
+        : screen.getByRole('button', { name: /Bản AI v1/i }),
+    );
+    expect(await screen.findByTestId('report-document-card')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('report-open-history-btn'));
+    await screen.findByRole('dialog', { name: 'Lịch sử phiên bản báo cáo' });
+    fireEvent.click(screen.getByRole('button', { name: /Bản xác nhận v1/i }));
+    expect(await screen.findByTestId('confirmed-report-card')).toBeInTheDocument();
+
+    // 5. Re-mount (reopen case) -> defaults to Confirmed report
+    firstRender.unmount();
+    render(
+      <AuthProvider fetchFn={fetchFn as unknown as typeof fetch}>
+        <ReportWorkspace caseId="case-merge" />
+      </AuthProvider>,
+    );
+    expect(await screen.findByTestId('confirmed-report-card')).toBeInTheDocument();
+    expect(screen.getByText('Đã xác nhận ✓')).toBeInTheDocument();
+  }, 15000);
 });

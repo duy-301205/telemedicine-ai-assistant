@@ -1,14 +1,14 @@
 """JSON and PDF export renderer built on the shared ExportProjection DTO."""
 
 import json
-from datetime import UTC
+from datetime import timedelta, timezone
 from importlib.resources import as_file, files
 from io import BytesIO
 from pathlib import Path
 from unicodedata import normalize
 from xml.sax.saxutils import escape
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -16,6 +16,7 @@ from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
+    PageBreak,
     Paragraph,
     SimpleDocTemplate,
     Spacer,
@@ -24,9 +25,9 @@ from reportlab.platypus import (
 )
 
 from app.modules.reports.schemas import (
-    Evidence,
     ExportFormat,
     ExportProjection,
+    MedicalFact,
     ReportDocument,
     ReportGroup,
 )
@@ -36,12 +37,12 @@ _FONT_BOLD = "NotoSans-Bold"
 _FONT_FAMILY = "NotoSans"
 
 _GROUP_TITLES: tuple[tuple[ReportGroup, str], ...] = (
-    ("symptoms", "1. Triệu chứng (symptoms)"),
-    ("medical_history", "2. Tiền sử (medical_history)"),
-    ("medications", "3. Thuốc (medications)"),
-    ("allergies", "4. Dị ứng (allergies)"),
-    ("lab_test_times", "5. Thời điểm xét nghiệm (lab_test_times)"),
-    ("xray", "6. X-quang ngực thẳng (xray)"),
+    ("symptoms", "Triệu chứng"),
+    ("medical_history", "Tiền sử"),
+    ("medications", "Thuốc"),
+    ("allergies", "Dị ứng"),
+    ("lab_test_times", "Thời điểm xét nghiệm"),
+    ("xray", "X-quang ngực thẳng"),
 )
 
 
@@ -57,7 +58,9 @@ def _esc(value: object) -> str:
 def _fmt_dt(value) -> str:
     if value is None:
         return "—"
-    return value.astimezone(UTC).isoformat(timespec="seconds")
+    return value.astimezone(timezone(timedelta(hours=7))).strftime(
+        "%H:%M · %d/%m/%Y (UTC+7)"
+    )
 
 
 def _register_fonts(font_dir: Path | None) -> None:
@@ -97,353 +100,400 @@ def _register_fonts(font_dir: Path | None) -> None:
     )
 
 
-def _styles() -> dict[str, ParagraphStyle]:
+_STATE = {
+    "valid": "Hợp lệ",
+    "missing": "Chưa tải lên",
+    "failed": "Xử lý lỗi",
+    "not_processed": "Chưa xử lý",
+    "in_progress": "Đang xử lý",
+    "partial": "Chỉ đọc được một phần",
+    "no_fixture": "Chưa có dữ liệu mô phỏng",
+    "not_in_source": "Không ghi nhận trong nguồn",
+    "unverified": "Chưa xác minh",
+}
+
+
+def _styles():
+    def style(name, size, color, bold=False, **kwargs):
+        return ParagraphStyle(
+            name,
+            fontName=_FONT_BOLD if bold else _FONT_REGULAR,
+            fontSize=size,
+            leading=size * 1.45,
+            textColor=colors.HexColor(color),
+            spaceAfter=5,
+            **kwargs,
+        )
+
     return {
-        "title": ParagraphStyle(
-            "ReportTitle",
-            fontName=_FONT_BOLD,
-            fontSize=15,
-            leading=20,
-            textColor=colors.HexColor("#0F172A"),
-            spaceAfter=4,
-            splitLongWords=1,
-        ),
-        "subtitle": ParagraphStyle(
-            "ReportSubtitle",
-            fontName=_FONT_BOLD,
-            fontSize=9.5,
-            leading=13.5,
-            textColor=colors.HexColor("#92400E"),
-            spaceAfter=6,
-            splitLongWords=1,
-        ),
-        "warning": ParagraphStyle(
-            "ReportWarning",
-            fontName=_FONT_REGULAR,
-            fontSize=9,
-            leading=13,
-            textColor=colors.HexColor("#78350F"),
-            splitLongWords=1,
-        ),
-        "section": ParagraphStyle(
-            "ReportSection",
-            fontName=_FONT_BOLD,
-            fontSize=11,
-            leading=15.5,
-            textColor=colors.HexColor("#1E3A8A"),
+        "title": style("title", 19, "#102D46", True),
+        "subtitle": style("subtitle", 10, "#38546A"),
+        "group": style(
+            "group",
+            12,
+            "#005F68",
+            True,
+            keepWithNext=True,
             spaceBefore=10,
-            spaceAfter=4,
-            keepWithNext=True,
-            splitLongWords=1,
+            backColor=colors.HexColor("#EAF6F5"),
+            borderPadding=4,
+            leftIndent=5,
         ),
-        "group": ParagraphStyle(
-            "ReportGroup",
-            fontName=_FONT_BOLD,
-            fontSize=9.5,
-            leading=13.5,
-            textColor=colors.HexColor("#1E293B"),
-            spaceBefore=6,
-            spaceAfter=2,
-            keepWithNext=True,
-            splitLongWords=1,
+        "body": style(
+            "body",
+            10.5,
+            "#162D43",
+            leftIndent=16,
+            bulletIndent=4,
+            bulletFontName=_FONT_BOLD,
+            bulletColor=colors.HexColor("#087982"),
         ),
-        "body": ParagraphStyle(
-            "ReportBody",
-            fontName=_FONT_REGULAR,
-            fontSize=9,
-            leading=13,
-            textColor=colors.HexColor("#0F172A"),
-            spaceAfter=3,
-            splitLongWords=1,
-        ),
-        "muted": ParagraphStyle(
-            "ReportMuted",
-            fontName=_FONT_REGULAR,
-            fontSize=8.5,
-            leading=12,
-            textColor=colors.HexColor("#475569"),
-            spaceAfter=3,
-            splitLongWords=1,
-        ),
-        "cell": ParagraphStyle(
-            "ReportCell",
-            fontName=_FONT_REGULAR,
-            fontSize=8.5,
-            leading=11.5,
-            textColor=colors.HexColor("#0F172A"),
-            splitLongWords=1,
-        ),
-        "cell_bold": ParagraphStyle(
-            "ReportCellBold",
-            fontName=_FONT_BOLD,
-            fontSize=8.5,
-            leading=11.5,
-            textColor=colors.HexColor("#0F172A"),
-            splitLongWords=1,
+        "muted": style("muted", 9, "#485E70", leftIndent=5),
+        "warning": style(
+            "warning",
+            9.5,
+            "#85450C",
+            leftIndent=6,
+            spaceBefore=8,
+            borderPadding=5,
+            backColor=colors.HexColor("#FFF4DE"),
         ),
     }
 
 
-def _format_evidence_line(ev: Evidence) -> str:
-    if ev.kind == "citation" and ev.citation is not None:
-        rect = ev.citation.rect
-        return (
-            f"<b>[{_esc(ev.id)}]</b> (citation · availability: {_esc(ev.availability)}) — "
-            f"Doc {_esc(ev.citation.documentId)}, trang {ev.citation.page}, "
-            f"rect=({rect.left}, {rect.top}, {rect.right}, {rect.bottom})<br/>"
-            f"Trích dẫn: {_esc(ev.citation.sourceText)}"
-        )
-    if ev.kind == "xray" and ev.xray is not None:
-        if ev.xray.rois:
-            roi_desc = "; ".join(
-                f"{_esc(r.id)}(x={r.x}, y={r.y}, w={r.width}, h={r.height})"
-                for r in ev.xray.rois
-            )
-        else:
-            roi_desc = "Không có ROI"
-        return (
-            f"<b>[{_esc(ev.id)}]</b> (xray · availability: {_esc(ev.availability)}) — "
-            f"Image {_esc(ev.xray.imageId)}, attempt {_esc(ev.xray.attemptId)}, "
-            f"nhãn {_esc(ev.xray.label)}, điểm {ev.xray.score}<br/>"
-            f"ROI: {roi_desc}"
-        )
-    return f"<b>[{_esc(ev.id)}]</b> ({_esc(ev.kind)} · availability: {_esc(ev.availability)})"
-
-
-def _render_pdf_bytes(projection: ReportDocument, font_dir: Path | None) -> bytes:
-    _register_fonts(font_dir)
-    styles = _styles()
+def _document(story, title, version, case_id, subject, status):
     buffer = BytesIO()
-    margin = 18 * mm
     doc = SimpleDocTemplate(
         buffer,
         pagesize=A4,
-        leftMargin=margin,
-        rightMargin=margin,
-        topMargin=22 * mm,
-        bottomMargin=20 * mm,
-        title="Bao cao so bo hoi chan (Mock AI)",
-        author="Telemedicine AI Mock",
+        leftMargin=18 * mm,
+        rightMargin=18 * mm,
+        topMargin=21 * mm,
+        bottomMargin=19 * mm,
+        title=title,
+        subject=subject,
+        author="Telemedicine",
     )
-    frame_width = A4[0] - 2 * margin
 
-    def _draw_chrome(canvas, _doc) -> None:
+    def chrome(canvas, doc):
         canvas.saveState()
-        page_w, page_h = A4
-        canvas.setFont(_FONT_BOLD, 8)
-        canvas.setFillColor(colors.HexColor("#475569"))
-        canvas.drawString(margin, page_h - 12 * mm, "BÁO CÁO SƠ BỘ HỘI CHẨN (MOCK AI)")
-        canvas.setFont(_FONT_REGULAR, 8)
+        left, right = 20 * mm, A4[0] - 20 * mm
+        y = A4[1] - 14 * mm
+        canvas.setFillColor(colors.HexColor("#006975"))
+        canvas.setFont(_FONT_BOLD, 9)
+        canvas.drawString(left, y, "TELEMEDICINE    /    " + status)
         canvas.drawRightString(
-            page_w - margin,
-            page_h - 12 * mm,
-            f"v{projection.version} · {projection.id}",
+            right, y, f"Ca {str(case_id)[:8].upper()}   ·   Phiên bản v{version}"
         )
-        canvas.setStrokeColor(colors.HexColor("#CBD5E1"))
-        canvas.line(margin, page_h - 14.5 * mm, page_w - margin, page_h - 14.5 * mm)
-
-        canvas.line(margin, 14 * mm, page_w - margin, 14 * mm)
+        canvas.setStrokeColor(colors.HexColor("#9FC9CB"))
+        canvas.line(left, y - 7, right, y - 7)
+        canvas.line(left, 15 * mm, right, 15 * mm)
         canvas.setFont(_FONT_REGULAR, 8)
+        canvas.setFillColor(colors.HexColor("#405B70"))
         canvas.drawString(
-            margin,
-            9.5 * mm,
-            "Tài liệu hỗ trợ chuẩn bị hội chẩn — Không phải chẩn đoán xác định",
+            left,
+            10 * mm,
+            "Hỗ trợ hội chẩn   ·   Không phải chẩn đoán xác định hoặc chỉ định điều trị",
         )
-        canvas.drawRightString(
-            page_w - margin, 9.5 * mm, f"Trang {canvas.getPageNumber()}"
-        )
+        canvas.drawRightString(right, 10 * mm, f"Trang {canvas.getPageNumber()}")
         canvas.restoreState()
 
-    story = [
-        Paragraph("BÁO CÁO SƠ BỘ HỘI CHẨN (MOCK AI)", styles["title"]),
-        Paragraph(
-            f"Trạng thái: {_esc(projection.status)} — Báo cáo sơ bộ hỗ trợ chuẩn bị hội chẩn, chưa được bác sĩ xác nhận.",
-            styles["subtitle"],
-        ),
-    ]
+    doc.build(story, onFirstPage=chrome, onLaterPages=chrome)
+    return buffer.getvalue()
 
-    warning_table = Table(
-        [
-            [
-                Paragraph(
-                    f"<b>Cảnh báo giới hạn:</b> {_esc(projection.warning)}",
-                    styles["warning"],
+
+class PrintableReport(ReportDocument):
+    facts: list[MedicalFact] = Field(default_factory=list, exclude=True)
+
+
+_STATUS = {
+    "ordered": "Đã có y lệnh",
+    "administered": "Đã thực hiện",
+    "home_current": "Đang dùng",
+    "stopped": "Đã ngừng",
+    "planned": "Dự kiến",
+    "unknown": "Chưa rõ trạng thái",
+}
+_EVENTS = {"order": "Chỉ định", "collection": "Lấy mẫu", "result": "Trả kết quả"}
+
+
+def clinical_rows(statements, facts):
+    from app.modules.reports.schemas import ClinicalRow
+
+    result = []
+    for group in ("medications", "lab_test_times"):
+        selected = [s for s in statements if s.group == group]
+        links = {}
+        rows, _ = _table_rows(
+            group,
+            [(s.text, False, "") for s in selected],
+            facts,
+            dict(_GROUP_TITLES)[group],
+            links,
+        )
+        for row in rows:
+            result.append(
+                ClinicalRow(
+                    statementIds=[selected[i].id for i in links[id(row)]],
+                    cells={k: v for k, v in row.items() if v},
                 )
+            )
+    return result
+
+
+def _table_rows(group, items, facts, title, links=None):
+    # Never infer a dose, time or subject from a sentence.
+    from app.modules.extraction.provider import _format_display_value
+
+    candidates = {}
+    for fact in facts:
+        if fact.group == group:
+            candidates.setdefault(fact.value, []).append(fact)
+    rows, prose, anchors = [], [], {}
+    for index, (text, edited, note) in enumerate(items):
+        value = text.removeprefix(title + ": ")
+        matches = candidates.get(value, [])
+        fact = matches[0] if len(matches) == 1 else None
+        m = fact.metadata if fact else None
+        if (
+            edited
+            or not m
+            or not fact.citation
+            or m.assertion != "present"
+            or m.warning_codes
+            or m.reaction
+            or len(value) > 240
+            or "không khả dụng" in note
+        ):
+            prose.append((text, edited, note))
+            continue
+        # Strip only a suffix exactly reproducible from the stored attributes.
+        name = value.rpartition(" (")[0] or value
+        if _format_display_value({"value": name, **m.model_dump()}, group) != value:
+            name = value
+        if (
+            group == "medications"
+            and not (m.event or m.test_name)
+            and (
+                m.dose
+                or m.route
+                or m.frequency
+                or m.time
+                or m.status in _STATUS
+                and m.status != "unknown"
+            )
+        ):
+            rows.append(
+                {
+                    "Thuốc": name,
+                    "Dạng": m.formulation,
+                    "Liều": m.dose,
+                    "Cách dùng": " · ".join(filter(None, [m.route, m.frequency])),
+                    "Trạng thái": _STATUS.get(m.status),
+                    "Thời gian": m.time,
+                    "Chủ thể": m.subject,
+                    "Nguồn": note,
+                }
+            )
+            if links is not None:
+                links[id(rows[-1])] = [index]
+        elif (
+            group == "lab_test_times"
+            and m.event in _EVENTS
+            and m.time
+            and m.test_name
+            and not any((m.status, m.formulation, m.dose, m.frequency, m.route))
+        ):
+            event = _EVENTS[m.event]
+            refs = [
+                c
+                for c in [fact.citation, *fact.additional_citations]
+                if c.sourceText.strip() == m.test_name
             ]
-        ],
-        colWidths=[frame_width],
+            key = (
+                (refs[0].model_dump_json(), m.subject, note) if len(refs) == 1 else None
+            )
+            label = (
+                m.test_name
+                if name in (m.test_name, m.time)
+                else name + " · " + m.test_name
+            )
+            row = anchors.get(key)
+            if row and (row.get(event) or row["Xét nghiệm"] != label):
+                anchors[key] = False
+                row = None
+            if not row:
+                row = {
+                    "Xét nghiệm": label,
+                    "Chỉ định": None,
+                    "Lấy mẫu": None,
+                    "Trả kết quả": None,
+                    "Chủ thể": m.subject,
+                    "Nguồn": note,
+                }
+                rows.append(row)
+                if key is not None and anchors.get(key) is not False:
+                    anchors[key] = row
+            row[event] = m.time
+            if links is not None:
+                links.setdefault(id(row), []).append(index)
+        else:
+            prose.append((text, edited, note))
+    return rows, prose
+
+
+def _clinical_table(rows):
+    columns = [k for k in rows[0] if any(row[k] for row in rows)]
+    weights = [
+        {
+            "Thuốc": 1.9,
+            "Xét nghiệm": 1.8,
+            "Dạng": 0.85,
+            "Nguồn": 0.85,
+            "Thời gian": 1.35,
+            "Cách dùng": 1.3,
+        }.get(key, 1.1)
+        for key in columns
+    ]
+    widths = [(A4[0] - 36 * mm - 12) * w / sum(weights) for w in weights]
+    head = ParagraphStyle(
+        "head", fontName=_FONT_BOLD, fontSize=9, leading=12, textColor=colors.white
     )
-    warning_table.setStyle(
-        TableStyle(
+    cell = ParagraphStyle(
+        "cell",
+        fontName=_FONT_REGULAR,
+        fontSize=9,
+        leading=13,
+        textColor=colors.HexColor("#162D43"),
+    )
+    data = [[Paragraph(k, head) for k in columns]]
+    for row in rows:
+        data.append([Paragraph(_esc(row[k] or "—"), cell) for k in columns])
+    return Table(
+        data,
+        colWidths=widths,
+        repeatRows=1,
+        spaceBefore=4,
+        spaceAfter=6,
+        style=TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FEF3C7")),
-                ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#F59E0B")),
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#126573")),
+                (
+                    "ROWBACKGROUNDS",
+                    (0, 1),
+                    (-1, -1),
+                    [colors.white, colors.HexColor("#F1F7F8")],
+                ),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LINEBELOW", (0, 1), (-1, -1), 0.4, colors.HexColor("#CDDFE3")),
                 ("TOPPADDING", (0, 0), (-1, -1), 6),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
             ]
-        )
+        ),
     )
-    story.extend([warning_table, Spacer(1, 6)])
 
-    story.append(Paragraph("I. Thông tin định danh & phiên bản", styles["section"]))
-    meta_rows = [
-        [
-            Paragraph("Report ID", styles["cell_bold"]),
-            Paragraph(_esc(projection.id), styles["cell"]),
-            Paragraph("Version", styles["cell_bold"]),
-            Paragraph(
-                f"v{projection.version} (schema v{projection.schemaVersion})",
-                styles["cell"],
-            ),
-        ],
-        [
-            Paragraph("Case ID", styles["cell_bold"]),
-            Paragraph(_esc(projection.caseId), styles["cell"]),
-            Paragraph("Created At (UTC)", styles["cell_bold"]),
-            Paragraph(_esc(_fmt_dt(projection.createdAt)), styles["cell"]),
-        ],
-        [
-            Paragraph("Generator", styles["cell_bold"]),
-            Paragraph(
-                f"{_esc(projection.generator.id)} v{_esc(projection.generator.version)}",
-                styles["cell"],
-            ),
-            Paragraph("Status", styles["cell_bold"]),
-            Paragraph(_esc(projection.status), styles["cell"]),
-        ],
-    ]
-    meta_table = Table(
-        meta_rows,
-        colWidths=[28 * mm, 64 * mm, 30 * mm, frame_width - 122 * mm],
-    )
-    meta_table.setStyle(
-        TableStyle(
-            [
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F8FAFC")),
-                ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#F8FAFC")),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-            ]
-        )
-    )
-    story.append(meta_table)
 
-    story.append(Paragraph("II. Nguồn dữ liệu & Provenance", styles["section"]))
-    prov_rows = [
-        [
-            Paragraph("Nguồn", styles["cell_bold"]),
-            Paragraph("Trạng thái", styles["cell_bold"]),
-            Paragraph("Resource / Attempt ID", styles["cell_bold"]),
-            Paragraph("Provider & Cập nhật", styles["cell_bold"]),
-        ]
-    ]
-    for prov in projection.provenance:
-        res_text = _esc(prov.resourceId) if prov.resourceId else "—"
-        if prov.attemptId:
-            res_text = f"{res_text}<br/>attempt: {_esc(prov.attemptId)}"
-        prov_name = _esc(prov.providerId or "—")
-        if prov.providerVersion:
-            prov_name = f"{prov_name} v{_esc(prov.providerVersion)}"
-        prov_rows.append(
-            [
-                Paragraph(_esc(prov.kind), styles["cell"]),
-                Paragraph(_esc(prov.state), styles["cell"]),
-                Paragraph(res_text, styles["cell"]),
-                Paragraph(
-                    f"{prov_name}<br/>{_esc(_fmt_dt(prov.resultUpdatedAt))}",
-                    styles["cell"],
-                ),
-            ]
-        )
-    prov_table = Table(
-        prov_rows,
-        colWidths=[28 * mm, 24 * mm, 68 * mm, frame_width - 120 * mm],
-        repeatRows=1,
-    )
-    prov_table.setStyle(
-        TableStyle(
-            [
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F1F5F9")),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-            ]
-        )
-    )
-    story.append(prov_table)
-
-    story.append(
-        Paragraph("III. Nội dung tổng hợp (Hồ sơ bệnh án & X-quang)", styles["section"])
-    )
-    gap_by_group = {gap.group: gap.reason for gap in projection.gaps}
-    for group_key, group_title in _GROUP_TITLES:
-        story.append(Paragraph(_esc(group_title), styles["group"]))
-        group_stmts = [s for s in projection.statements if s.group == group_key]
-        if group_stmts:
-            for stmt in group_stmts:
-                ev_refs = ", ".join(_esc(eid) for eid in stmt.evidenceIds)
-                story.append(
-                    Paragraph(
-                        f"• <b>[{_esc(stmt.id)}]</b> {_esc(stmt.text)} "
-                        f"<i>(Evidence: {ev_refs})</i>",
-                        styles["body"],
-                    )
-                )
-        elif group_key in gap_by_group:
-            story.append(
-                Paragraph(
-                    f"• Trạng thái thiếu dữ liệu: <b>{_esc(gap_by_group[group_key])}</b> "
-                    "(không tự suy diễn hoặc kết luận âm tính).",
-                    styles["muted"],
-                )
+def _groups(story, styles, rows, gaps, facts):
+    titles = dict(_GROUP_TITLES)
+    titles["other"] = "Nhận định khác"
+    number = 0
+    for group, title in titles.items():
+        items = rows.get(group, [])
+        if not items and group not in gaps:
+            continue
+        number += 1
+        story.append(Paragraph(f"{number}. {title}", styles["group"]))
+        if group in ("medications", "lab_test_times"):
+            tabular, items = _table_rows(group, items, facts, title)
+            if tabular:
+                story.append(_clinical_table(tabular))
+        for text, edited, note in items:
+            if not edited:
+                text = text.removeprefix(title + ": ")
+            label = (
+                '<font color="#006975"><b>Bác sĩ sửa</b></font> · ' if edited else ""
             )
-        else:
-            story.append(
-                Paragraph("• Không có nhận định được ghi nhận.", styles["muted"])
+            suffix = (
+                f'  <font size="9" color="#485E70">({_esc(note)})</font>'
+                if note
+                else ""
             )
-
-    story.append(Paragraph("IV. Mục thiếu dữ liệu & Cần đối chiếu", styles["section"]))
-    if projection.gaps:
-        for gap in projection.gaps:
             story.append(
                 Paragraph(
-                    f"• Nhóm <b>{_esc(gap.group)}</b>: lý do <b>{_esc(gap.reason)}</b>",
+                    label + _esc(text).replace("\n", "<br/>") + suffix,
                     styles["body"],
+                    bulletText="•",
                 )
             )
-    else:
-        story.append(Paragraph("• Không có mục thiếu dữ liệu.", styles["muted"]))
+        if group in gaps:
+            story.append(Paragraph(_STATE[gaps[group]], styles["muted"]))
 
-    story.append(Paragraph("V. Checklist chuẩn bị hội chẩn", styles["section"]))
+
+def _render_pdf_bytes(
+    projection: ReportDocument, font_dir: Path | None, facts=()
+) -> bytes:
+    _register_fonts(font_dir)
+    styles = _styles()
+    title = "BÁO CÁO SƠ BỘ HỘI CHẨN"
+    story = [
+        Paragraph(title, styles["title"]),
+        Paragraph(
+            f"Mock AI   ·   {_fmt_dt(projection.createdAt)}   ·   Chưa được bác sĩ xác nhận",
+            styles["subtitle"],
+        ),
+        Paragraph(_esc(projection.warning), styles["warning"]),
+    ]
+    sources = [
+        ("Hồ sơ" if p.kind == "medical_record" else "X-quang") + " — " + _STATE[p.state]
+        for p in projection.provenance
+    ]
+    story.append(Spacer(1, 6))
+    story.append(Paragraph("     |     ".join(sources), styles["subtitle"]))
+    evidence = {e.id: e for e in projection.evidence}
+    rows = {}
+    for stmt in projection.statements:
+        refs = []
+        for eid in stmt.evidenceIds:
+            ev = evidence[eid]
+            if ev.availability == "unavailable":
+                refs.append("Nguồn không khả dụng")
+            elif ev.citation:
+                refs.append(f"Trang {ev.citation.page}")
+        rows.setdefault(stmt.group, []).append(
+            (stmt.text, False, ", ".join(dict.fromkeys(refs)))
+        )
+    _groups(
+        story, styles, rows, {gap.group: gap.reason for gap in projection.gaps}, facts
+    )
     if projection.checklist:
+        story.append(Paragraph("Cần đối chiếu trước hội chẩn", styles["group"]))
         for item in projection.checklist:
-            story.append(
-                Paragraph(
-                    f"☐ <b>[{_esc(item.id)}]</b> ({_esc(item.reason)}) {_esc(item.text)}",
-                    styles["body"],
-                )
-            )
-    else:
-        story.append(Paragraph("• Không có mục checklist.", styles["muted"]))
-
-    story.append(Paragraph("VI. Tham chiếu bằng chứng (Evidence)", styles["section"]))
+            story.append(Paragraph(_esc(item.text), styles["body"], bulletText="•"))
     if projection.evidence:
+        story.append(PageBreak())
+        story.append(Paragraph("Đối chiếu nguồn", styles["title"]))
+        seen = set()
         for ev in projection.evidence:
-            story.append(Paragraph(_format_evidence_line(ev), styles["body"]))
-    else:
-        story.append(Paragraph("• Không có tham chiếu bằng chứng.", styles["muted"]))
-
-    doc.build(story, onFirstPage=_draw_chrome, onLaterPages=_draw_chrome)
-    return buffer.getvalue()
+            status = "Khả dụng" if ev.availability == "available" else "Không khả dụng"
+            if ev.citation:
+                line = (
+                    f"Trang {ev.citation.page} · {status} — “{ev.citation.sourceText}”"
+                )
+            elif ev.xray:
+                line = f"X-quang · {status} — {ev.xray.label} · {ev.xray.score}"
+            else:
+                line = status
+            if line not in seen:
+                story.append(Paragraph(_esc(line), styles["body"], bulletText="•"))
+                seen.add(line)
+    return _document(
+        story,
+        title,
+        projection.version,
+        projection.caseId,
+        f"{projection.caseId} / {projection.id}",
+        "SƠ BỘ · MOCK AI",
+    )
 
 
 class ReportExportRenderer:
@@ -469,7 +519,9 @@ class ReportExportRenderer:
 
         if format == "pdf":
             try:
-                return _render_pdf_bytes(validated, self._font_dir)
+                return _render_pdf_bytes(
+                    validated, self._font_dir, getattr(projection, "facts", ())
+                )
             except ReportExportError:
                 raise
             except Exception as exc:  # pragma: no cover - defensive boundary

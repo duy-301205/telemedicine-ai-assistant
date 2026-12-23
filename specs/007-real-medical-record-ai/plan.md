@@ -84,3 +84,34 @@ Dùng validator A và nguồn đã grounding, xử lý hẹp hai phản chứng,
 ## FR14 · Tích hợp và đánh giá
 
 Kiểm hash, replay 18 input cố định, kiểm API và Report, đo Tesseract vie 200/300 DPI trong 512 MiB rồi đánh giá OCR. Không gọi mới nếu chưa duyệt. Không thay lịch sử.
+
+## FR17 · Kế hoạch dự thảo, chưa bật trên Web
+
+### 0. Đo trước khi thay đổi
+
+- Cố định revision và diff local (HEAD riêng chưa chứa parser v4), hash PDF, model, prompt, parser, schema, OCR, timeout, seed nếu có, phiên bản nhãn và bộ chấm. Lấy mốc cũ và lưu phân bố lỗi trước sửa. Không tái dựng lý do của lượt CTSN cũ bằng suy đoán.
+- Mỗi lượt ghi run_id ngẫu nhiên, số lần gọi, giai đoạn, nhóm, chỉ số item, mã lý do, quyết định, cờ retry, thời gian và token nếu có. Không ghi giá trị, quote, prompt, nội dung PDF, tên file, exception thô hoặc bí mật vào log. Log cả lỗi trước khi có item. Giữ nguyên mã cũ khi đo baseline, ánh xạ sang mã FR17 riêng.
+- Chỉ CLI nghiên cứu được bật lưu phản hồi thô theo từng lần gọi, kể cả JSON lỗi, trên hồ sơ tổng hợp đã duyệt. Gắn run_id và cấu hình, kiểm hash khi replay. Dùng kho cục bộ riêng được bảo vệ quyền đọc, mã hóa khi lưu, ngoài Git, không đưa vào log, Web, CI hoặc báo cáo. Đặt hạn xóa theo phiên nghiên cứu đã duyệt, xóa khi hết hạn. Nếu chưa có nơi lưu an toàn thì tắt capture và ghi thiếu bằng chứng. Ưu tiên replay đã có, không tự gọi live. Raw khác snapshot AI dùng cho bác sĩ.
+- Đo cả số lỗi chặn đúng, loại oan, cảnh báo oan và lỗi nghiêm trọng lọt qua theo từng rule. Khóa mẫu CTSN thành ca regression development, không chuyển sang test.
+
+### 1–4. Triển khai và đánh giá liên tục
+
+1. Chốt hướng dẫn năm trường trong spec với chuyên gia. Gán nhãn lại toàn bộ DEV24 theo phiên bản mới, lưu cả nhãn cũ. Ghi giá trị, assertion, chủ thể, thời gian, thuộc tính, loại mốc, trạng thái thuốc, trang và đoạn nguồn, các vùng bắt buộc, trường vắng và vùng khó đọc. Hai người chấm độc lập 20–30%, đo đồng thuận, phân xử khác biệt. Khởi động xây dựng tập độc lập ngay sau khi chốt quy ước.
+2. Đối chứng prompt v4 và ứng viên v5 riêng với thay đổi schema, cố định phần còn lại hoặc ghi rõ biến không tách được. Trên cùng raw tương thích, replay A validator hiện hành, B chỉ schema và nguồn trong nghiên cứu, C danh sách chặn FR17. So sánh trên cùng nhãn mới. Nếu schema cũ thiếu thuộc tính thì báo riêng phần chung và tỷ lệ thiếu, không tự điền. Kiểm thử một item sai giữa các item đúng và mâu thuẫn liên quan. Không bật B qua API.
+3. Thử parser từng trang trên cùng PDF. Khi lớp text kém, OCR trong ngân sách, tránh đếm trùng, giữ số trang và tọa độ gốc. Dừng an toàn khi vượt tài nguyên, ghi rõ phạm vi chưa đọc. Ghi chi phí và lỗi parser/OCR riêng. Hoãn D (ảnh trang khó + text so với C chỉ text) tới khi có bằng chứng lỗi bố cục và phê duyệt riêng ảnh gửi đi.
+4. Chỉ gộp khi cùng giá trị chuẩn hóa, chủ thể, assertion, sự kiện, thời gian và thuộc tính, giữ mọi citation. Mở nguồn giá trị trước, cho xem tiêu đề và phần còn lại. Kiểm tọa độ đầu/giữa/cuối, đa trang, đường dùng và thao tác Web. Kiểm bản AI → draft → bản xác nhận và ca đổi quyền. Không migrate hoặc đổi contract khi chưa duyệt.
+
+### Ngân sách và retry
+
+Deadline local 45 giây tính từ đầu xử lý, bao gồm parse, OCR, gọi, chờ và sửa. Tối đa hai request tổng cộng, không retry lồng SDK. Chỉ thử lần hai nếu còn đủ ngân sách chờ và xử lý theo số đo, giới hạn timeout theo thời gian còn lại. Tôn trọng Retry-After và backoff cho 429 tạm thời hoặc 5xx tạm thời. Timeout của lượt chỉ thử lại nếu deadline chung còn đủ. JSON hỏng/cắt sửa toàn phản hồi, lỗi schema hoặc quote định vị được thì yêu cầu sửa đúng phần lỗi với ngữ cảnh cần thiết. Không thử ép regex, không retry lỗi quyền, quota cứng, cấu hình, tài liệu hỏng hoặc hết deadline. Kiểm lại quyền gửi trước mỗi lần. Không nhân đôi item, không ghi đè mục đã xác minh bằng kết quả rỗng. Hết giờ giữ phần đã kiểm độc lập chỉ khi contract cho phép, nếu chưa được duyệt giữ hành vi timeout hiện hành.
+
+### 5. Đánh giá và đóng băng
+
+- Chốt bảng viết tắt, đồng nghĩa, ghép một-một theo trường, giá trị, assertion, chủ thể, sự kiện và trạng thái thuốc. Thời điểm xét nghiệm cần đúng cả sự kiện và mốc. Chấm thêm liều, chế phẩm, đường dùng, tần suất riêng. Dự đoán dư là FP, nhãn thiếu là FN, kể cả toàn bộ nhãn chuẩn của ca thất bại. Chấm riêng trường rỗng. Giữ mọi ca trong mẫu số, báo cáo cả số ca và số item. Không dùng LLM làm giám khảo chính.
+- Báo Precision, Recall, F1 từng trường, micro và macro, khoảng tin cậy bootstrap theo hồ sơ. Báo riêng phân tầng native, scan, hybrid, bảng, trường trống và hồ sơ dài. Citation coverage = item hiển thị mở được nguồn / toàn bộ item hiển thị. Chuyên gia chấm đúng từng citation theo vai trò và đủ bộ nguồn theo item (giá trị, phủ định, chủ thể, liều, thời gian). Báo cùng Recall và tỷ lệ sai nghiêm trọng. Mẫu số 0 ghi N/A.
+- Tách success, partial, unsupported, failed, số request, token và latency offline/live. Đo p95 toàn luồng từ khi tải xong PDF tối đa hai trang và một phim đến báo cáo sẵn sàng, ghi cấu hình, số lần, timeout và lỗi. Không cộng p95 từng bước. Giữ KPI MT3 ≤60 giây.
+- Chọn cấu hình trên dev, không chọn chỉ vì tỷ lệ chấp nhận. Chặn phát hành nếu có lỗi đảo nghĩa nghiêm trọng mới chưa xử lý, mất nguồn hoặc suy yếu quyền. Đóng băng phiên bản và nhãn trước test độc lập ≥100 hồ sơ có chuyên gia xác nhận, khác mẫu dev, không trùng ca kể cả bản scan của cùng nội dung. Giữ F1 ≥0,90 và 100% dữ kiện hiển thị có vị trí nguồn hoặc trạng thái phù hợp theo PROJECT. Chốt cách tổng hợp F1 với thầy trước khi chấm. Không dùng kết quả DEV24 thay KPI.
+
+## Bản nháp từ hồ sơ một phần · 23/12/2026
+
+Dùng lại JSONB last_attempt.partial đã kiểm tra và giữ nguyên trạng thái lưu cũ. API và nguồn báo cáo phân biệt partial khi chưa có bản hoàn chỉnh. Không trộn các lượt. Chụp nhóm và trang thiếu vào snapshot để thay đổi nguồn làm bản cũ hết hiệu lực. Yêu cầu ghi chú và xác nhận đối chiếu trên đúng revision. Kiểm thử API PostgreSQL riêng, UI và đối chiếu bản nháp DEV005 chỉ đọc.

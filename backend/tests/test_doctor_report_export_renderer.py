@@ -136,7 +136,12 @@ def test_json_export_matches_confirmed_detail_schema_and_unicode() -> None:
 def test_pdf_export_renders_vietnamese_provenance_and_distinguishes_ai_vs_doctor() -> (
     None
 ):
-    projection = _sample_projection()
+    projection = _sample_projection().model_copy(
+        update={
+            "doctorName": "Nguyễn Văn A",
+            "groups": {"stmt-1": "symptoms", "stmt-2": "xray"},
+        }
+    )
     pdf_bytes = DEFAULT_CONFIRMED_REPORT_RENDERER.render(projection, "pdf")
     assert pdf_bytes.startswith(b"%PDF-")
 
@@ -146,10 +151,13 @@ def test_pdf_export_renders_vietnamese_provenance_and_distinguishes_ai_vs_doctor
     assert "DOCTOR_AUTHORED" in text or "Bác sĩ xác nhận" in text
     assert "Triệu chứng ho khan kéo dài 2 tuần" in text
     assert "Bác sĩ chỉnh sửa: Ghi nhận tràn dịch màng phổi mức độ ít bên phải" in text
-    assert "ev-doc-1" in text
-    assert "stmt-3" in text
-    assert str(projection.detail.summary.id) in text
-    assert str(projection.detail.summary.confirmedBy) in text
+    assert "ev-doc-1" not in text and "stmt-" not in text
+    assert "Nguyễn Văn A" in text and "1. Triệu chứng" in text
+    assert "2. X-quang" in text and "Bác sĩ sửa" in text
+    assert "AI_GENERATED" not in text and "DOCTOR_AUTHORED" not in text
+    subject = PdfReader(io.BytesIO(pdf_bytes)).metadata.subject
+    for key in (projection.detail.summary.id, projection.detail.summary.confirmedBy):
+        assert str(key) not in text and str(key) in subject
     assert "Không phải chẩn đoán xác định" in text
 
 
@@ -167,15 +175,14 @@ def test_pdf_and_json_share_canonical_projection_fields() -> None:
     )
 
     assert f"v{json_payload.summary.version}" in pdf_text
-    assert str(json_payload.summary.aiReportId) in pdf_text
-    assert str(json_payload.draftId) in pdf_text
-    assert (
-        f"rev {json_payload.draftRevision}" in pdf_text
-        or str(json_payload.draftRevision) in pdf_text
-    )
+    assert "BẢN LỊCH SỬ" in pdf_text
+    assert str(json_payload.summary.aiReportId) not in pdf_text
+    assert str(json_payload.draftId) not in pdf_text
+    assert json_payload == projection.detail
     assert "stale" in pdf_text.lower() or "thay đổi" in pdf_text.lower()
     for stmt in json_payload.statements:
-        assert stmt.statementId in pdf_text
+        assert stmt.statementId not in pdf_text
+        assert " ".join(stmt.text.split()) in " ".join(pdf_text.split())
 
 
 def test_pdf_export_handles_long_content_pagination_and_empty_notes() -> None:

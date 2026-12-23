@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 
+from app.db.auth_models import User
 from app.db.consultation_models import (
     ConfirmedReportCurrent,
     ConfirmedReportVersion,
@@ -191,8 +192,14 @@ def _summary(
 
 def _detail(row, current_id, connection: Connection, case_id: UUID) -> ConfirmedDetail:
     content = row["content_snapshot"]
+    summary = _summary(row, current_id, connection, case_id)
     return ConfirmedDetail(
-        summary=_summary(row, current_id, connection, case_id),
+        summary=summary,
+        doctorName=connection.scalar(
+            select(User.__table__.c.display_name).where(
+                User.__table__.c.id == summary.confirmedBy
+            )
+        ),
         draftId=row["draft_id"],
         draftRevision=row["draft_revision"],
         content=DoctorContent.model_validate(content["doctorContent"]),
@@ -496,6 +503,12 @@ def confirm(
                 _http(409, "DOCTOR_DRAFT_CHANGED")
             ai_content = ReportContent.model_validate(ai["content"])
             doctor_content = DoctorContent.model_validate(draft["working_content"])
+            if ai["source_snapshot"]["medicalRecord"]["provenance"][
+                "state"
+            ] == "partial" and not (
+                payload.partialReviewed and (doctor_content.notes or "").strip()
+            ):
+                _http(409, "PARTIAL_REVIEW_REQUIRED")
             effective = _edit_map(doctor_content, ai_content)
             now = auth.service.clock()
             version = connection.scalar(
@@ -614,7 +627,14 @@ def _export_projection(
     detail = _detail(row, current_id, connection, case_id)
     snapshot = row["content_snapshot"]
     generator_meta = snapshot.get("generator") or {}
+    original = snapshot.get("aiContent") or {}
     return ConfirmedReportExportProjection(
+        facts=snapshot.get("sourceSnapshot", {})
+        .get("medicalRecord", {})
+        .get("facts", []),
+        doctorName=detail.doctorName,
+        groups={s["id"]: s["group"] for s in original.get("statements", [])},
+        gaps={g["group"]: g["reason"] for g in original.get("gaps", [])},
         caseId=case_id,
         detail=detail,
         generatorId=generator_meta.get("id"),

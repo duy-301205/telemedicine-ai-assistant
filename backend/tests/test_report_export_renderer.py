@@ -237,20 +237,24 @@ def test_renderer_protocol_and_json_pdf_consistency():
 
     # PDF text matches key fields from the same ExportProjection.
     pdf_text = _extract_pdf_text(pdf_bytes)
-    assert str(projection.id) in pdf_text
-    assert str(projection.caseId) in pdf_text
+    assert str(projection.id) not in pdf_text
+    assert str(projection.id) in PdfReader(BytesIO(pdf_bytes)).metadata.subject
+    assert str(projection.caseId) not in pdf_text
+    assert str(projection.caseId)[:8].upper() in pdf_text
     assert f"v{projection.version}" in pdf_text
-    assert "preliminary_mock" in pdf_text
+    assert "Mock AI" in pdf_text and "Chưa được bác sĩ xác nhận" in pdf_text
     assert "Cardiomegaly" in pdf_text
     assert "0.8125" in pdf_text
     assert "Pleural Effusion" in pdf_text
     assert "Lung Opacity" in pdf_text
     for stmt in projection.statements:
-        assert stmt.id in pdf_text
+        assert stmt.id not in pdf_text
+        assert stmt.id in json_bytes.decode()
     for item in projection.checklist:
         assert item.text in pdf_text
     for ev in projection.evidence:
-        assert ev.id in pdf_text
+        assert ev.id not in pdf_text
+        assert ev.id in json_bytes.decode()
 
 
 def test_multipage_vietnamese_font_embedding_markup_escape_and_urls_as_text():
@@ -312,11 +316,18 @@ def test_partial_sources_gaps_and_unavailable_evidence(
 
     assert ReportDocument.model_validate_json(json_bytes) == projection
     pdf_text = _extract_pdf_text(pdf_bytes)
-    assert str(projection.id) in pdf_text
+    assert str(projection.id) not in pdf_text
+    assert str(projection.id) in PdfReader(BytesIO(pdf_bytes)).metadata.subject
     for gap in projection.gaps:
-        assert gap.reason in pdf_text
+        assert {
+            "failed": "Xử lý lỗi",
+            "missing": "Chưa tải lên",
+            "no_fixture": "Chưa có dữ liệu mô phỏng",
+        }[gap.reason] in pdf_text
     for ev in projection.evidence:
-        assert ev.availability in pdf_text
+        assert (
+            "Khả dụng" if ev.availability == "available" else "Không khả dụng"
+        ) in pdf_text
 
 
 def test_unsupported_format_invalid_projection_and_missing_font_failure(tmp_path: Path):
@@ -335,3 +346,68 @@ def test_unsupported_format_invalid_projection_and_missing_font_failure(tmp_path
     broken_renderer = ReportExportRenderer(font_dir=tmp_path)
     with pytest.raises(ReportExportError, match="REPORT_EXPORT_FAILED"):
         broken_renderer.render(projection, "pdf")
+
+
+def test_printable_tables_preserve_free_text_and_scope_events_to_source():
+    from app.modules.extraction.provider import _format_display_value
+    from app.modules.reports.export import (
+        PrintableReport,
+        ReportExportRenderer,
+        _table_rows,
+    )
+    from app.modules.reports.schemas import MedicalFact
+
+    report = _make_projection()
+    citation = next(ev.citation for ev in report.evidence if ev.citation)
+
+    def fact(group, name, **attrs):
+        meta = {"assertion": "present", "warning_codes": [], **attrs}
+        return MedicalFact(
+            group=group,
+            metadata=meta,
+            citation=citation.model_copy(update={"sourceText": name}),
+            value=_format_display_value({"value": name, **meta}, group),
+        )
+
+    med = fact("medications", "Thuốc A", dose="1 viên", route="uống")
+    items = [
+        ("Thuốc: " + med.value, False, ""),
+        ("Thuốc không rõ tên", False, ""),
+        ("Đã sửa", True, ""),
+    ]
+    rows, notes = _table_rows("medications", items, [med], "Thuốc")
+    assert len(rows) == 1 and rows[0]["Thuốc"] == "Thuốc A"
+    assert notes == items[1:]
+    labs = [
+        fact("lab_test_times", "Hóa sinh", test_name="Hóa sinh", event=e, time=t)
+        for e, t in [("order", "23:55"), ("collection", "00:05"), ("result", "01:20")]
+    ]
+    items = [(f.value, False, "") for f in labs]
+    rows, notes = _table_rows("lab_test_times", items, labs, "Thời điểm xét nghiệm")
+    assert not notes and len(rows) == 1
+    assert rows[0]["Chỉ định"] == "23:55" and rows[0]["Trả kết quả"] == "01:20"
+    labs[2].citation = labs[2].citation.model_copy(update={"page": 99})
+    assert (
+        len(_table_rows("lab_test_times", items, labs, "Thời điểm xét nghiệm")[0]) == 2
+    )
+    stmt = next(s for s in report.statements if s.group == "medications")
+    stmt.text = "Thuốc: " + med.value
+    from app.modules.reports.export import clinical_rows
+    from app.modules.reports.schemas import ReportStatement
+
+    lab_statements = [
+        ReportStatement(
+            id=str(i), group=fact.group, text=fact.value, evidenceIds=["example"]
+        )
+        for i, fact in enumerate(labs)
+    ]
+    linked = clinical_rows([stmt, *lab_statements], [med, *labs])
+    assert [row.statementIds for row in linked] == [[stmt.id], ["0", "1"], ["2"]]
+    assert linked[0].cells["Liều"] == "1 viên"
+    assert "Trả kết quả" not in linked[1].cells
+    printable = PrintableReport(**report.model_dump(), facts=[med])
+    renderer = ReportExportRenderer()
+    assert renderer.render(report, "json") == renderer.render(printable, "json")
+    text = _extract_pdf_text(renderer.render(printable, "pdf"))
+    assert "Liều" in text and "1 viên" in text and "Cách dùng" in text
+    assert "Thuốc A" in text and "Trạng thái" not in text
