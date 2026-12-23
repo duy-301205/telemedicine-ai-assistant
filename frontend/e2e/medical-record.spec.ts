@@ -143,7 +143,10 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
 
     // Reload and confirm case persistence in list and detail.
     await expect(page.getByRole('link', { name: 'Danh sách ca' })).toHaveCount(0);
-    await page.getByRole('link', { name: 'Quản lý ca bệnh' }).click();
+    await page
+      .getByRole('navigation', { name: 'Điều hướng chính' })
+      .getByRole('link', { name: 'Quản lý ca bệnh' })
+      .click();
     await expect(page).toHaveURL(/\/medical-record\/cases$/);
     await page.reload();
     const case1Link = page.locator(`a[href="/medical-record/cases/${case1Id}"]`).first();
@@ -280,7 +283,10 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     expect(rotBox!.x + rotBox!.width).toBeLessThanOrEqual(rotCanvas!.x + rotCanvas!.width + 2);
 
     // Switch to new Case 3 -> no stale highlight or canvas, upload non-fixture PDF -> no_fixture.
-    await page.getByRole('link', { name: 'Quản lý ca bệnh' }).click();
+    await page
+      .getByRole('navigation', { name: 'Điều hướng chính' })
+      .getByRole('link', { name: 'Quản lý ca bệnh' })
+      .click();
     await expect(page).toHaveURL(/\/medical-record\/cases$/);
     await page.getByRole('button', { name: 'Tạo ca bệnh' }).click();
     const staffCreateDialog3 = page.getByRole('dialog', { name: 'Tạo ca bệnh mới' });
@@ -544,7 +550,8 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     });
     await expect(page.getByText('Ho khan 5 ngày và sốt nhẹ')).toBeVisible();
 
-    // Multi-region: click source 1 (page 1 native) then source 2 (page 2 OCR).
+    // Multi-region: expand sources, then click source 1 (page 1 native) and source 2 (page 2 OCR).
+    await page.getByRole('button', { name: 'Xem nguồn (2)' }).click();
     await page.getByRole('button', { name: 'Nguồn 1 · Trang 1' }).click();
     await expect(page.getByText('Trang 1 / 2')).toBeVisible();
     await expect(page.getByTestId('pdf-citation-highlight')).toHaveAttribute(
@@ -564,6 +571,6 @@ test.describe('Feature 003 medical record E2E (Real Stack)', () => {
     const partialSection = page.getByTestId('partial-extraction-section');
     await expect(partialSection).toBeVisible();
     await expect(partialSection).toContainText('Sốt 38.2 C (partial mới)');
-    await expect(partialSection).toContainText('Chưa xác minh được thông tin');
+    await expect(partialSection).toContainText('Chưa xác định được');
   });
 });

@@ -313,11 +313,7 @@ def _table_rows(group, items, facts, title, links=None):
             key = (
                 (refs[0].model_dump_json(), m.subject, note) if len(refs) == 1 else None
             )
-            label = (
-                m.test_name
-                if name in (m.test_name, m.time)
-                else name + " · " + m.test_name
-            )
+            label = m.test_name
             row = anchors.get(key)
             if row and (row.get(event) or row["Xét nghiệm"] != label):
                 anchors[key] = False
