@@ -217,24 +217,25 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
   await expect(page.getByTestId('report-document-card')).toBeVisible({ timeout: 20_000 });
 
   // 2. US1: Doctor Report Editor -> edit -> save draft -> confirm -> export PDF & JSON
-  await page.getByRole('tab', { name: 'Duyệt & Xác nhận' }).click();
+  await page.getByTestId('report-edit-btn').click();
   await expect(page.getByText(/Duyệt & chỉnh sửa báo cáo của bác sĩ/i)).toBeVisible({
     timeout: 20_000,
   });
 
-  await page.getByRole('button', { name: 'Bác sĩ chỉnh sửa' }).first().click();
+  await page.getByRole('button', { name: 'Sửa' }).first().click();
   const doctorEditBox = page.locator('textarea[id^="doctor-edit-"]').first();
   await doctorEditBox.fill('Nhận định bác sĩ xác nhận E2E: theo dõi sát triệu chứng hô hấp.');
   await page.getByLabel('Ghi chú bổ sung của bác sĩ').fill('Ghi chú đối chiếu lâm sàng E2E.');
 
-  await page.getByRole('button', { name: 'Lưu nháp bác sĩ' }).click();
+  await page.getByRole('button', { name: 'Lưu nháp' }).click();
   await expect(page.getByText(/Đã lưu nháp bác sĩ \(revision 1\)/i)).toBeVisible({
     timeout: 20_000,
   });
 
   await page.getByRole('button', { name: /Xác nhận báo cáo/i }).click();
-  await expect(page.getByText('Bản bác sĩ xác nhận v1')).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText('DOCTOR_AUTHORED · Bác sĩ biên soạn')).toBeVisible();
+  await expect(page.getByTestId('confirmed-report-card')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Đã xác nhận ✓')).toBeVisible();
+  await expect(page.getByText('Bác sĩ chỉnh sửa')).toBeVisible();
   await saveScreenshot(page, 'consultation-doctor-report.png');
 
   const [jsonExportResp] = await Promise.all([
@@ -346,8 +347,9 @@ test('real-stack doctor report editor, confirmation, export, consultation lifecy
   // 4. STAFF sees summary-only in Consultation & read-only in Doctor Report
   await uiLogin(page, staffEmail, USER_PASSWORD);
   await page.goto(caseUrl);
-  await page.getByRole('tab', { name: 'Duyệt & Xác nhận' }).click();
-  await expect(page.getByText('Bản bác sĩ xác nhận v1')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('tab', { name: 'Báo cáo hội chẩn' }).click();
+  await expect(page.getByTestId('confirmed-report-card')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Đã xác nhận ✓')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Xuất PDF' })).toHaveCount(0);
 
   await page.getByRole('tab', { name: 'Hội chẩn trực tuyến' }).click();
