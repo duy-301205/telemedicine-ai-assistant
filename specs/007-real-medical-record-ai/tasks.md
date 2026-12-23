@@ -290,3 +290,7 @@ Chọn gemini-3.5-flash-lite làm ứng viên baseline. Hai Flash-Lite đạt ki
   - Dọn sau T043. Adapter giữ riêng từng vùng, từ chối nhiều vùng chưa xác minh, bỏ phép ghép quote và khung theo khoảng cách. FR17 không đọc prompt v4 để tính khóa. B nghiên cứu và C dùng chung kiểm schema và grounding. 159 test targeted và 3 test PostgreSQL qua, DEV24 giữ 27 item và 30 vùng nguồn. Giữ v4 cho client cũ và replay.
 - [ ] T044 Antigravity · Sau contract và fixture, kiểm giao diện nhiều vùng, chế phẩm, liều, tần suất, đường dùng, cảnh báo và bản trước/sau sửa.
 - [ ] T045 Reviewer và người dùng · Rà soát độc lập, khóa phiên bản, đánh giá ≥100 hồ sơ, citation, lỗi và p95 theo plan. Chỉ đánh dấu khi có bằng chứng.
+
+## Bản nháp từ hồ sơ một phần · 23/12/2026
+
+- [x] T046 Codex · Sửa theo yêu cầu dùng nguồn một phần cho bản nháp, kiểm soát xác nhận và gom sửa citation. Đã chạy test_partial_medical_only_review_required, test_partial_first_attempt_returns_200, test_batch_quote_repair_keeps_good_items_and_isolates_bad_quotes và doctorReport.test.tsx. Chưa đánh giá Gemini live hay nghiệm thu độc lập. Không thay đổi T044/T045.

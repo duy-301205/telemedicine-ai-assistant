@@ -3,7 +3,6 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 from threading import Event
 
 import httpx2
@@ -12,19 +11,15 @@ from google.genai import errors, types
 from pydantic import ValidationError
 
 from app.core.extraction_config import (
-    DocumentNotApproved,
     ExtractionConfig,
     ExtractionConfigurationError,
-    require_synthetic_approval,
 )
 from app.modules.documents.validation import ValidatedPdf
 
 from .document_schema import ParsedDocument
 from .extraction_schema import Groups, RawExtractionResult, parse_extraction_json
+from .item_validation import PROMPT_V6
 from .pdf_parser import UnsupportedDocument, cancel_parse, parse_pdf
-
-PROMPT_VERSION = "extraction_v4"
-_PROMPT = Path(__file__).with_name("prompts") / f"{PROMPT_VERSION}.txt"
 
 # These SDK diagnostics can include request headers or document text.
 for name in ("google_genai", "google.genai", "httpx2", "httpcore2"):
@@ -123,26 +118,17 @@ def _retry_after(error: errors.APIError) -> float:
 class GeminiExtractionProvider:
     """One structured extraction attempt. T007 owns the cross-attempt deadline and retry."""
 
-    prompt_path = _PROMPT
-
     def __init__(self, config: ExtractionConfig):
-        if (
-            config.provider != "gemini"
-            or not config.api_key
-            or not config.model
-            or config.manifest is None
-        ):
+        if config.provider != "gemini" or not config.api_key or not config.model:
             raise ExtractionConfigurationError("Gemini configuration required")
         self._key = config.api_key
         self._model = config.model
-        self._manifest = config.manifest
         self._timeout = config.timeout_seconds
         self._thinking_level = config.thinking_level
 
     def _prepare(
         self, content: bytes, validated: ValidatedPdf | None
     ) -> ParsedDocument:
-        require_synthetic_approval(content, self._manifest)
         return parse_pdf(content, validated=validated)
 
     async def prepare_document(
@@ -192,16 +178,13 @@ class GeminiExtractionProvider:
         on_request: Callable[[], None] | None = None,
         on_response: Callable[[dict], None] | None = None,
     ) -> Attempt:
-        try:
-            instruction = self.prompt_path.read_text(encoding="utf-8")
-            if repair_groups:
-                groups = ", ".join(repair_groups)
-                instruction += (
-                    f"\nKiểm tra lại bằng chứng và ngữ nghĩa của các nhóm: {groups}."
-                    " Điền các nhóm còn lại bằng not_mentioned và items rỗng."
-                )
-        except OSError:
-            raise GeminiExtractionError("EXTRACTION_CONFIG") from None
+        instruction = PROMPT_V6
+        if repair_groups:
+            groups = ", ".join(repair_groups)
+            instruction += (
+                f"\nKiểm tra lại bằng chứng và ngữ nghĩa của các nhóm: {groups}."
+                " Điền các nhóm còn lại bằng not_mentioned và items rỗng."
+            )
         response = await self._generate(
             content,
             document,
@@ -301,9 +284,6 @@ class GeminiExtractionProvider:
                         {**json.loads(request), "item_to_repair": repair_data},
                         ensure_ascii=False,
                     )
-                await asyncio.to_thread(
-                    require_synthetic_approval, content, self._manifest
-                )
                 async with genai.Client(
                     api_key=self._key.get_secret_value(),
                     vertexai=False,
@@ -349,7 +329,7 @@ class GeminiExtractionProvider:
             raise GeminiExtractionError(
                 "EXTRACTION_UNAVAILABLE", exception_type=type(exc).__name__
             ) from None
-        except (DocumentNotApproved, UnsupportedDocument):
+        except UnsupportedDocument:
             raise
         except OSError:
             raise GeminiExtractionError("EXTRACTION_CONFIG") from None

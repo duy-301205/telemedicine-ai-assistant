@@ -94,6 +94,7 @@ class DraftWrite(ConsultationModel):
 
 
 class ConfirmWrite(ConsultationModel):
+    partialReviewed: StrictBool = Field(default=False, exclude_if=lambda v: not v)
     expectedDraftRevision: PositiveInt
     expectedCurrentConfirmedReportId: UUID | None
 
@@ -109,6 +110,7 @@ class ConfirmedSummary(ConsultationModel):
 
 
 class ConfirmedDetail(ConsultationModel):
+    doctorName: str | None = None
     summary: ConfirmedSummary
     draftId: UUID
     draftRevision: PositiveInt

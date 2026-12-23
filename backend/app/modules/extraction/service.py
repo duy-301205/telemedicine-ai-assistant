@@ -29,7 +29,6 @@ from app.modules.extraction.details import ItemMetadata
 from app.modules.extraction.provider import (
     ExtractionConfigError,
     ExtractionDocument,
-    ExtractionNotAllowedError,
     ExtractionProvider,
     ExtractionQuotaError,
     ExtractionResult,
@@ -284,9 +283,7 @@ def _configured_context() -> tuple[str, str | None]:
     if raw_provider == "gemini":
         try:
             config = load_extraction_config()
-            return "gemini", compute_pipeline_key(
-                config, fr17=os.environ.get("MT1_FR17") == "1"
-            )
+            return "gemini", compute_pipeline_key(config)
         except ExtractionConfigurationError:
             return "gemini", None
     return "mock", None
@@ -355,6 +352,12 @@ def _format_row(
         and row["pipeline_key"] != configured_pipeline_key
     )
     last_attempt = row["last_attempt"]
+    if (
+        status == "failed"
+        and source == "gemini"
+        and (last_attempt or {}).get("partial")
+    ):
+        payload["status"] = "partial"
     has_separate_attempt_error = (
         isinstance(last_attempt, dict)
         and status in {"succeeded", "no_fixture"}
@@ -712,7 +715,7 @@ def process_extraction(
             )
         initial_row_snapshot = _row_snapshot(existing)
 
-    # Outside DB transaction: read verified bytes and enforce synthetic allowlist.
+    # Outside DB transaction: read verified bytes.
     content: bytes | None = None
     extracted_result: ExtractionResult | None = None
     validated_groups: dict[str, list[dict[str, Any]]] | None = None
@@ -723,9 +726,6 @@ def process_extraction(
         content = documents_service.read_document_bytes(
             PrivateStorage.from_environment(), doc_snapshot
         )
-        active_provider.validate_synthetic_allowlist(content)
-    except ExtractionNotAllowedError:
-        raise HTTPException(403, detail="EXTRACTION_NOT_ALLOWED") from None
     except Exception as exc:
         failure = _map_exception_to_error(exc)
 
@@ -750,8 +750,6 @@ def process_extraction(
                 doc_snapshot["page_count"],
                 content,
             )
-        except ExtractionNotAllowedError:
-            raise HTTPException(403, detail="EXTRACTION_NOT_ALLOWED") from None
         except Exception as exc:
             failure = _map_exception_to_error(exc)
             if isinstance(exc, InvalidExtractionError) and exc.partial:
@@ -866,11 +864,11 @@ def process_extraction(
                 "succeeded",
                 "no_fixture",
             ):
-                _update_last_attempt_only(
+                saved = _update_last_attempt_only(
                     connection, document_id=document_id, last_attempt=attempt
                 )
             else:
-                _upsert_extraction(
+                saved = _upsert_extraction(
                     connection,
                     document_id=document_id,
                     source="gemini",
@@ -883,7 +881,15 @@ def process_extraction(
                     last_attempt=attempt,
                 )
             auth.record_mutation_activity(mutation)
-            pending_error = HTTPException(status_code, detail=error_code)
+            if partial:
+                response_payload = _format_row(
+                    document_id,
+                    saved,
+                    configured_source="gemini",
+                    configured_pipeline_key=active_pipeline_key,
+                )
+            else:
+                pending_error = HTTPException(status_code, detail=error_code)
 
     if pending_error is not None:
         raise pending_error

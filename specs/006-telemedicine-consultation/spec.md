@@ -59,7 +59,7 @@ Chủ trì lưu ghi chú và kết quả vào ca rồi kết thúc hội chẩn.
 | --- | --- | --- |
 | FR-001 | Bác sĩ đủ quyền chọn đúng bản AI cùng ca, mở bằng chứng, chỉnh nội dung theo nghiệp vụ được duyệt. Giữ bản AI bất biến, phân biệt AI và nội dung bác sĩ. | A1.1 |
 | FR-002 | Lưu nháp và xác nhận theo D006-01/02, ghi người, thời điểm và phiên bản nguồn. Chỉ gắn citation có căn cứ. Dữ liệu thiếu hiện “Chưa có dữ liệu”. | A1.1–A1.3 |
-| FR-003 | Tra lịch sử và xuất PDF/JSON bản xác nhận theo quyền, giữ provenance và cảnh báo stale. Tái kiểm quyền trước phát tệp. | A1.2–A1.4 |
+| FR-003 | Tra lịch sử và xuất PDF/JSON bản xác nhận theo quyền, giữ provenance và cảnh báo stale. Tái kiểm quyền trước phát tệp. PDF xác nhận nhóm theo bản AI nguồn, đánh dấu nội dung bác sĩ sửa, giữ ghi chú và cảnh báo lịch sử. Tên hiển thị lấy tại thời điểm xuất. Định danh kỹ thuật nằm trong metadata, liên kết bằng chứng giữ trong JSON. | A1.2–A1.4 |
 | FR-004 | Tái kiểm quyền, bản đang sửa và nguồn khi lưu/xác nhận. Chặn mất quyền và xung đột, hướng dẫn đọc lại bản hiện hành. | A1.3–A1.4 |
 | FR-005 | Quản lý định danh, chủ trì, báo cáo ghim và metadata cuộc họp tối thiểu. Kiểm điều kiện tạo, bắt đầu, tham gia và kết thúc theo D006-03. | A2.1, A2.3, A3.2 |
 | FR-006 | Tham gia nhúng trên desktop hỗ trợ, có camera, mic, video và chia sẻ màn hình. Cung cấp Meeting Link đúng quyền khi nhúng không khả dụng. | A2.1–A2.2 |

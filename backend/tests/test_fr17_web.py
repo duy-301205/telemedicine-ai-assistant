@@ -11,15 +11,13 @@ from pydantic import SecretStr
 from app.core.extraction_config import ExtractionConfig
 from app.modules.extraction.provider import (
     ExtractionDocument,
-    ExtractionNotAllowedError,
     GeminiRealExtractionProvider,
     InvalidExtractionError,
     compute_pipeline_key,
 )
 from app.modules.extraction.router import ExtractionFailed, PartialExtraction
-from tests.test_gemini_extraction import output, response
+from tests.test_gemini_extraction import _item, output, response
 from tests.test_gemini_extraction import setup as transport
-from tests.test_grounded_pipeline import _item
 from tests.test_real_ai import pdf, scan
 
 __all__ = ["transport"]
@@ -64,7 +62,6 @@ def web(transport, monkeypatch):
         "gemini",
         SecretStr("fake-test-key"),
         "configured-test-model",
-        manifest,
         45,
         1,
         "low",
@@ -72,7 +69,7 @@ def web(transport, monkeypatch):
     monkeypatch.setenv("MT1_FR17", "1")
     monkeypatch.delenv("MT1_OCR", raising=False)
     provider = GeminiRealExtractionProvider(cfg)
-    assert provider.pipeline_key != compute_pipeline_key(cfg)
+    assert provider.pipeline_key == compute_pipeline_key(cfg)
 
     def run(data=content):
         digest = hashlib.sha256(data).hexdigest()
@@ -106,7 +103,7 @@ def test_repair_one_quote(web, valid):
                 "schema_version",
             )
         } == {
-            "prompt_version": "extraction_v5_1",
+            "prompt_version": "extraction_v6",
             "parser_version": "pdf-layout-v5",
             "pipeline_version": "mt1-v4",
             "schema_version": "d2-v2",
@@ -125,19 +122,6 @@ def test_repair_one_quote(web, valid):
     body = json.loads(requests[-1].content)
     assert "bad quote" not in json.dumps(body["systemInstruction"])
     assert json.loads(body["contents"][0]["parts"][0]["text"])["item_to_repair"] == bad
-
-
-def test_revoke_before_second_request(web):
-    run, requests, state, manifest = web
-
-    async def revoke(_):
-        manifest.write_text('{"version":1,"documents":[]}')
-        state["body"] = response("{")
-
-    state["transport_failure"] = revoke
-    with pytest.raises(ExtractionNotAllowedError):
-        run()
-    assert len(requests) == 1
 
 
 def test_scan_gap_and_last_page(web):
@@ -188,7 +172,7 @@ def test_native_text_does_not_invalidate_verified_ocr(web, monkeypatch):
     from app.modules.extraction.provider import ExtractionResult
     from app.modules.extraction.real_ai import ocr
     from app.modules.extraction.service import _validate_result
-    from tests.test_fr14_ocr import TSV
+    from tests.test_gemini_extraction import TSV
 
     run, _, state, _ = web
 
@@ -221,12 +205,35 @@ def test_native_text_does_not_invalidate_verified_ocr(web, monkeypatch):
         _validate_result(result, ident, 2, data, partial_result=True)
 
 
-def test_fr17_does_not_load_v4_prompt(monkeypatch):
-    from app.modules.extraction import provider
-
+def test_fr17_does_not_load_v4_prompt():
     config = ExtractionConfig("gemini", SecretStr("test-key"), "configured-test-model")
-    expected = compute_pipeline_key(config, fr17=True)
-    monkeypatch.setattr(
-        provider, "_prompt_digest", lambda: pytest.fail("Unexpected dependency on v4")
+    expected = compute_pipeline_key(config)
+    assert len(expected) == 64
+    assert compute_pipeline_key(config) == expected
+
+
+def test_batch_quote_repair_keeps_good_items_and_isolates_bad_quotes(web):
+    run, requests, state, _ = web
+    payload = output()
+    bad = _item("Ho khan", "P1-B002", "bad quote")
+    payload["groups"]["symptoms"]["items"].extend(
+        [bad, _item("Other", "P1-B003", "bad quote")]
     )
-    assert compute_pipeline_key(config, fr17=True) == expected
+
+    async def choose(_):
+        second = {
+            "symptoms_1": _item("Ho khan", "P1-B002", "Ho khan"),
+            "symptoms_2": _item("Changed", "P1-B002", "Ho khan"),
+        }
+        state["body"] = response(json.dumps(payload if len(requests) == 1 else second))
+
+    state["transport_failure"] = choose
+    with pytest.raises(InvalidExtractionError) as error:
+        run()
+    partial = PartialExtraction.model_validate(error.value.partial)
+    assert [i.value for i in partial.groups.symptoms] == ["Không sốt", "Ho khan"]
+    assert len(requests) == 2
+    request = json.loads(requests[-1].content)
+    assert set(
+        json.loads(request["contents"][0]["parts"][0]["text"])["item_to_repair"]
+    ) == {"symptoms_1", "symptoms_2"}

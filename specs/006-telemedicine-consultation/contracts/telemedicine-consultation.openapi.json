@@ -1587,6 +1587,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "partialReviewed": {"type":"boolean","default":false,"description":"Partial medical source requires explicit review and a saved doctor note. Otherwise 409 PARTIAL_REVIEW_REQUIRED."},
           "expectedDraftRevision": {
             "type": "integer",
             "minimum": 1
@@ -1654,6 +1655,7 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "doctorName": {"anyOf":[{"type":"string"},{"type":"null"}]},
           "summary": {
             "$ref": "#/components/schemas/ConfirmedSummary"
           },

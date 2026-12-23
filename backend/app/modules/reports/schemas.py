@@ -18,7 +18,13 @@ from pydantic import (
 from app.modules.extraction.details import ItemMetadata
 
 SourceState = Literal[
-    "missing", "not_processed", "in_progress", "no_fixture", "failed", "valid"
+    "missing",
+    "not_processed",
+    "in_progress",
+    "no_fixture",
+    "failed",
+    "valid",
+    "partial",
 ]
 MedicalGroup = Literal[
     "symptoms", "medical_history", "medications", "allergies", "lab_test_times"
@@ -58,7 +64,9 @@ class SourceReadiness(ReportModel):
 
     @model_validator(mode="after")
     def check_readiness(self) -> Self:
-        if self.canGenerate != ("valid" in (self.medicalRecord, self.xray)):
+        if self.xray == "partial" or self.canGenerate != (
+            self.medicalRecord in ("valid", "partial") or self.xray == "valid"
+        ):
             raise ValueError("Readiness is inconsistent with source states.")
         return self
 
@@ -189,6 +197,11 @@ class MedicalSourceSnapshot(ReportModel):
     provenance: SourceProvenance
     documentDigest: Digest | None
     facts: list[MedicalFact]
+    incompleteGroups: list[MedicalGroup] = Field(
+        default_factory=list, exclude_if=lambda v: not v
+    )
+    affectedPages: list[int] = Field(default_factory=list, exclude_if=lambda v: not v)
+    missingPages: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @model_validator(mode="after")
     def check_source(self) -> Self:
@@ -199,7 +212,23 @@ class MedicalSourceSnapshot(ReportModel):
             raise ValueError("Document identity and digest must be supplied together.")
         if source.state == "valid" and source.resourceId is None:
             raise ValueError("Valid medical results require a document.")
-        if self.facts and (source.state != "valid" or source.resourceId is None):
+        if source.state == "partial":
+            if (
+                not self.incompleteGroups
+                or not self.facts
+                or any(
+                    f.citation is None or (f.metadata and f.metadata.warning_codes)
+                    for f in self.facts
+                )
+            ):
+                raise ValueError(
+                    "Partial snapshots require grounded facts and explicit gaps"
+                )
+        elif self.incompleteGroups or self.affectedPages or self.missingPages:
+            raise ValueError("Unexpected partial metadata")
+        if self.facts and (
+            source.state not in ("valid", "partial") or source.resourceId is None
+        ):
             raise ValueError("Medical facts require a valid document source.")
         if any(
             fact.citation is not None and fact.citation.documentId != source.resourceId
@@ -222,6 +251,8 @@ class XraySourceSnapshot(ReportModel):
             raise ValueError("Invalid X-ray provenance.")
         if (source.resourceId is None) != (self.imageDigest is None):
             raise ValueError("Image identity and digest must be supplied together.")
+        if source.state == "partial":
+            raise ValueError("Unexpected partial X-ray")
         if source.state != "valid":
             if self.predictions:
                 raise ValueError("Predictions require a valid X-ray result.")
@@ -321,7 +352,13 @@ class ReportDocument(ReportVersionMetadata):
         return self
 
 
+class ClinicalRow(ReportModel):
+    statementIds: list[str]
+    cells: dict[str, str]
+
+
 class ReportDetail(ReportViewState):
+    clinicalRows: list[ClinicalRow] = Field(default_factory=list)
     report: ReportDocument
 
 

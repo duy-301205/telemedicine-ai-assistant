@@ -8,9 +8,7 @@ from starlette.exceptions import HTTPException
 from app.modules.extraction.real_ai import ocr, parse_pdf, pdf_parser
 from app.modules.extraction.real_ai.extraction_schema import Evidence
 from app.modules.extraction.real_ai.grounding import ground_evidence
-from tests.test_fr14_ocr import TSV
-from tests.test_fr17_trial import raw
-from tests.test_grounded_pipeline import _item
+from tests.test_gemini_extraction import TSV, _item, raw
 from tests.test_real_ai import history, medicines, pdf, scan
 
 

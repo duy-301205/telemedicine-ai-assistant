@@ -116,12 +116,13 @@ def _validate_snapshot(snapshot: SourceSnapshot) -> SourceSnapshot:
 def _build_medical_section(
     state: SourceState,
     facts: list[MedicalFact],
+    incomplete: list[MedicalGroup],
     statements: list[ReportStatement],
     gaps: list[Gap],
     checklist: list[ChecklistItem],
     evidence: list[EvidenceReference],
 ) -> None:
-    if state != "valid":
+    if state not in ("valid", "partial"):
         for group in _MEDICAL_GROUP_ORDER:
             gaps.append(Gap(group=group, reason=state))
         checklist.append(
@@ -143,6 +144,10 @@ def _build_medical_section(
     for group in _MEDICAL_GROUP_ORDER:
         label = _MEDICAL_GROUP_LABELS[group]
         group_facts = grouped[group]
+        if group in incomplete:
+            gaps.append(Gap(group=group, reason="unverified"))
+            if not group_facts:
+                continue
         if not group_facts:
             gaps.append(Gap(group=group, reason="not_in_source"))
             checklist.append(
@@ -312,7 +317,7 @@ class RuleBasedReportGenerator:
         medical_state = validated.medicalRecord.provenance.state
         xray_state = validated.xray.provenance.state
 
-        if "valid" not in (medical_state, xray_state):
+        if medical_state not in ("valid", "partial") and xray_state != "valid":
             raise NoValidSourceError("REPORT_NO_VALID_SOURCE")
 
         statements: list[ReportStatement] = []
@@ -320,9 +325,28 @@ class RuleBasedReportGenerator:
         checklist: list[ChecklistItem] = []
         evidence: list[EvidenceReference] = []
 
+        medical = validated.medicalRecord
+        if medical_state == "partial":
+            warning = (
+                "Hồ sơ trích xuất một phần. Cần đối chiếu các nhóm "
+                + ", ".join(_MEDICAL_GROUP_LABELS[g] for g in medical.incompleteGroups)
+                + "."
+            )
+            if medical.affectedPages:
+                warning += (
+                    " Trang đọc chưa đủ: "
+                    + ", ".join(map(str, medical.affectedPages))
+                    + "."
+                )
+            if medical.missingPages:
+                warning += " Còn trang chưa xử lý."
+            checklist.append(
+                ChecklistItem(id="chk-mt1-partial", reason="unverified", text=warning)
+            )
         _build_medical_section(
             medical_state,
-            validated.medicalRecord.facts,
+            medical.facts,
+            medical.incompleteGroups,
             statements,
             gaps,
             checklist,

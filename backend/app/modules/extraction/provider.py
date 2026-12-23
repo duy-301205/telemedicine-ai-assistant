@@ -11,21 +11,16 @@ from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from app.core.extraction_config import (
-    DocumentNotApproved,
     ExtractionConfig,
     ExtractionConfigurationError,
-    require_synthetic_approval,
 )
 from app.modules.documents.validation import ValidatedPdf
-from app.modules.extraction.real_ai.gemini_provider import PROMPT_VERSION
-from app.modules.extraction.real_ai.pdf_parser import UnsupportedDocument
-from app.modules.extraction.real_ai.pipeline import (
-    PARSER_VERSION,
-    PIPELINE_VERSION,
-    SCHEMA_VERSION,
-    ExtractionPipeline,
+from app.modules.extraction.real_ai.fr17 import (
+    PagePipeline,
     PipelineError,
+    versions,
 )
+from app.modules.extraction.real_ai.pdf_parser import UnsupportedDocument
 
 
 class ExtractionUnavailableError(Exception):
@@ -49,10 +44,6 @@ class ExtractionConfigError(Exception):
 
 class ExtractionQuotaError(Exception):
     """Raised when upstream provider quota is exhausted."""
-
-
-class ExtractionNotAllowedError(Exception):
-    """Raised when a PDF is outside the approved synthetic manifest."""
 
 
 class UnsupportedDocumentError(Exception):
@@ -88,28 +79,11 @@ class ExtractionProvider(Protocol):
 
 
 _DEFAULT_FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
-_PROMPTS_DIR = Path(__file__).resolve().parent / "real_ai" / "prompts"
 
 
-def _prompt_digest() -> str:
-    prompt_path = _PROMPTS_DIR / f"{PROMPT_VERSION}.txt"
-    return hashlib.sha256(prompt_path.read_text(encoding="utf-8").encode()).hexdigest()
-
-
-def compute_pipeline_key(config: ExtractionConfig, *, fr17: bool = False) -> str:
+def compute_pipeline_key(config: ExtractionConfig) -> str:
     """Deterministic SHA-256 of normalized real-extraction configuration without secrets."""
-    if fr17:
-        from .real_ai.fr17 import versions
-
-        variant = versions()
-    else:
-        variant = {
-            "prompt_version": PROMPT_VERSION,
-            "prompt_digest": _prompt_digest(),
-            "parser_version": PARSER_VERSION,
-            "pipeline_version": PIPELINE_VERSION,
-            "schema_version": SCHEMA_VERSION,
-        }
+    variant = versions()
     canonical = json.dumps(
         {
             "provider": config.provider,
@@ -293,31 +267,23 @@ class MockExtractionProvider:
 
 
 class GeminiRealExtractionProvider:
-    """Adapter executing the shared MT1 ExtractionPipeline for Web integration."""
+    """Adapter executing the shared MT1 PagePipeline for Web integration."""
 
     def __init__(
         self,
         config: ExtractionConfig,
         *,
-        pipeline: ExtractionPipeline | None = None,
+        pipeline: PagePipeline | None = None,
     ) -> None:
-        if config.provider != "gemini" or config.manifest is None:
+        if config.provider != "gemini":
             raise ExtractionConfigError("Gemini provider configuration is incomplete")
         self._config = config
-        fr17 = pipeline is None and os.environ.get("MT1_FR17") == "1"
-        if fr17:
-            from .real_ai.fr17 import PagePipeline
-
-            self._pipeline = PagePipeline(config)
-        else:
-            self._pipeline = pipeline or ExtractionPipeline(config)
-        self.prompt_version = "extraction_v5_1" if fr17 else PROMPT_VERSION
-        self.pipeline_key = compute_pipeline_key(config, fr17=fr17)
+        self._pipeline = pipeline or PagePipeline(config)
+        self.prompt_version = "extraction_v6"
+        self.pipeline_key = compute_pipeline_key(config)
 
     def _regions(self, groups, document):
         """Freeze only grounded FR17 spans before public adaptation. Never serialize this set."""
-        if self.prompt_version != "extraction_v5_1":
-            return None
         return frozenset(
             json.dumps(
                 [
@@ -333,15 +299,7 @@ class GeminiRealExtractionProvider:
             for ev in item["evidence"]
         )
 
-    def validate_synthetic_allowlist(self, content: bytes) -> None:
-        assert self._config.manifest is not None
-        try:
-            require_synthetic_approval(content, self._config.manifest)
-        except DocumentNotApproved as exc:
-            raise ExtractionNotAllowedError(str(exc)) from None
-
     def extract(self, document: ExtractionDocument) -> ExtractionResult:
-        self.validate_synthetic_allowlist(document.content)
         validated = ValidatedPdf(
             size_bytes=len(document.content),
             page_count=document.page_count,
@@ -353,8 +311,6 @@ class GeminiRealExtractionProvider:
             )
         except UnsupportedDocument:
             raise UnsupportedDocumentError("UNSUPPORTED_DOCUMENT") from None
-        except DocumentNotApproved as exc:
-            raise ExtractionNotAllowedError(str(exc)) from None
         except PipelineError as exc:
             if exc.code == "UNSUPPORTED_DOCUMENT":
                 raise UnsupportedDocumentError(exc.code) from None

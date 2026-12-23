@@ -192,10 +192,25 @@ class ExtractionFailed(_StrictModel):
     last_attempt: ExtractionAttempt | None = None
 
 
+class ExtractionPartial(ExtractionFailed):
+    status: Literal["partial"]
+    last_attempt: ExtractionAttempt
+
+    @model_validator(mode="after")
+    def require_partial(self):
+        if self.last_attempt.partial is None:
+            raise ValueError("Missing partial result")
+        return self
+
+
 ExtractionResponse = (
-    ExtractionNotStarted | ExtractionSuccess | ExtractionNoFixture | ExtractionFailed
+    ExtractionNotStarted
+    | ExtractionSuccess
+    | ExtractionNoFixture
+    | ExtractionFailed
+    | ExtractionPartial
 )
-ProcessExtractionResponse = ExtractionSuccess | ExtractionNoFixture
+ProcessExtractionResponse = ExtractionSuccess | ExtractionNoFixture | ExtractionPartial
 
 
 @router.get(

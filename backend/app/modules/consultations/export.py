@@ -1,38 +1,32 @@
 """JSON and PDF export renderer for immutable doctor-confirmed reports."""
 
 import json
-from io import BytesIO
 from pathlib import Path
 from uuid import UUID
 
 from pydantic import ValidationError
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.units import mm
-from reportlab.platypus import (
-    Paragraph,
-    SimpleDocTemplate,
-    Spacer,
-    Table,
-    TableStyle,
-)
+from reportlab.platypus import Paragraph
 
 from app.modules.consultations.schemas import ConfirmedDetail, ConsultationModel
 from app.modules.reports.export import (
-    _FONT_BOLD,
-    _FONT_REGULAR,
     ReportExportError,
+    _document,
     _esc,
     _fmt_dt,
+    _groups,
     _register_fonts,
     _styles,
 )
-from app.modules.reports.schemas import ExportFormat
+from app.modules.reports.schemas import ExportFormat, MedicalFact
 
 
 class ConfirmedReportExportProjection(ConsultationModel):
     """Canonical projection shared between JSON and PDF confirmed report exports."""
 
+    facts: list[MedicalFact] = []
+    doctorName: str | None = None
+    groups: dict[str, str] = {}
+    gaps: dict[str, str] = {}
     caseId: UUID
     detail: ConfirmedDetail
     generatorId: str | None = None
@@ -49,60 +43,16 @@ def _render_pdf_bytes(
     summary = detail.summary
     source = summary.source
 
-    buffer = BytesIO()
-    margin = 18 * mm
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        leftMargin=margin,
-        rightMargin=margin,
-        topMargin=22 * mm,
-        bottomMargin=20 * mm,
-        title=f"Bao cao bac si xac nhan v{summary.version}",
-        author="Telemedicine AI Prototype",
-    )
-    frame_width = A4[0] - 2 * margin
-
-    def _draw_chrome(canvas, _doc) -> None:
-        canvas.saveState()
-        page_w, page_h = A4
-        canvas.setFont(_FONT_BOLD, 8)
-        canvas.setFillColor(colors.HexColor("#475569"))
-        canvas.drawString(margin, page_h - 12 * mm, "BÁO CÁO BÁC SĨ XÁC NHẬN")
-        canvas.setFont(_FONT_REGULAR, 8)
-        canvas.drawRightString(
-            page_w - margin,
-            page_h - 12 * mm,
-            f"v{summary.version} · {summary.id}",
-        )
-        canvas.setStrokeColor(colors.HexColor("#CBD5E1"))
-        canvas.line(margin, page_h - 14.5 * mm, page_w - margin, page_h - 14.5 * mm)
-
-        canvas.line(margin, 14 * mm, page_w - margin, 14 * mm)
-        canvas.setFont(_FONT_REGULAR, 8)
-        canvas.drawString(
-            margin,
-            9.5 * mm,
-            "Tài liệu hỗ trợ chuẩn bị hội chẩn — Không phải chẩn đoán xác định hoặc chỉ định điều trị",
-        )
-        canvas.drawRightString(
-            page_w - margin, 9.5 * mm, f"Trang {canvas.getPageNumber()}"
-        )
-        canvas.restoreState()
-
-    current_label = (
-        "Bản xác nhận hiện hành"
-        if summary.isCurrent
-        else "Bản xác nhận lịch sử (không phải bản hiện hành)"
-    )
+    title = "BÁO CÁO BÁC SĨ XÁC NHẬN"
+    status = "ĐÃ XÁC NHẬN" if summary.isCurrent else "BẢN LỊCH SỬ"
+    doctor = _esc(projection.doctorName or "Chưa có tên hiển thị")
     story = [
-        Paragraph("BÁO CÁO BÁC SĨ XÁC NHẬN", styles["title"]),
+        Paragraph(title, styles["title"]),
         Paragraph(
-            f"Trạng thái: {_esc(current_label)} — Phiên bản bác sĩ xác nhận tách biệt với bản AI sơ bộ.",
+            f"<b>Bác sĩ xác nhận</b>   {doctor}   ·   {_fmt_dt(summary.confirmedAt)}",
             styles["subtitle"],
         ),
     ]
-
     warnings: list[str] = []
     if not summary.isCurrent:
         warnings.append(
@@ -110,169 +60,55 @@ def _render_pdf_bytes(
         )
     if source.stale:
         warnings.append(
-            "Nguồn dữ liệu (hồ sơ/ảnh X-quang) đã thay đổi hoặc stale so với bản AI gốc của phiên bản này."
+            "Nguồn dữ liệu (hồ sơ/ảnh X-quang) đã thay đổi so với bản AI gốc của phiên bản này."
         )
     if source.generatorChanged:
-        warnings.append(
-            "Phiên bản AI generator hiện tại đã thay đổi so với lúc tạo bản AI nguồn."
-        )
+        warnings.append("Bộ tạo báo cáo đã thay đổi từ khi lập bản sơ bộ.")
     if not source.isCurrent:
         warnings.append("Bản AI tham chiếu không còn là bản AI hiện hành của ca.")
 
-    if warnings:
-        warning_table = Table(
-            [
-                [
-                    Paragraph(
-                        "<b>Cảnh báo nguồn & lịch sử:</b> "
-                        + " ".join(_esc(item) for item in warnings),
-                        styles["warning"],
-                    )
-                ]
-            ],
-            colWidths=[frame_width],
-        )
-        warning_table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FEF3C7")),
-                    ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#F59E0B")),
-                    ("TOPPADDING", (0, 0), (-1, -1), 6),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ]
-            )
-        )
-        story.extend([warning_table, Spacer(1, 6)])
-
-    story.append(
-        Paragraph("I. Thông tin định danh, phiên bản & xác nhận", styles["section"])
-    )
-    generator_label = (
-        f"{_esc(projection.generatorId)} v{_esc(projection.generatorVersion)}"
-        if projection.generatorId and projection.generatorVersion
-        else "Không ghi nhận"
-    )
-    meta_rows = [
-        [
-            Paragraph("Confirmed ID", styles["cell_bold"]),
-            Paragraph(_esc(summary.id), styles["cell"]),
-            Paragraph("Version", styles["cell_bold"]),
-            Paragraph(
-                f"v{summary.version} (schema v{detail.schemaVersion})",
-                styles["cell"],
-            ),
-        ],
-        [
-            Paragraph("Case ID", styles["cell_bold"]),
-            Paragraph(_esc(projection.caseId), styles["cell"]),
-            Paragraph("Confirmed At (UTC)", styles["cell_bold"]),
-            Paragraph(_esc(_fmt_dt(summary.confirmedAt)), styles["cell"]),
-        ],
-        [
-            Paragraph("Confirmed By", styles["cell_bold"]),
-            Paragraph(_esc(summary.confirmedBy), styles["cell"]),
-            Paragraph("AI Generator", styles["cell_bold"]),
-            Paragraph(generator_label, styles["cell"]),
-        ],
-        [
-            Paragraph("AI Report ID", styles["cell_bold"]),
-            Paragraph(_esc(summary.aiReportId), styles["cell"]),
-            Paragraph("Draft Revision", styles["cell_bold"]),
-            Paragraph(f"rev {detail.draftRevision}", styles["cell"]),
-        ],
-        [
-            Paragraph("Draft ID", styles["cell_bold"]),
-            Paragraph(_esc(detail.draftId), styles["cell"]),
-            Paragraph("Trạng thái", styles["cell_bold"]),
-            Paragraph("Hiện hành" if summary.isCurrent else "Lịch sử", styles["cell"]),
-        ],
-    ]
-    meta_table = Table(
-        meta_rows,
-        colWidths=[28 * mm, 64 * mm, 32 * mm, frame_width - 124 * mm],
-    )
-    meta_table.setStyle(
-        TableStyle(
-            [
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
-                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F8FAFC")),
-                ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#F8FAFC")),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-                ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-            ]
-        )
-    )
-    story.append(meta_table)
-
+    for warning in warnings:
+        story.append(Paragraph(_esc(warning), styles["warning"]))
     story.append(
         Paragraph(
-            "II. Nội dung báo cáo đã xác nhận (Phân tách AI sơ bộ và Bác sĩ xác nhận)",
-            styles["section"],
+            "Các mục không có dấu “Bác sĩ sửa” được giữ nguyên từ AI sơ bộ.",
+            styles["muted"],
         )
     )
-    if detail.statements:
-        for stmt in detail.statements:
-            origin_label = (
-                "AI_GENERATED — AI sơ bộ (giữ nguyên)"
-                if stmt.origin == "AI_GENERATED"
-                else "DOCTOR_AUTHORED — Bác sĩ xác nhận chỉnh sửa"
-            )
-            ev_text = (
-                ", ".join(_esc(eid) for eid in stmt.evidenceIds)
-                if stmt.evidenceIds
-                else "Không có citation AI (nội dung bác sĩ biên soạn)"
-            )
-            story.append(
-                Paragraph(
-                    f"• <b>[{_esc(stmt.statementId)}]</b> [{_esc(origin_label)}]<br/>"
-                    f"{_esc(stmt.text)}<br/>"
-                    f"<i>Nguồn tham chiếu: {ev_text}</i>",
-                    styles["body"],
-                )
-            )
+    rows = {}
+    for stmt in detail.statements:
+        group = projection.groups.get(stmt.statementId, "other")
+        rows.setdefault(group, []).append(
+            (stmt.text, stmt.origin == "DOCTOR_AUTHORED", "")
+        )
+    _groups(story, styles, rows, projection.gaps, projection.facts)
+    if not rows:
+        story.append(
+            Paragraph("Không có nhận định trong bản xác nhận.", styles["muted"])
+        )
+    story.append(Paragraph("Ghi chú của bác sĩ", styles["group"]))
+    if detail.content.notes:
+        story.append(
+            Paragraph(_esc(detail.content.notes).replace("\n", "<br/>"), styles["body"])
+        )
     else:
+        story.append(Paragraph("Không có ghi chú bổ sung.", styles["muted"]))
+    removed = sum(edit.replacement is None for edit in detail.content.edits)
+    if removed:
         story.append(
             Paragraph(
-                "• Không còn nhận định hiệu lực nào trong bản xác nhận.",
+                f"Bác sĩ đã loại {removed} nhận định khỏi bản AI sơ bộ.",
                 styles["muted"],
             )
         )
-
-    removed_ids = [
-        edit.statementId for edit in detail.content.edits if edit.replacement is None
-    ]
-    story.append(
-        Paragraph("III. Nhận định AI đã được bác sĩ loại bỏ", styles["section"])
+    return _document(
+        story,
+        title,
+        summary.version,
+        projection.caseId,
+        f"{projection.caseId} / {summary.id} / {summary.confirmedBy} / {summary.aiReportId} / {detail.draftId}",
+        status,
     )
-    if removed_ids:
-        for sid in removed_ids:
-            story.append(
-                Paragraph(
-                    f"• <b>[{_esc(sid)}]</b> Đã được bác sĩ loại bỏ khỏi bản xác nhận.",
-                    styles["muted"],
-                )
-            )
-    else:
-        story.append(
-            Paragraph("• Không có nhận định AI nào bị loại bỏ.", styles["muted"])
-        )
-
-    story.append(Paragraph("IV. Ghi chú bổ sung của bác sĩ", styles["section"]))
-    if detail.content.notes:
-        for line in detail.content.notes.splitlines() or [detail.content.notes]:
-            story.append(Paragraph(_esc(line), styles["body"]))
-    else:
-        story.append(
-            Paragraph("• Chưa có dữ liệu (không có ghi chú bổ sung).", styles["muted"])
-        )
-
-    doc.build(story, onFirstPage=_draw_chrome, onLaterPages=_draw_chrome)
-    return buffer.getvalue()
 
 
 class ConfirmedReportExportRenderer:

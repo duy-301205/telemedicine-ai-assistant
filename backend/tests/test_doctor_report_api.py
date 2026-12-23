@@ -197,3 +197,92 @@ def test_doctor_report_http_flow_csrf_and_resource_scope(
     assert http.request("GET", base, access=admin_auth.token).status_code == 404
     other = f"/api/medical-record/cases/{other_case}/doctor-reports/confirmed/{confirmed_id}"
     assert http.request("GET", other, access=doctor.token).status_code == 404
+
+
+def test_partial_medical_only_review_required(
+    report_db, report_case, auth_config, auth_clock
+):
+    from sqlalchemy import select
+
+    from app.db.medical_record_models import MedicalExtraction
+
+    case, _, doctor = report_case
+    t = MedicalExtraction.__table__
+    with report_db.begin() as conn:
+        row = conn.execute(select(t)).mappings().one()
+        groups = row["groups"]
+        states = {
+            k: "partial" if k == "symptoms" else "documented" if v else "unverified"
+            for k, v in groups.items()
+        }
+        attempt = dict(
+            source="gemini",
+            status="failed",
+            error_code="INVALID_EXTRACTION",
+            model="test",
+            prompt_version="extraction_v6",
+            pipeline_key="a" * 64,
+            attempted_at=row["updated_at"].isoformat(),
+            partial=dict(groups=groups, group_status=states),
+        )
+        conn.execute(
+            t.update()
+            .where(t.c.document_id == row["document_id"])
+            .values(
+                source="gemini",
+                status="failed",
+                error_code="INVALID_EXTRACTION",
+                groups=None,
+                pipeline_key="a" * 64,
+                last_attempt=attempt,
+            )
+        )
+    app = create_app(enable_auth=True)
+    app.state.database_engine = report_db
+    app.state.auth_config = auth_config
+    app.state.auth_clock = auth_clock
+    http = AuthHTTP(app, auth_config.origin)
+
+    def call(method, url, **kwargs):
+        return http.request(
+            method,
+            url,
+            access=doctor.token,
+            headers={"Idempotency-Key": str(uuid4())},
+            **kwargs,
+        )
+
+    base = f"/api/medical-record/cases/{case}"
+    extraction = call("GET", f"{base}/documents/{row['document_id']}/extraction")
+    assert extraction.json()["status"] == "partial"
+    readiness = call("GET", base + "/reports").json()["readiness"]
+    assert readiness["medicalRecord"] == "partial" and readiness["canGenerate"]
+    result = call(
+        "POST",
+        base + "/reports",
+        json={"sourceToken": readiness["sourceToken"], "expectedCurrentReportId": None},
+    )
+    assert result.status_code == 201
+    report = result.json()["report"]
+    assert report["checklist"][0]["id"] == "chk-mt1-partial"
+    assert len(report["statements"]) == 4
+    assert {"group": "allergies", "reason": "unverified"} in report["gaps"]
+    draft = f"{base}/doctor-reports/ai/{report['id']}/draft"
+    for rev, notes in enumerate(
+        [None, "Reviewed missing allergy information and symptoms"], 1
+    ):
+        body = {"expectedRevision": rev - 1, "content": {"edits": [], "notes": notes}}
+        assert call("PUT", draft, json=body).status_code == 200
+        payload = {
+            "expectedDraftRevision": rev,
+            "expectedCurrentConfirmedReportId": None,
+        }
+        blocked = call("POST", draft + "/confirm", json=payload)
+        assert (
+            blocked.status_code == 409
+            and blocked.json()["code"] == "PARTIAL_REVIEW_REQUIRED"
+        )
+        confirmed = call(
+            "POST", draft + "/confirm", json={**payload, "partialReviewed": True}
+        )
+        assert confirmed.status_code == (201 if notes else 409)

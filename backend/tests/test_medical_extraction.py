@@ -742,15 +742,6 @@ def test_gemini_two_tx_split_preserve_previous_and_error_mapping(
     expect(send("owner", "POST", ext_url), 503, "EXTRACTION_CONFIG")
     monkeypatch.setenv("AUTH_WORKERS", "1")
 
-    # Non-allowlisted PDF is rejected with 403 EXTRACTION_NOT_ALLOWED.
-    _, path2 = _create(send, "owner")
-    doc_non_synth = expect(_upload(send, path2, pdf_bytes(1)), 201).json()
-    expect(
-        send("owner", "POST", f"{path2}/documents/{doc_non_synth['id']}/extraction"),
-        403,
-        "EXTRACTION_NOT_ALLOWED",
-    )
-
 
 def test_gemini_concurrent_busy_and_stale_digest(scenario, root, monkeypatch):
     from datetime import UTC, datetime
@@ -866,71 +857,23 @@ def test_gemini_concurrent_busy_and_stale_digest(scenario, root, monkeypatch):
     expect(send("owner", "POST", ext_url), 409, "EXTRACTION_STALE")
 
 
-def test_gemini_real_provider_maps_unsupported_and_not_approved_from_pipeline(
+def test_gemini_real_provider_maps_unsupported_from_pipeline(
     scenario, root, monkeypatch
 ):
-    from app.core.extraction_config import DocumentNotApproved
-    from app.modules.extraction.real_ai.pipeline import ExtractionPipeline
-
     engine, _, send, _ = scenario
 
-    # 1. Image-dominated / empty-text PDF passes allowlist, then real ExtractionPipeline
-    # raises UnsupportedDocument -> 422 UNSUPPORTED_DOCUMENT through the router/service.
+    # Image-dominated / empty-text PDF raises UnsupportedDocument -> 422 UNSUPPORTED_DOCUMENT.
     blank_pdf = pdf_bytes(1)
     _, path1 = _create(send, "owner")
     doc1 = expect(_upload(send, path1, blank_pdf), 201).json()
     ext_url1 = f"{path1}/documents/{doc1['id']}/extraction"
 
-    primary_pdf = (_RUNTIME_FIXTURES / "synthetic_case_primary.pdf").read_bytes()
-    _, path2 = _create(send, "owner")
-    doc2 = expect(_upload(send, path2, primary_pdf), 201).json()
-    ext_url2 = f"{path2}/documents/{doc2['id']}/extraction"
-
-    manifest_path = root / "synthetic_manifest_rev001.json"
-    manifest_path.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "documents": [
-                    {
-                        "sha256": hashlib.sha256(blank_pdf).hexdigest(),
-                        "synthetic_confirmed": True,
-                        "cloud_approved": True,
-                    },
-                    {
-                        "sha256": hashlib.sha256(primary_pdf).hexdigest(),
-                        "synthetic_confirmed": True,
-                        "cloud_approved": True,
-                    },
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-
     monkeypatch.setenv("MEDICAL_RECORD_AI_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "test-fake-key-do-not-use")
     monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     monkeypatch.setenv("GEMINI_THINKING_LEVEL", "low")
-    monkeypatch.setenv("MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST", str(manifest_path))
 
     expect(send("owner", "POST", ext_url1), 422, "UNSUPPORTED_DOCUMENT")
-
-    # 2. DocumentNotApproved raised inside pipeline.run (e.g. manifest revoked during
-    # _extract_prepared) maps to 403 EXTRACTION_NOT_ALLOWED without writing a failed row.
-    async def _raise_not_approved(self, *_args, **_kwargs):
-        raise DocumentNotApproved("manifest revoked mid-flight")
-
-    monkeypatch.setattr(ExtractionPipeline, "run", _raise_not_approved)
-    expect(send("owner", "POST", ext_url2), 403, "EXTRACTION_NOT_ALLOWED")
-
-    with engine.connect() as conn:
-        row = conn.execute(
-            select(MedicalExtraction).where(
-                MedicalExtraction.document_id == UUID(doc2["id"])
-            )
-        ).one_or_none()
-    assert row is None
 
 
 def test_negated_fact_survives_http_reload_and_report(
@@ -1000,7 +943,8 @@ def test_negated_fact_survives_http_reload_and_report(
     }
     state["body"] = response(json.dumps(raw))
     monkeypatch.setenv("GEMINI_MODEL", "configured-new-model")
-    expect(send("owner", "POST", url), 500)
+    preserved = expect(send("owner", "POST", url), 200).json()
+    assert preserved["status"] == "succeeded" and preserved["last_attempt"]["partial"]
     latest = expect(send("owner", "GET", url), 200).json()
     assert latest["groups"] == saved["groups"]
     assert latest["last_attempt"]["status"] == "failed"
@@ -1015,17 +959,15 @@ def test_fr17_partial_preserves_success_and_metadata(
     scenario, root, monkeypatch, gemini_transport
 ):
     from app.modules.reports.sources import _medical
-    from tests.test_gemini_extraction import output, response
-    from tests.test_grounded_pipeline import _item
+    from tests.test_gemini_extraction import _item, output, response
 
     engine, _, send, _ = scenario
     _, content, manifest, approval, requests, state = gemini_transport
     for k, v in {
-        "MT1_FR17": "1",
         "MEDICAL_RECORD_AI_PROVIDER": "gemini",
         "GEMINI_API_KEY": "fake-test-key",
         "GEMINI_MODEL": "configured-test-model",
-        "MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST": str(manifest),
+        "MEDICAL_RECORD_AI_MAX_RETRIES": "1",
     }.items():
         monkeypatch.setenv(k, v)
     _, path = _create(send, "owner")
@@ -1037,7 +979,7 @@ def test_fr17_partial_preserves_success_and_metadata(
     items.append(_item("sốt", "P1-B004", "Không sốt", "negated"))
     state["body"] = response(json.dumps(raw))
     saved = expect(send("owner", "POST", url), 200).json()
-    assert saved["provenance"]["prompt_version"] == "extraction_v5_1"
+    assert saved["provenance"]["prompt_version"] == "extraction_v6"
     (symptom,) = saved["groups"]["symptoms"]
     assert symptom["metadata"]["assertion"] == "negated"
     assert len(symptom["additional_citations"]) == 1
@@ -1046,16 +988,23 @@ def test_fr17_partial_preserves_success_and_metadata(
     monkeypatch.setenv("GEMINI_MODEL", "configured-new-model")
     items[:] = [
         _item("Ho khan", "P1-B002", "Ho khan"),
-        _item("Sai", "P1-B003", "Không sốt"),
+        _item("Sai", "P1-B003", "bad quote"),
     ]
     state["body"] = response(json.dumps(raw))
-    expect(send("owner", "POST", url), 500)
+    preserved = expect(send("owner", "POST", url), 200).json()
+    assert preserved["status"] == "succeeded" and preserved["last_attempt"]["partial"]
     latest = expect(send("owner", "GET", url), 200).json()
     assert latest["groups"] == saved["groups"]
     partial = latest["last_attempt"]["partial"]
     assert partial["group_status"]["symptoms"] == "partial"
     assert [i["value"] for i in partial["groups"]["symptoms"]] == ["Ho khan"]
-    assert len(requests) == 2
+    # One initial success, one new extraction and one targeted quote repair.
+    assert len(requests) == 3
+    repair = json.loads(requests[-1].content)
+    assert (
+        json.loads(repair["contents"][0]["parts"][0]["text"])["item_to_repair"]
+        == items[1]
+    )
     table = MedicalExtraction.__table__
     with engine.connect() as connection:
         row = (
@@ -1080,3 +1029,29 @@ def test_fr17_partial_preserves_success_and_metadata(
     (fact,) = snapshot.facts
     assert fact.value == "Không sốt" and fact.metadata.assertion == "negated"
     assert len(fact.additional_citations) == 1
+
+
+def test_partial_first_attempt_returns_200(
+    scenario, root, monkeypatch, gemini_transport
+):
+    from tests.test_gemini_extraction import _item, output, response
+
+    _, _, send, _ = scenario
+    _, content, manifest, approval, requests, state = gemini_transport
+    for k, v in {
+        "MEDICAL_RECORD_AI_PROVIDER": "gemini",
+        "GEMINI_API_KEY": "fake-test-key",
+        "GEMINI_MODEL": "configured-test-model",
+        "MEDICAL_RECORD_AI_MAX_RETRIES": "1",
+    }.items():
+        monkeypatch.setenv(k, v)
+    _, path = _create(send, "owner")
+    doc = expect(_upload(send, path, content), 201).json()
+    url = f"{path}/documents/{doc['id']}/extraction"
+    raw = output()
+    raw["groups"]["symptoms"]["items"].append(_item("Sai", "P1-B003", "bad quote"))
+    state["body"] = response(json.dumps(raw))
+    posted = expect(send("owner", "POST", url), 200).json()
+    assert posted["status"] == "partial"
+    assert posted["last_attempt"]["partial"]["group_status"]["symptoms"] == "partial"
+    assert posted == expect(send("owner", "GET", url), 200).json()

@@ -353,6 +353,7 @@
                 "schema": {
                   "oneOf": [
                     {"$ref": "#/components/schemas/ExtractionSuccess"},
+                    {"$ref": "#/components/schemas/ExtractionPartial"},
                     {"$ref": "#/components/schemas/ExtractionNoFixture"}
                   ]
                 }
@@ -736,6 +737,7 @@
         "oneOf": [
           {"$ref": "#/components/schemas/ExtractionNotStarted"},
           {"$ref": "#/components/schemas/ExtractionSuccess"},
+          {"$ref": "#/components/schemas/ExtractionPartial"},
           {"$ref": "#/components/schemas/ExtractionNoFixture"},
           {"$ref": "#/components/schemas/ExtractionFailed"}
         ]
@@ -970,6 +972,7 @@
           "groups": {"symptoms": [],"medical_history": [],"medications": [],"allergies": [],"test_times": []}
         }
       },
+      "ExtractionPartial": {"type":"object","additionalProperties":false,"required":["document_id","source","status","error","last_attempt"],"properties":{"document_id":{"type":"string","format":"uuid"},"source":{"type":"string","enum":["gemini"]},"status":{"type":"string","enum":["partial"]},"error":{"type":"object","additionalProperties":false,"required":["code","retryable"],"properties":{"code":{"type":"string","enum":["EXTRACTION_UNAVAILABLE","INVALID_EXTRACTION","STORAGE_UNAVAILABLE","EXTRACTION_TIMEOUT","EXTRACTION_CONFIG","EXTRACTION_QUOTA","UNSUPPORTED_DOCUMENT","UNVERIFIED_SOURCE"]},"retryable":{"type":"boolean","description":"false cho l\u1ed7i c\u1ea5u h\u00ecnh/quota/t\u00e0i li\u1ec7u kh\u00f4ng h\u1ed7 tr\u1ee3/validation kh\u00f4ng t\u1ef1 kh\u1eafc ph\u1ee5c; true cho l\u1ed7i provider, timeout ho\u1eb7c storage t\u1ea1m th\u1eddi."}}},"configured_source":{"type":"string","enum":["mock","gemini"]},"configuration_changed":{"type":"boolean"},"stale":{"type":"boolean"},"provenance":{"$ref":"#/components/schemas/ExtractionProvenance"},"last_attempt":{"$ref":"#/components/schemas/ExtractionAttempt"}},"description":"Verified subset in last_attempt.partial. The error explains incomplete coverage."},
       "ExtractionFailed": {
         "type": "object",
         "additionalProperties": false,
