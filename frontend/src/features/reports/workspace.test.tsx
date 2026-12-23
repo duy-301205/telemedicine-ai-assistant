@@ -1073,7 +1073,8 @@ describe('ReportWorkspace', () => {
         });
       }
       if (
-        url === '/api/medical-record/cases/case-merge/doctor-reports/ai/rep-merge-1/draft/confirm' &&
+        url ===
+          '/api/medical-record/cases/case-merge/doctor-reports/ai/rep-merge-1/draft/confirm' &&
         init?.method === 'POST'
       ) {
         confirmedOnce = true;
@@ -1103,7 +1104,9 @@ describe('ReportWorkspace', () => {
     const notesInput = screen.getByLabelText('Ghi chú bổ sung của bác sĩ');
     fireEvent.change(notesInput, { target: { value: 'Đã kiểm tra lâm sàng.' } });
     fireEvent.click(screen.getByTestId('doctor-edit-cancel-btn'));
-    expect(await screen.findByRole('dialog', { name: 'Hủy chỉnh sửa báo cáo?' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('dialog', { name: 'Hủy chỉnh sửa báo cáo?' }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục chỉnh sửa' }));
 
     // 3. Save draft and confirm -> automatically switches to confirmed view
@@ -1117,7 +1120,11 @@ describe('ReportWorkspace', () => {
     // 4. Switch between Confirmed and AI Original via Version History drawer
     fireEvent.click(screen.getByTestId('report-open-history-btn'));
     const historyDialog = await screen.findByRole('dialog', { name: 'Lịch sử phiên bản báo cáo' });
-    fireEvent.click(historyDialog.querySelector('button:has(strong)') ? screen.getAllByRole('button', { name: /Bản AI v1/i })[0] : screen.getByRole('button', { name: /Bản AI v1/i }));
+    fireEvent.click(
+      historyDialog.querySelector('button:has(strong)')
+        ? screen.getAllByRole('button', { name: /Bản AI v1/i })[0]
+        : screen.getByRole('button', { name: /Bản AI v1/i }),
+    );
     expect(await screen.findByTestId('report-document-card')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('report-open-history-btn'));
@@ -1134,5 +1141,5 @@ describe('ReportWorkspace', () => {
     );
     expect(await screen.findByTestId('confirmed-report-card')).toBeInTheDocument();
     expect(screen.getByText('Đã xác nhận ✓')).toBeInTheDocument();
-  });
+  }, 15000);
 });

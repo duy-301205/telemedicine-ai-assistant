@@ -30,10 +30,7 @@ import { CaseMembers } from './CaseMembers';
 import { DocumentUpload } from './DocumentUpload';
 import { PdfViewer } from './PdfViewer';
 import { StructuredRecordPanel } from './StructuredRecordPanel';
-import {
-  getReportVersion,
-  type Evidence,
-} from '../reports/api';
+import { getReportVersion, type Evidence } from '../reports/api';
 import { resolveCitationNavigation, resolveXrayNavigation } from '../reports/evidence';
 import { ReportWorkspace, type ReportNavigationContext } from '../reports/ReportWorkspace';
 import { ConsultationWorkspace } from '../consultations/ConsultationWorkspace';

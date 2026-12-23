@@ -787,7 +787,10 @@ export function DoctorReportEditor({
                                     </div>
                                     {current.mode === 'edit_doctor' && (
                                       <div style={{ marginTop: 'var(--space-2)' }}>
-                                        <p className="tm-muted tm-report-small" style={{ margin: '0 0 0.25rem' }}>
+                                        <p
+                                          className="tm-muted tm-report-small"
+                                          style={{ margin: '0 0 0.25rem' }}
+                                        >
                                           <strong>Bản AI gốc:</strong> {displayOriginal}
                                         </p>
                                         <textarea
@@ -823,117 +826,117 @@ export function DoctorReportEditor({
                   </div>
                 ) : (
                   <div className="tm-consultation-editor-list">
-                  {selectedAiReport.report.statements.map((stmt, index) => {
-                    const current = statementEdits[stmt.id] ?? {
-                      mode: 'keep_ai' as StatementMode,
-                      replacement: stmt.text,
-                    };
-                    return (
-                      <div key={stmt.id} className="tm-consultation-editor-item">
-                        <div className="tm-consultation-statement-item__head">
-                          <span>Nhận định {index + 1}</span>
-                          <Badge variant={current.mode === 'keep_ai' ? 'info' : 'primary'}>
-                            {current.mode === 'keep_ai'
-                              ? 'AI sơ bộ'
-                              : current.mode === 'edit_doctor'
-                                ? 'Bác sĩ chỉnh sửa'
-                                : 'Loại bỏ'}
-                          </Badge>
-                        </div>
-                        <p className="tm-muted tm-report-small">
-                          <strong>Bản AI gốc (bất biến):</strong> {stmt.text}
-                        </p>
-                        <div
-                          className="tm-consultation-mode-row"
-                          role="group"
-                          aria-label={`Chế độ nhận định ${index + 1}`}
-                        >
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={current.mode === 'keep_ai' ? 'primary' : 'secondary'}
-                            disabled={loading || !workspace?.canEdit}
-                            onClick={() => {
-                              saveKeyRef.current = null;
-                              setDirty(true);
-                              setStatementEdits((prev) => ({
-                                ...prev,
-                                [stmt.id]: { mode: 'keep_ai', replacement: stmt.text },
-                              }));
-                            }}
+                    {selectedAiReport.report.statements.map((stmt, index) => {
+                      const current = statementEdits[stmt.id] ?? {
+                        mode: 'keep_ai' as StatementMode,
+                        replacement: stmt.text,
+                      };
+                      return (
+                        <div key={stmt.id} className="tm-consultation-editor-item">
+                          <div className="tm-consultation-statement-item__head">
+                            <span>Nhận định {index + 1}</span>
+                            <Badge variant={current.mode === 'keep_ai' ? 'info' : 'primary'}>
+                              {current.mode === 'keep_ai'
+                                ? 'AI sơ bộ'
+                                : current.mode === 'edit_doctor'
+                                  ? 'Bác sĩ chỉnh sửa'
+                                  : 'Loại bỏ'}
+                            </Badge>
+                          </div>
+                          <p className="tm-muted tm-report-small">
+                            <strong>Bản AI gốc (bất biến):</strong> {stmt.text}
+                          </p>
+                          <div
+                            className="tm-consultation-mode-row"
+                            role="group"
+                            aria-label={`Chế độ nhận định ${index + 1}`}
                           >
-                            Giữ nguyên AI
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={current.mode === 'edit_doctor' ? 'primary' : 'secondary'}
-                            disabled={loading || !workspace?.canEdit}
-                            onClick={() => {
-                              saveKeyRef.current = null;
-                              setDirty(true);
-                              setStatementEdits((prev) => ({
-                                ...prev,
-                                [stmt.id]: {
-                                  mode: 'edit_doctor',
-                                  replacement: prev[stmt.id]?.replacement ?? stmt.text,
-                                },
-                              }));
-                            }}
-                          >
-                            Bác sĩ chỉnh sửa
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={current.mode === 'exclude' ? 'danger' : 'secondary'}
-                            disabled={loading || !workspace?.canEdit}
-                            onClick={() => {
-                              saveKeyRef.current = null;
-                              setDirty(true);
-                              setStatementEdits((prev) => ({
-                                ...prev,
-                                [stmt.id]: {
-                                  mode: 'exclude',
-                                  replacement: prev[stmt.id]?.replacement ?? stmt.text,
-                                },
-                              }));
-                            }}
-                          >
-                            Loại bỏ nhận định
-                          </Button>
-                        </div>
-                        {current.mode === 'edit_doctor' && (
-                          <div style={{ marginTop: 'var(--space-2)' }}>
-                            <label
-                              htmlFor={`doctor-edit-${stmt.id}`}
-                              className="tm-field-label"
-                              style={{ display: 'block', marginBottom: '0.25rem' }}
-                            >
-                              Nội dung bác sĩ biên soạn cho nhận định {index + 1} — không tự gắn
-                              citation AI
-                            </label>
-                            <textarea
-                              id={`doctor-edit-${stmt.id}`}
-                              className="tm-textarea"
-                              rows={3}
-                              value={current.replacement}
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={current.mode === 'keep_ai' ? 'primary' : 'secondary'}
                               disabled={loading || !workspace?.canEdit}
-                              onChange={(event) => {
+                              onClick={() => {
                                 saveKeyRef.current = null;
                                 setDirty(true);
-                                const value = event.target.value;
                                 setStatementEdits((prev) => ({
                                   ...prev,
-                                  [stmt.id]: { mode: 'edit_doctor', replacement: value },
+                                  [stmt.id]: { mode: 'keep_ai', replacement: stmt.text },
                                 }));
                               }}
-                            />
+                            >
+                              Giữ nguyên AI
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={current.mode === 'edit_doctor' ? 'primary' : 'secondary'}
+                              disabled={loading || !workspace?.canEdit}
+                              onClick={() => {
+                                saveKeyRef.current = null;
+                                setDirty(true);
+                                setStatementEdits((prev) => ({
+                                  ...prev,
+                                  [stmt.id]: {
+                                    mode: 'edit_doctor',
+                                    replacement: prev[stmt.id]?.replacement ?? stmt.text,
+                                  },
+                                }));
+                              }}
+                            >
+                              Bác sĩ chỉnh sửa
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={current.mode === 'exclude' ? 'danger' : 'secondary'}
+                              disabled={loading || !workspace?.canEdit}
+                              onClick={() => {
+                                saveKeyRef.current = null;
+                                setDirty(true);
+                                setStatementEdits((prev) => ({
+                                  ...prev,
+                                  [stmt.id]: {
+                                    mode: 'exclude',
+                                    replacement: prev[stmt.id]?.replacement ?? stmt.text,
+                                  },
+                                }));
+                              }}
+                            >
+                              Loại bỏ nhận định
+                            </Button>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                          {current.mode === 'edit_doctor' && (
+                            <div style={{ marginTop: 'var(--space-2)' }}>
+                              <label
+                                htmlFor={`doctor-edit-${stmt.id}`}
+                                className="tm-field-label"
+                                style={{ display: 'block', marginBottom: '0.25rem' }}
+                              >
+                                Nội dung bác sĩ biên soạn cho nhận định {index + 1} — không tự gắn
+                                citation AI
+                              </label>
+                              <textarea
+                                id={`doctor-edit-${stmt.id}`}
+                                className="tm-textarea"
+                                rows={3}
+                                value={current.replacement}
+                                disabled={loading || !workspace?.canEdit}
+                                onChange={(event) => {
+                                  saveKeyRef.current = null;
+                                  setDirty(true);
+                                  const value = event.target.value;
+                                  setStatementEdits((prev) => ({
+                                    ...prev,
+                                    [stmt.id]: { mode: 'edit_doctor', replacement: value },
+                                  }));
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -1008,7 +1011,11 @@ export function DoctorReportEditor({
                     disabled={loading || !workspace?.canEdit || savingDraft || confirming}
                     onClick={() => void handleSaveDraft()}
                   >
-                    {savingDraft ? 'Đang lưu nháp...' : onCancelEdit ? 'Lưu nháp' : 'Lưu nháp bác sĩ'}
+                    {savingDraft
+                      ? 'Đang lưu nháp...'
+                      : onCancelEdit
+                        ? 'Lưu nháp'
+                        : 'Lưu nháp bác sĩ'}
                   </Button>
                   <Button
                     type="button"
@@ -1052,78 +1059,80 @@ export function DoctorReportEditor({
 
       {!hideConfirmedSection && (
         <div className="tm-report-layout">
-        <div className="tm-report-main">
-          {loadingDetail ? (
-            <LoadingState message="Đang tải chi tiết bản xác nhận..." />
-          ) : selectedConfirmedDetail ? (
-            <ConfirmedReportViewer
-              caseId={caseId}
-              detail={selectedConfirmedDetail}
-              canExport={isDoctor}
-              onCaseLostAccess={onCaseLostAccess}
-              onReloadRequested={() => void loadWorkspaceAndHistory({ preserveLocalDraft: dirty })}
-            />
-          ) : (
+          <div className="tm-report-main">
+            {loadingDetail ? (
+              <LoadingState message="Đang tải chi tiết bản xác nhận..." />
+            ) : selectedConfirmedDetail ? (
+              <ConfirmedReportViewer
+                caseId={caseId}
+                detail={selectedConfirmedDetail}
+                canExport={isDoctor}
+                onCaseLostAccess={onCaseLostAccess}
+                onReloadRequested={() =>
+                  void loadWorkspaceAndHistory({ preserveLocalDraft: dirty })
+                }
+              />
+            ) : (
+              <Card>
+                <CardBody>
+                  <EmptyState message="Chưa có bản báo cáo nào được bác sĩ xác nhận cho ca bệnh này." />
+                </CardBody>
+              </Card>
+            )}
+          </div>
+
+          <aside className="tm-report-aside">
             <Card>
+              <CardHeader
+                title="Lịch sử bản xác nhận"
+                subtitle="Chọn phiên bản để xem chi tiết hoặc xuất PDF/JSON."
+              />
               <CardBody>
-                <EmptyState message="Chưa có bản báo cáo nào được bác sĩ xác nhận cho ca bệnh này." />
+                {confirmedHistory.length === 0 ? (
+                  <EmptyState message="Chưa có phiên bản xác nhận nào." />
+                ) : (
+                  <ul className="tm-report-history-list">
+                    {confirmedHistory.map((item) => {
+                      const active = selectedConfirmedDetail?.summary.id === item.id;
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            className={`tm-report-history-btn ${active ? 'tm-report-history-btn--active' : ''}`}
+                            onClick={() => void handleSelectConfirmed(item.id)}
+                          >
+                            <div className="tm-report-history-btn__top">
+                              <strong>Bản xác nhận v{item.version}</strong>
+                              <div className="tm-report-badges">
+                                {item.isCurrent && <Badge variant="success">Hiện hành</Badge>}
+                                {item.source.stale && <Badge variant="warning">Stale</Badge>}
+                              </div>
+                            </div>
+                            <div className="tm-muted tm-report-small">
+                              {new Date(item.confirmedAt).toLocaleString('vi-VN')}
+                            </div>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {nextBeforeVersion !== null && (
+                  <div style={{ marginTop: 'var(--space-3)' }}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={loadingMore}
+                      onClick={() => void handleLoadMoreHistory()}
+                    >
+                      {loadingMore ? 'Đang tải...' : 'Tải thêm lịch sử xác nhận'}
+                    </Button>
+                  </div>
+                )}
               </CardBody>
             </Card>
-          )}
-        </div>
-
-        <aside className="tm-report-aside">
-          <Card>
-            <CardHeader
-              title="Lịch sử bản xác nhận"
-              subtitle="Chọn phiên bản để xem chi tiết hoặc xuất PDF/JSON."
-            />
-            <CardBody>
-              {confirmedHistory.length === 0 ? (
-                <EmptyState message="Chưa có phiên bản xác nhận nào." />
-              ) : (
-                <ul className="tm-report-history-list">
-                  {confirmedHistory.map((item) => {
-                    const active = selectedConfirmedDetail?.summary.id === item.id;
-                    return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          className={`tm-report-history-btn ${active ? 'tm-report-history-btn--active' : ''}`}
-                          onClick={() => void handleSelectConfirmed(item.id)}
-                        >
-                          <div className="tm-report-history-btn__top">
-                            <strong>Bản xác nhận v{item.version}</strong>
-                            <div className="tm-report-badges">
-                              {item.isCurrent && <Badge variant="success">Hiện hành</Badge>}
-                              {item.source.stale && <Badge variant="warning">Stale</Badge>}
-                            </div>
-                          </div>
-                          <div className="tm-muted tm-report-small">
-                            {new Date(item.confirmedAt).toLocaleString('vi-VN')}
-                          </div>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {nextBeforeVersion !== null && (
-                <div style={{ marginTop: 'var(--space-3)' }}>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={loadingMore}
-                    onClick={() => void handleLoadMoreHistory()}
-                  >
-                    {loadingMore ? 'Đang tải...' : 'Tải thêm lịch sử xác nhận'}
-                  </Button>
-                </div>
-              )}
-            </CardBody>
-          </Card>
-        </aside>
+          </aside>
         </div>
       )}
     </div>
