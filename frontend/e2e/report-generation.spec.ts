@@ -135,7 +135,7 @@ test('real-stack report generation, partial/full sources, evidence navigation, h
   await expect(page.getByTestId('report-document-card')).toBeVisible();
   const latencyV1Ms = Date.now() - t0;
   await expect(page.getByTestId('report-document-card')).toContainText('v1');
-  await expect(page.getByTestId('report-document-card')).toContainText('preliminary_mock');
+  await expect(page.getByTestId('report-document-card')).toContainText('Bản AI sơ bộ');
   await saveScreenshot(page, '02-report-partial-medical-only.png');
 
   // 5. Upload X-ray + run Mock analysis -> stale warning on v1, then regenerate v2
