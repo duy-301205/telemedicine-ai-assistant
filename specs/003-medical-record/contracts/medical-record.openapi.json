@@ -813,6 +813,8 @@
                   }
                 }
               },
+              "page_issues": {"type":"array","items":{"$ref":"#/components/schemas/PageIssue"}},
+              "missing_pages": {"type":"boolean"},
               "group_status": {
                 "type": "object",
                 "additionalProperties": false,
@@ -829,6 +831,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   },
@@ -837,6 +840,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   },
@@ -845,6 +849,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   },
@@ -853,6 +858,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   },
@@ -861,6 +867,7 @@
                     "enum": [
                       "documented",
                       "not_mentioned",
+                      "partial",
                       "unverified"
                     ]
                   }
@@ -1002,6 +1009,8 @@
           "last_attempt": {"$ref": "#/components/schemas/ExtractionAttempt"}
         }
       },
+      "ItemMetadata": {"additionalProperties":false,"properties":{"assertion":{"enum":["present","negated","uncertain","conflicting"],"type":"string"},"subject":{"type":"string"},"time":{"type":"string"},"warning_codes":{"items":{"enum":["CHECK_ORDER_SOURCE","CHECK_TIME_LINK","CHECK_DOSE_LINK","CHECK_ROW","CHECK_CONFLICT","ATTRIBUTE_UNSUPPORTED"],"type":"string"},"type":"array"},"status":{"enum":["home_current","ordered","administered","stopped","planned","unknown"],"type":"string"},"formulation":{"type":"string"},"dose":{"type":"string"},"frequency":{"type":"string"},"route":{"type":"string"},"event":{"enum":["order","collection","result","unknown"],"type":"string"},"test_name":{"type":"string"},"reaction":{"type":"string"}},"required":["assertion","warning_codes"],"type":"object"},
+      "PageIssue": {"additionalProperties":false,"properties":{"page":{"minimum":1,"type":"integer"},"quality":{"enum":["degraded","unreadable"],"type":"string"},"reason":{"enum":["RESOURCE_OR_VIEWPORT","PAGE_DECODE","OCR_DISABLED","OCR_BUDGET","OCR_FAILED","TEXT_BUDGET","MIXED","LAYOUT"],"type":"string"}},"required":["page","quality","reason"],"type":"object"},
       "ExtractedItem": {
         "type": "object",
         "additionalProperties": false,
@@ -1009,6 +1018,7 @@
         "properties": {
           "value": {"type": "string","description": "Giá trị trung thực với hồ sơ.","minLength": 1},
           "citation": {"$ref": "#/components/schemas/Citation"},
+          "metadata": {"$ref":"#/components/schemas/ItemMetadata"},
           "additional_citations": {"type":"array","items":{"$ref":"#/components/schemas/Citation"}}
         }
       },

@@ -15,6 +15,8 @@ from pydantic import (
     model_validator,
 )
 
+from app.modules.extraction.details import ItemMetadata
+
 SourceState = Literal[
     "missing", "not_processed", "in_progress", "no_fixture", "failed", "valid"
 ]
@@ -165,6 +167,7 @@ class ChecklistItem(ReportModel):
 
 
 class MedicalFact(ReportModel):
+    metadata: ItemMetadata | None = Field(default=None, exclude_if=lambda v: v is None)
     group: MedicalGroup
     value: NonEmpty
     citation: Citation | None

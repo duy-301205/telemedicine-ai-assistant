@@ -2,10 +2,13 @@
 
 import asyncio
 import hashlib
+import logging
 import random
 from dataclasses import asdict, dataclass
 from time import monotonic
 from uuid import uuid4
+
+from pydantic import ValidationError
 
 from app.core.extraction_config import ExtractionConfig
 from app.modules.documents.validation import ValidatedPdf
@@ -19,11 +22,12 @@ from .gemini_provider import (
     GeminiExtractionProvider,
 )
 from .grounding import Citation, GroundingError, ground_evidence, normalize
+from .pdf_parser import UnsupportedDocument
 from .validation import SemanticValidationError, validate_item
 
 PIPELINE_VERSION = "mt1-v3"
 SCHEMA_VERSION = "d2-v1"
-PARSER_VERSION = "pdf-layout-v3"
+PARSER_VERSION = "pdf-layout-v4"
 _RETRYABLE = {
     "INVALID_EXTRACTION",
     "UNVERIFIED_SOURCE",
@@ -45,6 +49,8 @@ class PipelineError(RuntimeError):
     ):
         super().__init__(code)
         self.partial: dict | None = None
+        self.page_issues: list[dict] = []
+        self.missing_pages = False
         self.code = code
         self.request_count = request_count
         self.elapsed_ms = elapsed_ms
@@ -101,7 +107,21 @@ def _ground_group(
                     "DUPLICATE_ASSERTION_CONFLICT",
                     "Inconsistent assertions for the same item",
                 )
+            if key in items and {e["page"] for e in items[key]["evidence"]} != {
+                c.page for c in citations
+            }:
+                raise SemanticValidationError(
+                    "CONTEXT_NOT_SUPPORTED", "Duplicate on another page"
+                )
         except (GroundingError, SemanticValidationError) as exc:
+            logging.getLogger(__name__).warning(
+                "mt1_rejected run_id=%s stage=%s group=%s item_index=%d rule_id=%s decision=reject",
+                document_id,
+                "semantic" if citations else "grounding",
+                name,
+                index,
+                getattr(exc, "rule_id", "SOURCE_NOT_VERIFIED"),
+            )
             if diagnostics is not None:
                 diagnostics.append(
                     {
@@ -120,12 +140,6 @@ def _ground_group(
                 )
             raise
         if key in items:
-            if {e["page"] for e in items[key]["evidence"]} != {
-                c.page for c in citations
-            }:
-                raise SemanticValidationError(
-                    "CONTEXT_NOT_SUPPORTED", "Duplicate on another page"
-                )
             for citation in citations:
                 evidence = _citation_json(citation, document_id)
                 if evidence not in items[key]["evidence"]:
@@ -181,15 +195,58 @@ class ExtractionPipeline:
                 raise GeminiExtractionError("EXTRACTION_TIMEOUT")
             request_count += 1
 
+        usage = None
+
+        def record_failure(code: str, retry: bool = False) -> None:
+            logging.getLogger(__name__).warning(
+                "mt1_attempt run_id=%s code=%s requests=%d elapsed_ms=%d retry=%s tokens=%s",
+                document_id,
+                code,
+                request_count,
+                elapsed_ms(),
+                retry,
+                usage,
+            )
+
         def capture(response: dict) -> None:
+            nonlocal usage
+            usage = {
+                k: v
+                for k, v in (response.get("tokens") or {}).items()
+                if k in {"input", "output", "thinking", "total"} and type(v) is int
+            }
+            if response.get("schema") != "accepted":
+                for name, index in response.get("invalid_items", []):
+                    logging.getLogger(__name__).warning(
+                        "mt1_rejected run_id=%s stage=schema group=%s item_index=%d rule_id=ITEM_SCHEMA_INVALID decision=reject",
+                        document_id,
+                        name,
+                        index,
+                    )
+                logging.getLogger(__name__).warning(
+                    "mt1_rejected run_id=%s stage=schema rule_id=%s decision=reject",
+                    document_id,
+                    "SCHEMA_INVALID"
+                    if response.get("schema") == "rejected"
+                    else "INCOMPLETE_RESPONSE",
+                )
             if diagnostics is not None:
-                diagnostics.append({"stage": "response", **response})
+                diagnostics.append(
+                    {
+                        "stage": "response",
+                        "run_id": document_id,
+                        "attempt": request_count,
+                        "elapsed_ms": elapsed_ms(),
+                        **response,
+                    }
+                )
 
         try:
             async with asyncio.timeout(max(0, deadline - monotonic())):
                 document = await self._provider.prepare_document(content, validated)
                 retries = self._config.max_retries if replay is None else 0
                 for attempt_index in range(1 + retries):
+                    usage = None
                     repair = tuple(name for name in wanted if name not in accepted)
                     repairing = bool(rejected)
                     try:
@@ -200,13 +257,23 @@ class ExtractionPipeline:
                                 timeout_seconds=deadline - monotonic(),
                                 repair_groups=repair if repairing else (),
                                 on_request=count_request,
-                                on_response=capture
-                                if diagnostics is not None
-                                else None,
+                                on_response=capture,
                             )
                         else:
+                            try:
+                                parsed = parse_extraction_json(replay["raw_text"])
+                            except (ValueError, RecursionError, ValidationError):
+                                capture(
+                                    {
+                                        "schema": "rejected",
+                                        "raw_text": replay["raw_text"],
+                                    }
+                                )
+                                raise GeminiExtractionError(
+                                    "INVALID_EXTRACTION"
+                                ) from None
                             attempt = Attempt(
-                                parse_extraction_json(replay["raw_text"]),
+                                parsed,
                                 replay.get("model_version"),
                                 replay.get("tokens"),
                             )
@@ -217,6 +284,11 @@ class ExtractionPipeline:
                             group = getattr(attempt.result.groups, name)
                             if name in rejected and group.status == "not_mentioned":
                                 # A repair may not turn a rejected sourced claim into missing data.
+                                logging.getLogger(__name__).warning(
+                                    "mt1_rejected run_id=%s stage=repair group=%s rule_id=REPAIR_EMPTY decision=reject",
+                                    document_id,
+                                    name,
+                                )
                                 failure = "UNVERIFIED_SOURCE"
                                 continue
                             try:
@@ -293,7 +365,12 @@ class ExtractionPipeline:
                             await asyncio.sleep(delay)
                             if deadline - monotonic() < 1.0:
                                 raise
+                        record_failure(exc.code, retry=True)
+        except UnsupportedDocument:
+            record_failure("UNSUPPORTED_DOCUMENT")
+            raise
         except TimeoutError:
+            record_failure("EXTRACTION_TIMEOUT")
             raise PipelineError(
                 "EXTRACTION_TIMEOUT",
                 request_count,
@@ -301,6 +378,7 @@ class ExtractionPipeline:
                 exception_type="TimeoutError",
             ) from None
         except GeminiExtractionError as exc:
+            record_failure(exc.code)
             error = PipelineError(
                 exc.code,
                 request_count,

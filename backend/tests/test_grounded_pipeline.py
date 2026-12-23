@@ -164,7 +164,7 @@ def test_semantic_family_dates_proposed_and_conflicting():
 
 
 @pytest.mark.parametrize("second_status", ["success", "wrong", "missing"])
-def test_pipeline_repairs_only_failed_groups(run_pipeline, second_status):
+def test_pipeline_repairs_only_failed_groups(run_pipeline, second_status, caplog):
     pipeline, content, _, requests, state, _ = run_pipeline
     broken = output()
     broken["groups"]["medications"] = {
@@ -208,6 +208,43 @@ def test_pipeline_repairs_only_failed_groups(run_pipeline, second_status):
             asyncio.run(pipeline.run(content))
         assert err.value.request_count == 2
     assert len(requests) == 2
+    assert (
+        "stage=grounding group=medications item_index=0 rule_id=SOURCE_NOT_VERIFIED"
+        in caplog.text
+    )
+    assert "retry=True" in caplog.text
+    assert "bad quote" not in caplog.text
+    assert "Amlodipine" not in caplog.text
+    if second_status == "missing":
+        assert "rule_id=REPAIR_EMPTY" in caplog.text
+
+
+@pytest.mark.parametrize("bad_schema", [True, False])
+def test_safe_rejection_diagnostics(run_pipeline, caplog, bad_schema):
+    _, content, _, requests, state, config = run_pipeline
+    value = output()
+    item = _item("Amlodipine", "P2-B004", "Amlodipine")
+    if bad_schema:
+        item["assertion"] = "private-value"
+        item["secret-field"] = "private"
+    value["groups"]["medications"] = {"status": "documented", "items": [item]}
+    _set_output(state, value)
+    with pytest.raises(PipelineError):
+        asyncio.run(ExtractionPipeline(replace(config, max_retries=0)).run(content))
+    assert len(requests) == 1
+    rule = "ITEM_SCHEMA_INVALID" if bad_schema else "MEDICATION_NOT_CURRENT"
+    assert f"group=medications item_index=0 rule_id={rule}" in caplog.text
+    assert "requests=1 elapsed_ms=" in caplog.text
+    assert "retry=False" in caplog.text
+    assert "tokens={'input': 12}" in caplog.text
+    for private in (
+        "Amlodipine",
+        "fake-test-key",
+        "private-value",
+        "secret-field",
+        "Không sốt",
+    ):
+        assert private not in caplog.text
 
 
 @pytest.mark.parametrize("status", [401, 403, 429, 504])
@@ -334,6 +371,10 @@ def test_cli_json_and_allowlist(run_pipeline, monkeypatch, tmp_path, capsys):
 
 
 def test_cli_opt_in_diagnostics_and_replay(run_pipeline, monkeypatch, tmp_path, capsys):
+    import time
+
+    from cryptography.fernet import Fernet
+
     _, content, _, requests, state, config = run_pipeline
     path = (
         Path(__file__).parents[2] / "research/medical_record/scripts/run_extraction.py"
@@ -356,10 +397,17 @@ def test_cli_opt_in_diagnostics_and_replay(run_pipeline, monkeypatch, tmp_path, 
     args = ["--pdf", str(pdf_path), "--out", str(out)]
     assert cli.main(args) == 4
     assert not experiments.exists() and not out.exists()
+    monkeypatch.delenv("MT1_DIAGNOSTICS_KEY", raising=False)
+    assert cli.main([*args, "--diagnostics-out", str(diag)]) == 2
+    assert not diag.exists()
+    key = Fernet.generate_key().decode()
+    monkeypatch.setenv("MT1_DIAGNOSTICS_KEY", key)
+    monkeypatch.setenv("MT1_DIAGNOSTICS_EXPIRES_AT", str(int(time.time()) + 600))
     assert cli.main([*args, "--diagnostics-out", str(tmp_path / "outside.json")]) == 2
     assert len(requests) == 1
     assert cli.main([*args, "--diagnostics-out", str(diag)]) == 4
-    artifact = json.loads(diag.read_text(encoding="utf-8"))
+    assert b"raw_text" not in diag.read_bytes()
+    artifact = cli._read_capture(diag)
     assert artifact["status"] == "rejected" and not out.exists()
     assert len(requests) == 2
     response = artifact["events"][0]
@@ -374,7 +422,18 @@ def test_cli_opt_in_diagnostics_and_replay(run_pipeline, monkeypatch, tmp_path, 
         cli.main([*args, "--diagnostics-out", str(replay), "--replay-from", str(diag)])
         == 4
     )
-    assert json.loads(replay.read_text(encoding="utf-8"))["request_count"] == 0
+    assert cli._read_capture(replay)["request_count"] == 0
+    monkeypatch.setenv("MT1_DIAGNOSTICS_KEY", Fernet.generate_key().decode())
+    assert cli.main([*args, "--replay-from", str(diag)]) == 2
+    monkeypatch.setenv("MT1_DIAGNOSTICS_KEY", key)
+    assert cli.main(["--purge-expired", str(replay)]) == 2
+    assert replay.exists()
+    with monkeypatch.context() as scope:
+        scope.setattr(cli.time, "time", lambda: artifact["expires_at"])
+        with pytest.raises(ValueError, match="Expired"):
+            cli._read_capture(diag)
+        assert cli.main(["--purge-expired", str(replay)]) == 0
+        assert not replay.exists() and diag.exists()
     assert not out.exists() and len(requests) == 2
     stdout, stderr = capsys.readouterr()
     assert "Không sốt" not in stdout + stderr and "fake-test-key" not in stdout + stderr

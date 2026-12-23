@@ -1,4 +1,6 @@
+import hashlib
 import io
+import json
 import math
 import os
 from datetime import datetime
@@ -23,6 +25,7 @@ from app.modules.authorization.dependencies import Permission, RequestAuthorizat
 from app.modules.cases.authorization import authorized_case_mutation
 from app.modules.documents import service as documents_service
 from app.modules.documents.storage import PrivateStorage
+from app.modules.extraction.details import ItemMetadata
 from app.modules.extraction.provider import (
     ExtractionConfigError,
     ExtractionDocument,
@@ -40,7 +43,6 @@ from app.modules.extraction.provider import (
     compute_pipeline_key,
     get_extraction_provider,
 )
-from app.modules.extraction.real_ai.gemini_provider import PROMPT_VERSION
 
 GROUP_KEYS = (
     "symptoms",
@@ -175,6 +177,8 @@ def _validate_result(
     document_id: UUID,
     page_count: int,
     content: bytes,
+    *,
+    partial_result=False,
 ) -> dict[str, list[dict[str, Any]]] | None:
     if result.source not in {"mock", "gemini"}:
         raise InvalidExtractionError("Unsupported extraction source")
@@ -198,7 +202,14 @@ def _validate_result(
             "Extraction groups must contain all 5 required keys"
         )
 
-    page_texts = _extract_page_texts(content, page_count)
+    # FR17 native and OCR regions were grounded independently against the same
+    # document. A native-only text pass cannot validate a mixed-page OCR span.
+    regions = result.verified_regions if result.source == "gemini" else None
+    if regions is not None:
+        digest = hashlib.sha256(content).hexdigest()
+        page_texts = [""] * page_count
+    else:
+        page_texts = _extract_page_texts(content, page_count)
     normalized: dict[str, list[dict[str, Any]]] = {}
     for key in GROUP_KEYS:
         raw_items = groups[key]
@@ -206,7 +217,10 @@ def _validate_result(
             raise InvalidExtractionError("Group items must be a list")
         validated_items: list[dict[str, Any]] = []
         for item in raw_items:
-            if not isinstance(item, dict) or set(item) - {"additional_citations"} != {
+            if not isinstance(item, dict) or set(item) - {
+                "additional_citations",
+                "metadata",
+            } != {
                 "value",
                 "citation",
             }:
@@ -227,6 +241,19 @@ def _validate_result(
             if not isinstance(extra, list):
                 raise InvalidExtractionError("Invalid citation list")
             checked = {"value": value, "citation": citation}
+            if "metadata" in item:
+                try:
+                    details = ItemMetadata.model_validate(item["metadata"])
+                except ValueError:
+                    raise InvalidExtractionError("Invalid item metadata") from None
+                if (
+                    result.source != "gemini"
+                    or (details.warning_codes and not partial_result)
+                    or (key == "medications") != (details.status is not None)
+                    or (key == "test_times") != (details.event is not None)
+                ):
+                    raise InvalidExtractionError("Inconsistent item metadata")
+                checked["metadata"] = details.model_dump()
             if extra:
                 checked["additional_citations"] = [
                     _validate_citation(
@@ -238,6 +265,13 @@ def _validate_result(
                     )
                     for c in extra
                 ]
+            if regions is not None:
+                for ref in [citation, *checked.get("additional_citations", [])]:
+                    if (
+                        json.dumps([digest, page_count, ref], sort_keys=True)
+                        not in regions
+                    ):
+                        raise InvalidExtractionError("Unverified source region")
             validated_items.append(checked)
         normalized[key] = validated_items
     return normalized
@@ -250,7 +284,9 @@ def _configured_context() -> tuple[str, str | None]:
     if raw_provider == "gemini":
         try:
             config = load_extraction_config()
-            return "gemini", compute_pipeline_key(config)
+            return "gemini", compute_pipeline_key(
+                config, fr17=os.environ.get("MT1_FR17") == "1"
+            )
         except ExtractionConfigurationError:
             return "gemini", None
     return "mock", None
@@ -721,16 +757,29 @@ def process_extraction(
             if isinstance(exc, InvalidExtractionError) and exc.partial:
                 try:
                     verified = _validate_result(
-                        ExtractionResult("gemini", "succeeded", exc.partial["groups"]),
+                        ExtractionResult(
+                            "gemini",
+                            "succeeded",
+                            exc.partial["groups"],
+                            verified_regions=exc.verified_regions,
+                        ),
                         document_id,
                         doc_snapshot["page_count"],
                         content,
+                        partial_result=True,
                     )
-                    partial = {
-                        "groups": verified,
-                        "group_status": exc.partial["group_status"],
-                    }
-                except InvalidExtractionError:
+                    from .router import PartialExtraction
+
+                    checked_partial = PartialExtraction.model_validate(
+                        {**exc.partial, "groups": verified}
+                    )
+                    if any(
+                        issue.page > doc_snapshot["page_count"]
+                        for issue in checked_partial.page_issues
+                    ):
+                        raise InvalidExtractionError("Invalid issue page")
+                    partial = checked_partial.model_dump(mode="json")
+                except (InvalidExtractionError, ValueError, KeyError):
                     partial = None
         finally:
             _REAL_INFERENCE_LOCK.release()
@@ -778,7 +827,7 @@ def process_extraction(
                 error_code=None,
                 pipeline_key=active_pipeline_key,
                 model=configured_model,
-                prompt_version=PROMPT_VERSION,
+                prompt_version=active_provider.prompt_version,
                 attempted_at=now,
             )
             saved = _upsert_extraction(
@@ -808,7 +857,7 @@ def process_extraction(
                 error_code=error_code,
                 pipeline_key=active_pipeline_key,
                 model=configured_model,
-                prompt_version=PROMPT_VERSION,
+                prompt_version=active_provider.prompt_version,
                 attempted_at=now,
             )
             if partial:

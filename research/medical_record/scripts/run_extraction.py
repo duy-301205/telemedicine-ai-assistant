@@ -4,7 +4,9 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
 import sys
+import time
 from dataclasses import asdict
 from pathlib import Path
 
@@ -25,9 +27,58 @@ from app.modules.extraction.real_ai.pipeline import (
     ExtractionPipeline,
     PipelineError,
 )
+from cryptography.fernet import Fernet, InvalidToken
 from starlette.exceptions import HTTPException
 
 _EXPERIMENTS = Path(__file__).resolve().parents[1] / "experiments"
+
+
+def _cipher() -> Fernet:
+    return Fernet(os.environ["MT1_DIAGNOSTICS_KEY"].encode("ascii"))
+
+
+def _expiry() -> int:
+    expiry = int(os.environ["MT1_DIAGNOSTICS_EXPIRES_AT"])
+    if expiry <= time.time():
+        raise ValueError("Research window closed")
+    return expiry
+
+
+def _save_capture(path: Path, record: dict, *, redact: str) -> None:
+    # Never write plaintext diagnostics, even to a temporary file.
+    payload = json.dumps(record, ensure_ascii=False).replace(redact, "<redacted>")
+    clean = json.loads(payload)
+    for event in clean["events"]:
+        if isinstance(event.get("raw_text"), str):
+            event["raw_sha256"] = hashlib.sha256(event["raw_text"].encode()).hexdigest()
+    clean["expires_at"] = _expiry()
+    token = _cipher().encrypt(json.dumps(clean, ensure_ascii=False).encode())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(
+        path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600
+    )
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(token)
+
+
+def _decrypt_capture(path: Path) -> dict:
+    try:
+        return json.loads(_cipher().decrypt(_experiment_path(path).read_bytes()))
+    except InvalidToken:
+        raise ValueError("Invalid research capture") from None
+
+
+def _read_capture(path: Path) -> dict:
+    record = _decrypt_capture(path)
+    if time.time() >= record["expires_at"]:
+        raise ValueError("Expired research capture")
+    for event in record["events"]:
+        if isinstance(event.get("raw_text"), str) and (
+            hashlib.sha256(event["raw_text"].encode()).hexdigest()
+            != event["raw_sha256"]
+        ):
+            raise ValueError("Response digest mismatch")
+    return record
 
 
 def _experiment_path(path: Path) -> Path:
@@ -48,9 +99,28 @@ def _write_json(path: Path, value: dict, *, redact: str = "") -> None:
 
 
 def read_record(
-    path: Path, digest: str, model: str, *, prompt=PROMPT_VERSION, parser=PARSER_VERSION
+    path: Path,
+    digest: str,
+    model: str,
+    *,
+    prompt=PROMPT_VERSION,
+    parser=PARSER_VERSION,
+    pipeline_key=None,
 ) -> dict:
-    previous = json.loads(_experiment_path(path).read_text(encoding="utf-8"))
+    path = _experiment_path(path)
+    # Historical FR11 benchmark fixtures have no encrypted envelope.
+    with path.open("rb") as source:
+        legacy = source.read(1) == b"{"
+    if legacy and pipeline_key is not None:
+        raise ValueError("CLI requires encrypted diagnostics")
+    previous = (
+        json.loads(path.read_text(encoding="utf-8")) if legacy else _read_capture(path)
+    )
+    if pipeline_key is not None and (
+        previous["pipeline_key"] != pipeline_key
+        or previous["pipeline_version"] != PIPELINE_VERSION
+    ):
+        raise ValueError("Pipeline drift")
     if (
         previous.get("document_sha256") != digest
         or previous.get("run_mode") != "live"
@@ -64,10 +134,18 @@ def read_record(
 
 
 def read_replay(
-    path: Path, digest: str, model: str, *, prompt=PROMPT_VERSION, parser=PARSER_VERSION
+    path: Path,
+    digest: str,
+    model: str,
+    *,
+    prompt=PROMPT_VERSION,
+    parser=PARSER_VERSION,
+    pipeline_key=None,
 ) -> dict:
     """Only replay one complete response tied to the selected document and baseline."""
-    previous = read_record(path, digest, model, prompt=prompt, parser=parser)
+    previous = read_record(
+        path, digest, model, prompt=prompt, parser=parser, pipeline_key=pipeline_key
+    )
     attempts = [e for e in previous["events"] if e["stage"] == "response"]
     if len(attempts) != 1 or attempts[0]["schema"] != "accepted":
         raise ValueError("Replay requires one complete structured response")
@@ -76,8 +154,11 @@ def read_replay(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pdf", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--pdf", type=Path)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument(
+        "--purge-expired", type=Path, help="Remove one expired encrypted capture"
+    )
     parser.add_argument(
         "--diagnostics-out", type=Path, help="Opt in to local research diagnostics"
     )
@@ -87,6 +168,27 @@ def main(argv: list[str] | None = None) -> int:
         help="Replay a stored live research response offline",
     )
     args = parser.parse_args(argv)
+    if args.purge_expired:
+        if any((args.pdf, args.out, args.diagnostics_out, args.replay_from)):
+            parser.error("Use --purge-expired alone")
+        try:
+            path = _experiment_path(args.purge_expired)
+            if path != args.purge_expired.absolute():
+                raise ValueError("Aliases are not allowed")
+            record = _decrypt_capture(path)
+            if not (
+                isinstance(record.get("events"), list)
+                and type(record["expires_at"]) is int
+                and record["expires_at"] <= time.time()
+            ):
+                raise ValueError("Not expired")
+            path.unlink()
+        except (OSError, KeyError, ValueError, TypeError):
+            print("PURGE_REFUSED", file=sys.stderr)
+            return 2
+        return 0
+    if not args.pdf or not args.out:
+        parser.error("--pdf and --out are required for extraction")
     diagnostics = [] if args.diagnostics_out else None
     diagnostic_path = None
     replay = None
@@ -103,12 +205,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.diagnostics_out or args.replay_from:
             require_synthetic_approval(content, config.manifest)
         if args.diagnostics_out:
+            _cipher()
+            _expiry()
             diagnostic_path = _experiment_path(args.diagnostics_out)
             if diagnostic_path.exists() or diagnostic_path == args.out.resolve():
                 raise ValueError("Diagnostics output already exists or aliases result")
         digest = hashlib.sha256(content).hexdigest()
         if args.replay_from:
-            replay = read_replay(args.replay_from, digest, config.model)
+            replay = read_replay(
+                args.replay_from,
+                digest,
+                config.model,
+                pipeline_key=compute_pipeline_key(config),
+            )
         result = asyncio.run(
             pipeline.run(content, diagnostics=diagnostics, replay=replay)
         )
@@ -137,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         if diagnostic_path is not None:
             try:
-                _write_json(
+                _save_capture(
                     diagnostic_path,
                     {
                         "status": "rejected",
@@ -158,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
                     },
                     redact=config.api_key.get_secret_value(),
                 )
-            except OSError:
+            except (OSError, ValueError, KeyError):
                 print("DIAGNOSTIC_WRITE_ERROR", file=sys.stderr)
         return 4
     except (ValueError, KeyError, TypeError):
@@ -169,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if diagnostic_path is not None:
         try:
-            _write_json(
+            _save_capture(
                 diagnostic_path,
                 {
                     "status": "accepted",
@@ -179,7 +288,7 @@ def main(argv: list[str] | None = None) -> int:
                 },
                 redact=config.api_key.get_secret_value(),
             )
-        except OSError:
+        except (OSError, ValueError, KeyError):
             print("DIAGNOSTIC_WRITE_ERROR", file=sys.stderr)
             return 2
     print(

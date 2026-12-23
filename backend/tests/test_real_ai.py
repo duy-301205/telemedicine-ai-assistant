@@ -333,6 +333,32 @@ def test_parser_running_markers_and_form_fields_with_exact_source():
     assert doc.index["P2-B004"].row == doc.index["P2-B006"].row
 
 
+def test_wide_gaps_keep_independent_sources_across_page():
+    def spaced(c):
+        for y, left, right in [
+            (475, "BỆNH ÁN", "KIỂM THỬ"),
+            (260, "Không sốt", "Ho khan"),
+            (20, "Bản điện tử", "Trang 2 / 2"),
+        ]:
+            c.drawString(30, y, left)
+            c.drawString(240, y, right)
+
+    page = parse_pdf(pdf(history, spaced)).pages[1]
+    assert [b.normalized for b in page.blocks] == [
+        "BỆNH ÁN",
+        "KIỂM THỬ",
+        "Không sốt",
+        "Ho khan",
+        "Bản điện tử",
+        "Trang 2 / 2",
+    ]
+    left, right = page.blocks[2:4]
+    assert left.page == right.page == 2
+    assert left.paragraph != right.paragraph
+    assert left.heading_id is right.heading_id is None
+    assert left.spans[-1].rect.right < right.spans[0].rect.left
+
+
 def test_parser_independent_columns_and_borderless_grid_stay_unsupported():
     def columns(canvas):
         for y in (450, 430, 410):

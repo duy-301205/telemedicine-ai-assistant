@@ -36,6 +36,7 @@ class InvalidExtractionError(Exception):
     """Raised when the extraction provider or fixture produces invalid data."""
 
     partial: dict | None = None
+    verified_regions: frozenset[str] | None = None
 
 
 class ExtractionTimeoutError(ExtractionUnavailableError):
@@ -77,6 +78,7 @@ class ExtractionResult:
     groups: dict[str, list[dict[str, Any]]] | None = None
     pipeline_key: str | None = None
     metadata: dict[str, Any] | None = None
+    verified_regions: frozenset[str] | None = None
 
 
 class ExtractionProvider(Protocol):
@@ -94,21 +96,29 @@ def _prompt_digest() -> str:
     return hashlib.sha256(prompt_path.read_text(encoding="utf-8").encode()).hexdigest()
 
 
-def compute_pipeline_key(config: ExtractionConfig) -> str:
+def compute_pipeline_key(config: ExtractionConfig, *, fr17: bool = False) -> str:
     """Deterministic SHA-256 of normalized real-extraction configuration without secrets."""
+    if fr17:
+        from .real_ai.fr17 import versions
+
+        variant = versions()
+    else:
+        variant = {
+            "prompt_version": PROMPT_VERSION,
+            "prompt_digest": _prompt_digest(),
+            "parser_version": PARSER_VERSION,
+            "pipeline_version": PIPELINE_VERSION,
+            "schema_version": SCHEMA_VERSION,
+        }
     canonical = json.dumps(
         {
             "provider": config.provider,
             "model": config.model,
             "thinking_level": config.thinking_level,
-            "prompt_version": PROMPT_VERSION,
-            "prompt_digest": _prompt_digest(),
             "ocr": os.environ.get("MT1_OCR") == "tesseract-vie",
-            "parser_version": PARSER_VERSION,
-            "pipeline_version": PIPELINE_VERSION,
-            "schema_version": SCHEMA_VERSION,
             "timeout_seconds": config.timeout_seconds,
             "max_retries": config.max_retries,
+            **variant,
         },
         ensure_ascii=False,
         sort_keys=True,
@@ -128,13 +138,42 @@ def _format_display_value(item: dict[str, Any], group: str = "symptoms") -> str:
     ):
         value = ("Không " if group == "symptoms" else "Phủ định: ") + value
     parts: list[str] = []
-    for key in ("subject", "dose", "time"):
-        raw = context.get(key)
+    for key in (
+        "subject",
+        "formulation",
+        "dose",
+        "frequency",
+        "route",
+        "reaction",
+        "test_name",
+        "time",
+    ):
+        raw = context.get(key) or item.get(key)
         if isinstance(raw, str) and raw.strip():
             text = raw.strip()
             term = " ".join(unicodedata.normalize("NFC", text).casefold().split())
             if not re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", normalized):
                 parts.append(text)
+    if item.get("status"):
+        parts.append(
+            {
+                "ordered": "Đã có y lệnh",
+                "home_current": "Đang dùng",
+                "administered": "Đã thực hiện",
+                "stopped": "Đã ngừng",
+                "planned": "Dự kiến",
+                "unknown": "Chưa rõ trạng thái",
+            }[item["status"]]
+        )
+    if item.get("event"):
+        parts.append(
+            {
+                "order": "Chỉ định",
+                "collection": "Lấy mẫu",
+                "result": "Trả kết quả",
+                "unknown": "Chưa rõ loại mốc",
+            }[item["event"]]
+        )
     if parts:
         value = f"{value} ({', '.join(parts)})"
     if assertion == "uncertain" and not value.casefold().startswith("chưa chắc chắn"):
@@ -170,63 +209,14 @@ def _evidence_rect(ev: dict[str, Any]) -> dict[str, float]:
     raise UnverifiedSourceError("Evidence entry is missing valid rect or spans")
 
 
-def _merge_evidence(
-    evidence_list: list[dict[str, Any]], document_id: UUID
-) -> dict[str, Any]:
-    if not evidence_list:
-        raise UnverifiedSourceError("Evidence list is empty")
-    if len(evidence_list) == 1:
-        ev = evidence_list[0]
-        return {
-            "document_id": str(document_id),
-            "page": ev["page"],
-            "rect": _evidence_rect(ev),
-            "source_text": ev["source_text"],
-            **({"source_type": "ocr"} if ev.get("source_type") == "ocr" else {}),
-        }
-
-    pages = {ev["page"] for ev in evidence_list}
-    if len(pages) != 1:
-        raise UnverifiedSourceError("Cross-page evidence cannot form one citation")
-
-    with_rects = [(ev, _evidence_rect(ev)) for ev in evidence_list]
-    ordered = sorted(
-        with_rects,
-        key=lambda pair: (pair[1]["top"], pair[1]["left"]),
-    )
-    merged_rect = dict(ordered[0][1])
-    texts = [str(ordered[0][0]["source_text"]).strip()]
-
-    for nxt_ev, r in ordered[1:]:
-        same_line = (
-            max(merged_rect["top"], r["top"])
-            < min(merged_rect["bottom"], r["bottom"]) + 0.015
-            and r["left"] - merged_rect["right"] <= 0.35
-        )
-        next_line = (
-            0.0 <= r["top"] - merged_rect["bottom"] <= 0.035
-            and max(merged_rect["left"], r["left"])
-            < min(merged_rect["right"], r["right"]) + 0.08
-        )
-        if not (same_line or next_line):
-            raise UnverifiedSourceError(
-                "Disjoint evidence boxes cannot be merged into one citation"
-            )
-        merged_rect = {
-            "left": min(merged_rect["left"], r["left"]),
-            "top": min(merged_rect["top"], r["top"]),
-            "right": max(merged_rect["right"], r["right"]),
-            "bottom": max(merged_rect["bottom"], r["bottom"]),
-        }
-        nxt_text = str(nxt_ev["source_text"]).strip()
-        if nxt_text and nxt_text not in texts:
-            texts.append(nxt_text)
-
+def _citation(ev: dict[str, Any], document_id: UUID) -> dict[str, Any]:
+    """One grounded quote maps to exactly one source region."""
     return {
         "document_id": str(document_id),
-        "page": ordered[0][0]["page"],
-        "rect": merged_rect,
-        "source_text": " ".join(texts),
+        "page": ev["page"],
+        "rect": _evidence_rect(ev),
+        "source_text": ev["source_text"],
+        **({"source_type": "ocr"} if ev.get("source_type") == "ocr" else {}),
     }
 
 
@@ -240,24 +230,20 @@ def adapt_grounded_groups(
         adapted_items: list[dict[str, Any]] = []
         for item in items:
             evidence = item.get("evidence", [])
-            if (
-                len(evidence) > 1
-                and item.get("verified")
+            if not evidence:
+                raise UnverifiedSourceError("Evidence list is empty")
+            if len(evidence) > 1 and not (
+                item.get("verified") is True
                 and item.get("semantic_validation") == "passed"
             ):
-                refs = [_merge_evidence([ev], document_id) for ev in evidence]
-                adapted_items.append(
-                    {
-                        "value": _format_display_value(item, key),
-                        "citation": refs[0],
-                        "additional_citations": refs[1:],
-                    }
-                )
-                continue
+                raise UnverifiedSourceError("Unverified multi-region evidence")
+            first, *extra = [_citation(ev, document_id) for ev in evidence]
             adapted_items.append(
                 {
                     "value": _format_display_value(item, key),
-                    "citation": _merge_evidence(item.get("evidence", []), document_id),
+                    "citation": first,
+                    **({"additional_citations": extra} if extra else {}),
+                    **({"metadata": item["metadata"]} if "metadata" in item else {}),
                 }
             )
         adapted[key] = adapted_items
@@ -318,8 +304,34 @@ class GeminiRealExtractionProvider:
         if config.provider != "gemini" or config.manifest is None:
             raise ExtractionConfigError("Gemini provider configuration is incomplete")
         self._config = config
-        self._pipeline = pipeline or ExtractionPipeline(config)
-        self.pipeline_key = compute_pipeline_key(config)
+        fr17 = pipeline is None and os.environ.get("MT1_FR17") == "1"
+        if fr17:
+            from .real_ai.fr17 import PagePipeline
+
+            self._pipeline = PagePipeline(config)
+        else:
+            self._pipeline = pipeline or ExtractionPipeline(config)
+        self.prompt_version = "extraction_v5_1" if fr17 else PROMPT_VERSION
+        self.pipeline_key = compute_pipeline_key(config, fr17=fr17)
+
+    def _regions(self, groups, document):
+        """Freeze only grounded FR17 spans before public adaptation. Never serialize this set."""
+        if self.prompt_version != "extraction_v5_1":
+            return None
+        return frozenset(
+            json.dumps(
+                [
+                    document.content_sha256,
+                    document.page_count,
+                    _citation(ev, document.document_id),
+                ],
+                sort_keys=True,
+            )
+            for group in groups.values()
+            for item in group["items"]
+            if item.get("verified")
+            for ev in item["evidence"]
+        )
 
     def validate_synthetic_allowlist(self, content: bytes) -> None:
         assert self._config.manifest is not None
@@ -370,9 +382,12 @@ class GeminiRealExtractionProvider:
                 else InvalidExtractionError(exc.code)
             )
             if exc.partial:
+                error.verified_regions = self._regions(exc.partial, document)
                 error.partial = {
                     "groups": adapt_grounded_groups(exc.partial, document.document_id),
                     "group_status": {k: g["status"] for k, g in exc.partial.items()},
+                    **({"page_issues": exc.page_issues} if exc.page_issues else {}),
+                    **({"missing_pages": True} if exc.missing_pages else {}),
                 }
             raise error from None
 
@@ -395,6 +410,7 @@ class GeminiRealExtractionProvider:
             groups=public_groups,
             pipeline_key=self.pipeline_key,
             metadata=persisted_meta,
+            verified_regions=self._regions(grounded.groups, document),
         )
 
 

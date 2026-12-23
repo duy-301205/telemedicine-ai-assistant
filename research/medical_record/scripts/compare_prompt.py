@@ -4,7 +4,7 @@ import json
 from uuid import UUID
 
 import benchmark_semantic as b
-from app.modules.extraction.provider import _format_display_value, _merge_evidence
+from app.modules.extraction.provider import _citation, _format_display_value
 from app.modules.extraction.real_ai.gemini_provider import _PROMPT
 from app.modules.extraction.real_ai.pipeline import _citation_json
 from app.modules.extraction.router import Citation, ExtractedItem
@@ -91,7 +91,7 @@ def project(doc, raw, document_id, mode):
                 ):
                     raise ValueError("Unlinked evidence")
             citations = [
-                _merge_evidence([_citation_json(r, str(document_id))], document_id)
+                _citation(_citation_json(r, str(document_id)), document_id)
                 for r in refs
             ]
             entry = TrialItem(

@@ -1,0 +1,100 @@
+{
+  "document_id": "00000000-0000-4000-8000-000000000043",
+  "source": "gemini",
+  "status": "failed",
+  "error": {
+    "code": "INVALID_EXTRACTION",
+    "retryable": true
+  },
+  "last_attempt": {
+    "source": "gemini",
+    "status": "failed",
+    "error_code": "INVALID_EXTRACTION",
+    "pipeline_key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "model": "synthetic-fixture",
+    "prompt_version": "extraction_v5_1",
+    "attempted_at": "2026-12-23T00:00:00Z",
+    "partial": {
+      "groups": {
+        "symptoms": [
+          {
+            "value": "Ho khan keo dai 5 ngay",
+            "citation": {
+              "page": 1,
+              "rect": {
+                "left": 0.0967,
+                "top": 0.1325,
+                "right": 0.6,
+                "bottom": 0.155
+              },
+              "source_text": "Trieu chung: Ho khan keo dai 5 ngay",
+              "document_id": "00000000-0000-4000-8000-000000000043"
+            },
+            "metadata": {
+              "assertion": "present",
+              "warning_codes": []
+            }
+          }
+        ],
+        "medical_history": [
+          {
+            "value": "Tang huyet ap dieu tri on dinh",
+            "citation": {
+              "page": 1,
+              "rect": {
+                "left": 0.0967,
+                "top": 0.2075,
+                "right": 0.6333,
+                "bottom": 0.23
+              },
+              "source_text": "Tien su: Tang huyet ap dieu tri on dinh",
+              "document_id": "00000000-0000-4000-8000-000000000043"
+            },
+            "metadata": {
+              "assertion": "present",
+              "warning_codes": []
+            }
+          }
+        ],
+        "medications": [
+          {
+            "value": "Paracetamol 500mg khi sot (Chưa rõ trạng thái)",
+            "citation": {
+              "page": 2,
+              "rect": {
+                "left": 0.0967,
+                "top": 0.0825,
+                "right": 0.5667,
+                "bottom": 0.105
+              },
+              "source_text": "Thuoc: Paracetamol 500mg khi sot",
+              "document_id": "00000000-0000-4000-8000-000000000043"
+            },
+            "metadata": {
+              "assertion": "present",
+              "warning_codes": [],
+              "status": "unknown",
+              "formulation": "500mg"
+            }
+          }
+        ],
+        "allergies": [],
+        "test_times": []
+      },
+      "group_status": {
+        "symptoms": "partial",
+        "medical_history": "partial",
+        "medications": "partial",
+        "allergies": "unverified",
+        "test_times": "unverified"
+      },
+      "page_issues": [
+        {
+          "page": 2,
+          "quality": "degraded",
+          "reason": "MIXED"
+        }
+      ]
+    }
+  }
+}

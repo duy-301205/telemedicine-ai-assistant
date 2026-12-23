@@ -192,78 +192,24 @@ class GeminiExtractionProvider:
         on_request: Callable[[], None] | None = None,
         on_response: Callable[[dict], None] | None = None,
     ) -> Attempt:
-        timeout = (
-            self._timeout
-            if timeout_seconds is None
-            else min(self._timeout, timeout_seconds)
-        )
-        if timeout <= 0:
-            raise GeminiExtractionError("EXTRACTION_TIMEOUT")
         try:
-            async with asyncio.timeout(timeout):
-                request = _structured_text(document)
-                instruction = self.prompt_path.read_text(encoding="utf-8")
-                if repair_groups:
-                    groups = ", ".join(repair_groups)
-                    instruction += (
-                        f"\nKiểm tra lại bằng chứng và ngữ nghĩa của các nhóm: {groups}."
-                        " Điền các nhóm còn lại bằng not_mentioned và items rỗng."
-                    )
-                await asyncio.to_thread(
-                    require_synthetic_approval, content, self._manifest
+            instruction = self.prompt_path.read_text(encoding="utf-8")
+            if repair_groups:
+                groups = ", ".join(repair_groups)
+                instruction += (
+                    f"\nKiểm tra lại bằng chứng và ngữ nghĩa của các nhóm: {groups}."
+                    " Điền các nhóm còn lại bằng not_mentioned và items rỗng."
                 )
-                async with genai.Client(
-                    api_key=self._key.get_secret_value(),
-                    vertexai=False,
-                    http_options=types.HttpOptions(
-                        base_url="https://generativelanguage.googleapis.com",
-                        api_version="v1beta",
-                        timeout=max(1, int(timeout * 1000)),
-                        retry_options=types.HttpRetryOptions(attempts=1),
-                        async_client_args={"trust_env": False},
-                    ),
-                ).aio as client:
-                    if on_request is not None:
-                        on_request()
-                    response = await client.models.generate_content(
-                        model=self._model,
-                        contents=request,
-                        config=types.GenerateContentConfig(
-                            system_instruction=instruction,
-                            response_mime_type="application/json",
-                            response_json_schema=RawExtractionResult.model_json_schema(),
-                            candidate_count=1,
-                            thinking_config=(
-                                types.ThinkingConfig(
-                                    thinking_level=self._thinking_level.upper()
-                                )
-                                if self._thinking_level
-                                else None
-                            ),
-                        ),
-                    )
-        except (TimeoutError, httpx2.TimeoutException) as exc:
-            raise GeminiExtractionError(
-                "EXTRACTION_TIMEOUT", exception_type=type(exc).__name__
-            ) from None
-        except errors.APIError as exc:
-            raise GeminiExtractionError(
-                _api_code(exc),
-                _retry_after(exc),
-                http_status=exc.code,
-                exception_type=type(exc).__name__,
-            ) from None
-        except httpx2.TransportError as exc:
-            raise GeminiExtractionError(
-                "EXTRACTION_UNAVAILABLE", exception_type=type(exc).__name__
-            ) from None
-        except (DocumentNotApproved, UnsupportedDocument):
-            raise
         except OSError:
             raise GeminiExtractionError("EXTRACTION_CONFIG") from None
-        except ValueError:
-            raise GeminiExtractionError("INVALID_EXTRACTION") from None
-
+        response = await self._generate(
+            content,
+            document,
+            instruction,
+            RawExtractionResult.model_json_schema(),
+            timeout_seconds,
+            on_request,
+        )
         usage = response.usage_metadata
         tokens = None
         if usage is not None:
@@ -296,12 +242,22 @@ class GeminiExtractionProvider:
             raise GeminiExtractionError("INVALID_EXTRACTION")
         try:
             result = parse_extraction_json(text)
-        except (ValueError, RecursionError, ValidationError):
+        except (ValueError, RecursionError, ValidationError) as exc:
             if on_response is not None:
+                # Never log arbitrary keys or input supplied by the model.
+                locations = []
+                if isinstance(exc, ValidationError):
+                    for error in exc.errors(include_input=False, include_context=False):
+                        match error["loc"]:
+                            case ("groups", name, "items", int(index), *_) if (
+                                name in Groups.model_fields
+                            ):
+                                locations.append((name, index))
                 on_response(
                     {
                         "raw_text": text,
                         "schema": "rejected",
+                        "invalid_items": list(dict.fromkeys(locations)),
                         "model_version": response.model_version,
                         "tokens": tokens,
                     }
@@ -318,3 +274,86 @@ class GeminiExtractionProvider:
                 }
             )
         return Attempt(result, response.model_version, tokens)
+
+    async def _generate(
+        self,
+        content,
+        document,
+        instruction,
+        schema,
+        timeout_seconds,
+        on_request,
+        *,
+        repair_data=None,
+    ):
+        timeout = (
+            self._timeout
+            if timeout_seconds is None
+            else min(self._timeout, timeout_seconds)
+        )
+        if timeout <= 0:
+            raise GeminiExtractionError("EXTRACTION_TIMEOUT")
+        try:
+            async with asyncio.timeout(timeout):
+                request = _structured_text(document)
+                if repair_data is not None:
+                    request = json.dumps(
+                        {**json.loads(request), "item_to_repair": repair_data},
+                        ensure_ascii=False,
+                    )
+                await asyncio.to_thread(
+                    require_synthetic_approval, content, self._manifest
+                )
+                async with genai.Client(
+                    api_key=self._key.get_secret_value(),
+                    vertexai=False,
+                    http_options=types.HttpOptions(
+                        base_url="https://generativelanguage.googleapis.com",
+                        api_version="v1beta",
+                        timeout=max(1, int(timeout * 1000)),
+                        retry_options=types.HttpRetryOptions(attempts=1),
+                        async_client_args={"trust_env": False},
+                    ),
+                ).aio as client:
+                    if on_request is not None:
+                        on_request()
+                    response = await client.models.generate_content(
+                        model=self._model,
+                        contents=request,
+                        config=types.GenerateContentConfig(
+                            system_instruction=instruction,
+                            response_mime_type="application/json",
+                            response_json_schema=schema,
+                            candidate_count=1,
+                            thinking_config=(
+                                types.ThinkingConfig(
+                                    thinking_level=self._thinking_level.upper()
+                                )
+                                if self._thinking_level
+                                else None
+                            ),
+                        ),
+                    )
+        except (TimeoutError, httpx2.TimeoutException) as exc:
+            raise GeminiExtractionError(
+                "EXTRACTION_TIMEOUT", exception_type=type(exc).__name__
+            ) from None
+        except errors.APIError as exc:
+            raise GeminiExtractionError(
+                _api_code(exc),
+                _retry_after(exc),
+                http_status=exc.code,
+                exception_type=type(exc).__name__,
+            ) from None
+        except httpx2.TransportError as exc:
+            raise GeminiExtractionError(
+                "EXTRACTION_UNAVAILABLE", exception_type=type(exc).__name__
+            ) from None
+        except (DocumentNotApproved, UnsupportedDocument):
+            raise
+        except OSError:
+            raise GeminiExtractionError("EXTRACTION_CONFIG") from None
+        except ValueError:
+            raise GeminiExtractionError("INVALID_EXTRACTION") from None
+
+        return response

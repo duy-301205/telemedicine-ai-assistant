@@ -294,10 +294,11 @@ def test_candidate_evidence_and_public_projection(bench, number):
         assert bench.summarize([rows["C"]])["evidence_complete_rate"] == 0
         assert rows["C+"]["status"] == "rejected"
         assert rows["C+"]["items"][0]["rule_id"].startswith("REVIEW_")
-    if number == 12:
-        with pytest.raises(UnverifiedSourceError, match="Disjoint"):
+        with pytest.raises(UnverifiedSourceError, match="Unverified multi-region"):
             adapt_grounded_groups(groups, ident)
-        return
+        groups[group] = _ground_group(
+            doc, group, getattr(parse_extraction_json(raw).groups, group), str(ident)
+        )
     adapted = adapt_grounded_groups(groups, ident)
     verified = _validate_result(
         ExtractionResult("gemini", "succeeded", adapted), ident, 1, content
@@ -320,10 +321,17 @@ def test_candidate_evidence_and_public_projection(bench, number):
     assert [f.value for f in report.facts] == {
         6: ["ho", "khó thở"],
         8: ["tăng huyết áp (Mẹ bệnh nhân)"],
+        12: ["Metformin"],
         15: ["12/12/2026"],
     }[number]
-    if number == 15:
-        assert report.facts[0].citation.sourceText == "Ngày lấy mẫu 12/12/2026"
+    if number in (12, 15):
+        primary = report.facts[0].citation
+        (extra,) = report.facts[0].additional_citations
+        assert primary.rect != extra.rect
+        assert (primary.sourceText, extra.sourceText) == {
+            12: ("Thuốc đang sử dụng", "Metformin"),
+            15: ("Ngày lấy mẫu", "12/12/2026"),
+        }[number]
 
 
 @pytest.mark.parametrize(

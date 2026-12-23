@@ -4,7 +4,6 @@ import hashlib
 import io
 import logging
 import math
-import re
 import unicodedata
 from contextvars import ContextVar
 from copy import copy
@@ -84,8 +83,8 @@ def _label(text):
     ), bool(value.strip())
 
 
-def _split_line(line, viewport):
-    """Separate form fields or short running markers while rejecting other columns."""
+def _split_line(line):
+    """Keep explicit label/value pairs together, separate other wide gaps."""
     segments = [[]]
     previous = None
     for glyph in sorted(line, key=lambda g: round(g["x0"], 5)):
@@ -95,28 +94,32 @@ def _split_line(line, viewport):
             segments.append([])
         segments[-1].append(glyph)
         previous = glyph
-    if len(segments) == 1:
-        return [(segments[0], False)]
-    texts = ["".join(g["text"] for g in part).strip() for part in segments]
-    if all(_label(text) == (True, True) for text in texts):
-        return [(part, False) for part in segments]
     if len(segments) == 2:
-        if _label(texts[0]) == (True, False) and texts[1] and not _label(texts[1])[0]:
-            # Preserve the label and its value within one block. The gap has no glyph.
+        left, right = ("".join(g["text"] for g in part).strip() for part in segments)
+        if _label(left) == (True, False) and right and not _label(right)[0]:
             return [(line, True)]
-        x0, top, x1, bottom = viewport
-        margin = 0.08 * (bottom - top)
-        separated = segments[0][-1]["x1"] <= (x0 + x1) / 2 < segments[1][0]["x0"]
-        on_edge = (
-            min(g["top"] for g in line) < top + margin
-            or max(g["bottom"] for g in line) > bottom - margin
+    return [(part, False) for part in segments]
+
+
+def _reading_order(page):
+    previous_bottom = None
+    for top, line, cell in _layout(page):
+        parts = [(line, False)] if cell else _split_line(line)
+        split = len(parts) > 1
+        # Adjacent unlabelled rows may be parallel columns or an unruled table.
+        ambiguous = split and not all(
+            _label("".join(g["text"] for g in part)) == (True, True)
+            for part, _ in parts
         )
-        marker = re.fullmatch(
-            r"(?:[A-Za-z]{1,8}[-_]?\d{1,12}|(?:Trang|Page)\s+\d{1,3}/\d{1,3})", texts[1]
-        )
-        if separated and on_edge and marker:
-            return [(part, False) for part in segments]
-    raise UnsupportedDocument("Ambiguous columns or overlapping text")
+        if (
+            ambiguous
+            and previous_bottom is not None
+            and top - previous_bottom <= 2 * max(g["size"] for g in line)
+        ):
+            raise UnsupportedDocument("Ambiguous columns or overlapping text")
+        previous_bottom = max(g["bottom"] for g in line) if ambiguous else None
+        for part, allow_gap in parts:
+            yield part, cell, allow_gap, split
 
 
 def _content(line, crop, rotation, *, label_value_gap=False):
@@ -206,7 +209,7 @@ def _layout(page):
     return sorted(entries, key=lambda entry: entry[0])
 
 
-def _page(source, remaining):
+def _page(source, remaining, *, layer="auto"):
     # pdfminer applies /Rotate during layout. Extract in unrotated user space
     # once, then rotate only the cropped coordinates for the viewer.
     obj = copy(source.page_obj)
@@ -240,32 +243,34 @@ def _page(source, remaining):
             return DocumentPage(
                 number, source.rotation, tuple(obj.mediabox), tuple(obj.cropbox), ()
             )
-        if page.images and not page.chars:
+        if layer == "ocr" or (layer == "auto" and page.images and not page.chars):
             from .ocr import scan_page
 
             blocks = scan_page(page, source.rotation, crop, remaining, _rect)
             return DocumentPage(
                 number, source.rotation, tuple(obj.mediabox), tuple(obj.cropbox), blocks
             )
-        if any(im["width"] * im["height"] > area / 2 for im in page.images):
+        if layer != "native" and any(
+            im["width"] * im["height"] > area / 2 for im in page.images
+        ):
             raise UnsupportedDocument("Hybrid page with ambiguous image and text")
         blocks = []
         heading = None
         paragraph = 0
         last_bottom = None
-        layout = (
-            (segment, cell, allow_gap)
-            for _, line, cell in _layout(page)
-            for segment, allow_gap in (
-                [(line, False)] if cell else _split_line(line, crop)
-            )
-        )
-        for line, cell, allow_gap in layout:
+        usable_letters = 0
+        for line, cell, allow_gap, split in _reading_order(page):
+            if split:
+                last_bottom = None
             text, norm, spans, origins = _content(
                 line, crop, source.rotation, label_value_gap=allow_gap
             )
             if not norm:
                 continue
+            letters = sum(ch.isalpha() for ch in text)
+            # Isolated single-letter fragments do not establish a usable text layer.
+            if not split or letters >= 2:
+                usable_letters += letters
             is_heading = norm.endswith(":") or (
                 norm.isupper() and len(norm.split()) >= 2
             )
@@ -277,7 +282,7 @@ def _page(source, remaining):
                     or min(g["top"] for g in line) - last_bottom > gap_limit
                 ):
                     paragraph += 1
-                last_bottom = max(g["bottom"] for g in line)
+                last_bottom = None if split else max(g["bottom"] for g in line)
             else:
                 last_bottom = None
             key = f"P{number}-B{len(blocks) + 1:03}"
@@ -295,9 +300,9 @@ def _page(source, remaining):
                     *cell,
                 )
             )
-            if kind == "heading":
+            if kind == "heading" and not split:
                 heading = key
-        if sum(ch.isalpha() for block in blocks for ch in block.text) < 2:
+        if usable_letters < 2:
             raise UnsupportedDocument("Missing usable text layer")
         return DocumentPage(
             number,

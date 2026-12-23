@@ -396,12 +396,14 @@ def test_gemini_constraints_pipeline_key_and_citation_adaptation(
     assert compute_pipeline_key(cfg_a) != compute_pipeline_key(cfg_c)
 
     doc_id = uuid4()
-    merged = adapt_grounded_groups(
+    adjacent = adapt_grounded_groups(
         {
             "symptoms": {
                 "items": [
                     {
                         "value": "Ho khan",
+                        "verified": True,
+                        "semantic_validation": "passed",
                         "evidence": [
                             {
                                 "page": 1,
@@ -430,21 +432,28 @@ def test_gemini_constraints_pipeline_key_and_citation_adaptation(
         },
         doc_id,
     )
-    assert merged["symptoms"][0]["citation"]["source_text"] == "Ho khan"
-    assert merged["symptoms"][0]["citation"]["rect"] == {
+    item = adjacent["symptoms"][0]
+    assert item["value"] == "Ho khan"
+    assert item["citation"]["source_text"] == "Ho"
+    (second,) = item["additional_citations"]
+    assert second["source_text"] == "khan"
+    assert second["rect"] == {"left": 0.32, "top": 0.1, "right": 0.5, "bottom": 0.12}
+    assert adjacent["symptoms"][0]["citation"]["rect"] == {
         "left": 0.1,
         "top": 0.1,
-        "right": 0.5,
+        "right": 0.3,
         "bottom": 0.12,
     }
 
-    merged_spans = adapt_grounded_groups(
+    spans = adapt_grounded_groups(
         {
             "symptoms": {
                 "items": [
                     {
                         "value": "mệt mỏi",
                         "single_citation_eligible": False,
+                        "verified": True,
+                        "semantic_validation": "passed",
                         "evidence": [
                             {
                                 "page": 1,
@@ -495,16 +504,29 @@ def test_gemini_constraints_pipeline_key_and_citation_adaptation(
         },
         doc_id,
     )
-    assert merged_spans["symptoms"][0]["citation"]["rect"] == {
-        "left": 0.1,
-        "top": 0.2,
-        "right": 0.45,
-        "bottom": 0.245,
-    }
-    assert (
-        merged_spans["symptoms"][0]["citation"]["source_text"]
-        == "Bệnh nhân cảm thấy mệt mỏi từ ngày 10/12/2026."
-    )
+    first = spans["symptoms"][0]["citation"]
+    (second,) = spans["symptoms"][0]["additional_citations"]
+    assert first["rect"] == {"left": 0.1, "top": 0.2, "right": 0.45, "bottom": 0.22}
+    assert second["rect"] == {"left": 0.1, "top": 0.225, "right": 0.3, "bottom": 0.245}
+    assert first["source_text"] == "Bệnh nhân cảm thấy mệt mỏi từ"
+    assert second["source_text"] == "ngày 10/12/2026."
+    with pytest.raises(UnverifiedSourceError, match="Unverified multi-region"):
+        adapt_grounded_groups(
+            {
+                "symptoms": {
+                    "items": [
+                        {
+                            "value": "Ho khan",
+                            "evidence": [
+                                item["citation"],
+                                *item["additional_citations"],
+                            ],
+                        }
+                    ]
+                }
+            },
+            doc_id,
+        )
 
     with pytest.raises(UnverifiedSourceError):
         adapt_grounded_groups(
@@ -987,3 +1009,74 @@ def test_negated_fact_survives_http_reload_and_report(
     assert partial["group_status"]["allergies"] == "not_mentioned"
     assert partial["groups"]["symptoms"] == saved["groups"]["symptoms"]
     assert not partial["groups"]["medications"]
+
+
+def test_fr17_partial_preserves_success_and_metadata(
+    scenario, root, monkeypatch, gemini_transport
+):
+    from app.modules.reports.sources import _medical
+    from tests.test_gemini_extraction import output, response
+    from tests.test_grounded_pipeline import _item
+
+    engine, _, send, _ = scenario
+    _, content, manifest, approval, requests, state = gemini_transport
+    for k, v in {
+        "MT1_FR17": "1",
+        "MEDICAL_RECORD_AI_PROVIDER": "gemini",
+        "GEMINI_API_KEY": "fake-test-key",
+        "GEMINI_MODEL": "configured-test-model",
+        "MEDICAL_RECORD_AI_SYNTHETIC_MANIFEST": str(manifest),
+    }.items():
+        monkeypatch.setenv(k, v)
+    _, path = _create(send, "owner")
+    doc = expect(_upload(send, path, content), 201).json()
+    url = f"{path}/documents/{doc['id']}/extraction"
+    raw = output()
+    items = raw["groups"]["symptoms"]["items"]
+    items[0]["value"] = "sốt"
+    items.append(_item("sốt", "P1-B004", "Không sốt", "negated"))
+    state["body"] = response(json.dumps(raw))
+    saved = expect(send("owner", "POST", url), 200).json()
+    assert saved["provenance"]["prompt_version"] == "extraction_v5_1"
+    (symptom,) = saved["groups"]["symptoms"]
+    assert symptom["metadata"]["assertion"] == "negated"
+    assert len(symptom["additional_citations"]) == 1
+    assert symptom["value"] == "Không sốt"
+    assert expect(send("owner", "GET", url), 200).json()["groups"] == saved["groups"]
+    monkeypatch.setenv("GEMINI_MODEL", "configured-new-model")
+    items[:] = [
+        _item("Ho khan", "P1-B002", "Ho khan"),
+        _item("Sai", "P1-B003", "Không sốt"),
+    ]
+    state["body"] = response(json.dumps(raw))
+    expect(send("owner", "POST", url), 500)
+    latest = expect(send("owner", "GET", url), 200).json()
+    assert latest["groups"] == saved["groups"]
+    partial = latest["last_attempt"]["partial"]
+    assert partial["group_status"]["symptoms"] == "partial"
+    assert [i["value"] for i in partial["groups"]["symptoms"]] == ["Ho khan"]
+    assert len(requests) == 2
+    table = MedicalExtraction.__table__
+    with engine.connect() as connection:
+        row = (
+            connection.execute(
+                select(table).where(table.c.document_id == UUID(doc["id"]))
+            )
+            .mappings()
+            .one()
+        )
+    snapshot = _medical(
+        {
+            "document_id": row["document_id"],
+            "extraction_status": row["status"],
+            "groups": row["groups"],
+            "page_count": 2,
+            "extraction_updated": row["updated_at"],
+            "extraction_provider": row["source"],
+            "extraction_pipeline_key": row["pipeline_key"],
+            "document_digest": approval["sha256"],
+        }
+    )
+    (fact,) = snapshot.facts
+    assert fact.value == "Không sốt" and fact.metadata.assertion == "negated"
+    assert len(fact.additional_citations) == 1

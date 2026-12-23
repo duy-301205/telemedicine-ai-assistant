@@ -1,5 +1,6 @@
 """FR14 offline production replay. No Gemini client call or new allowlist entry."""
 
+import argparse
 import asyncio
 import json
 import os
@@ -32,7 +33,13 @@ from prompt_trial import (
 from pydantic import SecretStr
 
 
-async def run():
+async def run(*, write_results=True, fr17=False):
+    if fr17:
+        from fr17_trial import compare_v4
+
+        counts = {mode: Counter() for mode in "ABC"}
+        warnings = Counter()
+        write_results = False
     approved = approved_inputs()
     control = json.loads((TRIAL / "comparison.json").read_text(encoding="utf8"))
     if digest(_PROMPT.read_text(encoding="utf8").encode()) != control["prompts"][1]:
@@ -105,6 +112,11 @@ async def run():
         )
         if result.metadata["request_count"] or result.status != "succeeded":
             raise ValueError(code)
+        if fr17:
+            for event in compare_v4(doc, response["raw_text"]):
+                for mode, counter in counts.items():
+                    counter[event[mode] or "accepted"] += 1
+                warnings.update(event["warnings"])
         ident = uuid4()
         adapted = adapt_grounded_groups(result.groups, ident)
         checked = _validate_result(
@@ -159,6 +171,9 @@ async def run():
         regions += sum(map(len, citations))
         print(code, len(report.facts))
     print("Cases, facts, regions", len(rows), total, regions)
+    if fr17:
+        print("FR17 per-item v4", counts, "C warnings", warnings)
+        print("FR17 cases", Counter(r["status"] for r in rows))
     stats = {}
     for name, subset in (
         ("native", rows[:19]),
@@ -180,10 +195,18 @@ async def run():
             stats[name]["recorded_latency_ms"],
         )
     print(stats["all"]["groups"], stats["all"]["evidence_complete_rate"])
+    if not write_results:
+        return
     (ROOT / "results.json").write_text(
         json.dumps({"rows": rows, "metrics": stats}, indent=2), encoding="utf8"
     )
 
 
 if __name__ == "__main__":
-    asyncio.run(run())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-write", action="store_true")
+    parser.add_argument(
+        "--fr17", action="store_true", help="Read-only v4 item comparison"
+    )
+    args = parser.parse_args()
+    asyncio.run(run(write_results=not args.no_write, fr17=args.fr17))

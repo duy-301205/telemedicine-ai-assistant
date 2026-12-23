@@ -101,6 +101,7 @@ def _medical(row: RowMapping) -> MedicalSourceSnapshot:
                     citations.append(citation)
                 facts.append(
                     MedicalFact(
+                        metadata=item.get("metadata"),
                         group=target,
                         value=item["value"],
                         citation=citations[0],

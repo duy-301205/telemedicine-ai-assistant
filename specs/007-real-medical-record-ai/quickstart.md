@@ -34,7 +34,21 @@ try {
 
 Đặt retries=0 khi smoke, tối đa ba request cho full, missing và negated. Kiểm JSON theo contract và từng nguồn với ground truth, báo sai khác, phiên bản, số lượt, token và thời gian đã khử nội dung. Không có key hoặc thiếu bằng chứng AI thật thì G1 còn BLOCKED. Không dùng kết quả mock thay phép đo.
 
-Để chẩn đoán mẫu tổng hợp đã duyệt, bổ sung `--diagnostics-out research/medical_record/experiments/run.diagnostics.json` vào lệnh CLI. Tệp lưu phản hồi và kết quả kiểm tra theo trạng thái accepted hoặc rejected. CLI chỉ tạo JSON tại `--out` khi toàn bộ validation đạt. Để kiểm tra lại một phản hồi hoàn chỉnh, dùng `--replay-from` trỏ tới tệp chẩn đoán live với cùng PDF, model và phiên bản prompt. Replay chạy lại schema, grounding và semantic validation với 0 request. Đo thời gian replay riêng, token trong metadata replay thuộc phản hồi live gốc.
+FR17 T039. Chỉ với mẫu tổng hợp đã duyệt, dùng thư mục experiments có ACL giới hạn tài khoản nghiên cứu. CLI `run_extraction.py` cần khóa Fernet độc lập `MT1_DIAGNOSTICS_KEY` từ kho bí mật và `MT1_DIAGNOSTICS_EXPIRES_AT` là Unix timestamp theo hạn lưu đã duyệt khi dùng `--diagnostics-out research/medical_record/experiments/run.fernet`. Không dùng API key làm khóa, không lưu khóa trong repo, lệnh hay artifact. Không cấu hình khóa cho Web. Tệp mã hóa giữ cả phản hồi lỗi. Đầu ra nghiệp vụ `--out` vẫn là JSON khi thành công, cần lưu riêng tư và xóa theo hạn lưu.
+
+Replay dùng `--replay-from` với cùng khóa, PDF, cấu hình và đúng một response live đạt schema. Không dùng phản hồi sửa riêng nhóm làm phản hồi toàn hồ sơ. Hết hạn CLI chặn đọc. Người quản lý chạy `run_extraction.py --purge-expired research/medical_record/experiments/run.fernet` với cùng khóa để xóa riêng tệp đã hết hạn. Chưa có lịch xóa nền. JSON chẩn đoán lịch sử chỉ dùng cho benchmark offline cũ. Đo thời gian replay riêng, token thuộc phản hồi live gốc.
+
+Chạy đối chứng từ gốc repo bằng PowerShell với `$env:PYTHONPATH="backend"; $env:PYTHONUTF8=1; backend/.venv/Scripts/python.exe research/medical_record/scripts/replay_production.py --no-write`.
+
+### T041 · Chỉ nghiên cứu offline
+
+T043 dùng lại logic chung trong backend/app/modules/extraction/real_ai/{item_validation,page_recovery,fr17}.py. Với cấu hình Gemini local đã duyệt, đặt `$env:MT1_FR17='1'` trước khi khởi động Backend để dùng extraction_v5_1. Bỏ biến và khởi động lại để dùng v4. Không đổi cấu hình OCR. Pipeline key thay đổi nên thao tác xử lý lại có thể gọi dịch vụ thật. Chỉ chạy khi đã duyệt dữ liệu và ngân sách. Cấu hình mock giữ nguyên. Để test offline từ backend, chạy `.venv/Scripts/python.exe -m pytest tests/test_fr17_web.py -q` với HTTP giả lập. Đối chứng B chỉ tồn tại trong research.
+
+Pilot CTSN dùng `research/medical_record/scripts/fr17_pilot.py`. Từ gốc repo với PYTHONPATH và cấu hình local như trên, chạy `uv run --no-project --python backend/.venv/Scripts/python.exe --env-file .env.local python research/medical_record/scripts/fr17_pilot.py` để kiểm offline. Mặc định không gửi request. Công cụ kiểm allowlist và hash PDF, tính hash input, prompt, schema. Hash prompt pilot v4 bắt đầu c615f326, v5 9a88a0be, v5.1 5cbb7522. Schema v4 cc782d1c, v5 và v5.1 dabf2733. Không tái sử dụng quyền live của pilot đã kết thúc. Chỉ có tổng hợp trong tasks.md, không có raw để replay các lượt này.
+
+Thay `--no-write` bằng `--fr17` để kiểm lại cùng phản hồi v4 theo item. Lệnh không ghi artifact. A dùng validate_item hiện hành và kiểm xung đột assertion, B kiểm schema và nguồn, C thêm quy tắc FR17. Số item giữ gồm cả item có cảnh báo cần đối chiếu. Phép thử này không mô phỏng retry hoặc loại toàn nhóm của production. Các thuộc tính riêng v5 không có trong raw v4.
+
+Trong backend chạy `.venv/Scripts/python.exe -m pytest tests/test_fr17_trial.py -q`. Prompt ứng viên nằm ở `fr17_trial.PROMPT`, schema sinh từ `Response.model_json_schema()`. Dùng `evaluate` trên JSON giả lập để cô lập item, truyền `complete=False` nếu chưa đọc đủ. `retry_delay` và `repair_item` chỉ thử chính sách offline. Không kết nối với provider hoặc Report. Cảnh báo CHECK_DOSE_LINK không chứng minh liều đúng, phải đối chiếu trước khi sử dụng.
 
 ## G2 · Backend Completion Gate
 
