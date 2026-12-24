@@ -4,7 +4,8 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    branch: codex/update
+    branch: main
+    autoDeployTrigger: commit
     rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
