@@ -32,6 +32,20 @@ def _locations(text: str, quote: str) -> list[int]:
     return [m.start() for m in re.finditer(f"(?={re.escape(quote)})", text)]
 
 
+def _ocr_punctuation_only(
+    block: DocumentBlock, quote: str, prefix: str, suffix: str
+) -> bool:
+    # OCR boxes cover whole words. Keep number boundaries and medical symbols strict.
+    punctuation = ",.;:!?…"
+    return (
+        block.source_type == "ocr"
+        and bool(prefix or suffix)
+        and all(char in punctuation for char in prefix + suffix)
+        and (not prefix or quote[0].isalpha())
+        and (not suffix or quote[-1].isalpha())
+    )
+
+
 def _match(block: DocumentBlock, quote: str) -> tuple[int, int, tuple[SourceSpan, ...]]:
     exact = _locations(block.text, quote)
     query = normalize(quote)
@@ -42,8 +56,18 @@ def _match(block: DocumentBlock, quote: str) -> tuple[int, int, tuple[SourceSpan
         start = exact[0]
         end = start + len(quote)
         spans = tuple(s for s in block.spans if s.start < end and start < s.end)
-        if not spans or spans[0].start != start or spans[-1].end != end:
+        if not spans:
             raise GroundingError("Quote cuts a source span")
+        source_start, source_end = spans[0].start, spans[-1].end
+        if source_start != start or source_end != end:
+            if not _ocr_punctuation_only(
+                block,
+                quote,
+                block.text[source_start:start],
+                block.text[end:source_end],
+            ):
+                raise GroundingError("Quote cuts a source span")
+            start, end = source_start, source_end
     elif len(matches) == 1:
         left, right = matches[0], matches[0] + len(query)
         spans = block.source_spans(left, right)
@@ -51,8 +75,21 @@ def _match(block: DocumentBlock, quote: str) -> tuple[int, int, tuple[SourceSpan
             raise GroundingError("Quote has no source spans")
         start, end = spans[0].start, spans[-1].end
         first, last = block.origins[left][0], block.origins[right - 1][1]
-        outside = block.origins[:left] + block.origins[right:]
-        if any(a < b and a < last and first < b for a, b in outside):
+
+        def cut_characters(start: int, end: int) -> str:
+            return "".join(
+                block.normalized[i]
+                for i in range(start, end)
+                if (a := block.origins[i][0]) < (b := block.origins[i][1])
+                and a < last
+                and first < b
+            )
+
+        prefix = cut_characters(0, left)
+        suffix = cut_characters(right, len(block.origins))
+        if (prefix or suffix) and not _ocr_punctuation_only(
+            block, query, prefix, suffix
+        ):
             raise GroundingError("Quote cuts a source span")
     else:
         raise GroundingError("Quote absent from block")

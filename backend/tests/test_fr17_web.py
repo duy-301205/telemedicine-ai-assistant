@@ -205,6 +205,31 @@ def test_native_text_does_not_invalidate_verified_ocr(web, monkeypatch):
         _validate_result(result, ident, 2, data, partial_result=True)
 
 
+@pytest.mark.parametrize("quote", ["Ho khan", "Ho   khan"])
+def test_scan_citation_can_include_comma_at_ocr_word_boundary(web, monkeypatch, quote):
+    from app.modules.extraction.real_ai import ocr
+    from tests.test_gemini_extraction import TSV
+    from tests.test_real_ai import history, pdf, scan
+
+    run, requests, state, _ = web
+    monkeypatch.setenv("MT1_OCR", "tesseract-vie")
+    monkeypatch.setattr(
+        ocr, "recognize", lambda _: TSV + "5\t1\t1\t1\t160\t100\t90\t40\t90\tkhan,\n"
+    )
+    payload = output()
+    payload["groups"]["symptoms"]["items"] = [_item("Ho khan", "P1-B001", quote)]
+    state["body"] = response(json.dumps(payload))
+
+    result = run(pdf(scan, history))
+
+    assert len(requests) == 1
+    (symptom,) = result.groups["symptoms"]
+    assert symptom["value"] == "Ho khan"
+    assert symptom["citation"]["source_text"] == "Ho khan,"
+    assert symptom["citation"]["page"] == 1
+    assert symptom["citation"]["source_type"] == "ocr"
+
+
 def test_fr17_does_not_load_v4_prompt():
     config = ExtractionConfig("gemini", SecretStr("test-key"), "configured-test-model")
     expected = compute_pipeline_key(config)
