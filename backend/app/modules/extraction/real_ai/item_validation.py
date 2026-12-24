@@ -27,7 +27,8 @@ Trả JSON theo schema gồm 5 nhóm:
 Mỗi dữ kiện là một item. Chép nguyên văn value, tách phủ định, nghi ngờ
 hoặc mâu thuẫn vào assertion. Giữ đúng context.subject và context.time.
 Mỗi item phải dẫn block_id và quote nguyên văn đủ ngữ cảnh cho các thuộc tính.
-Nếu trạng thái thuốc dựa vào tiêu đề, dẫn cả tiêu đề và dòng thuốc riêng biệt.
+Mỗi phần tử evidence chỉ trích quote nằm trọn trong đúng một block_id, không gộp chữ từ nhiều dòng/block khác nhau vào một quote.
+Nếu dữ kiện vắt qua nhiều dòng/block hoặc trạng thái thuốc dựa vào tiêu đề, tách thành nhiều phần tử evidence riêng biệt theo từng block_id.
 Dùng null cho thuộc tính trống nếu schema cho phép, unknown cho trạng thái
 thuốc hoặc loại sự kiện chưa rõ. Nhóm có item ghi documented, nhóm không
 được nhắc đến ghi not_mentioned với items rỗng."""
