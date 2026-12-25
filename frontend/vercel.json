@@ -3,7 +3,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://telemedicine-ai-assistant.onrender.com/api/:path*"
+      "destination": "https://telemedicine-ai-assistant-production.up.railway.app/api/:path*"
     },
     {
       "source": "/(.*)",
